@@ -93,7 +93,6 @@
   "hubPluginInstallCommand": "Obtener comando de instalación",
   "hubPluginInstallComputer": "Instalar en el ordenador",
   "hubPluginInstalling": "Instalando…",
-  "hubPluginAllowBuilds": "Permitir scripts y reintentar",
   "hubPluginRetryInstall": "Reintentar instalación",
   "hubPluginOfficial": "Oficial de DSH",
   "hubPluginNotLoaded": "No se cargó correctamente",

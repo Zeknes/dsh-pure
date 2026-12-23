@@ -101,9 +101,8 @@ void main() {
       expect(incompatible.message, '这个插件要求 DSH >=0.3.0，当前是 0.2.1-rc.2。');
 
       final blocked = of(installResult(application: 'failed', kind: 'build-blocked', pendingBuilds: ['esbuild']));
-      expect(blocked.canApproveBuilds, isTrue);
-      expect(blocked.pendingBuilds, ['esbuild']);
-      expect(blocked.message, contains('esbuild'));
+      expect(blocked.kind, PluginFailureKind.unknown);
+      expect(blocked.title, '构建脚本被拦截');
 
       final unknown = of(
         installResult(
@@ -400,57 +399,6 @@ void main() {
       container.read(pluginInstallsProvider.notifier).dismiss('novel-writer');
       final again = await container.read(pluginInstallsProvider.notifier).install(request);
       expect(again.phase, PluginInstallPhase.succeeded);
-    });
-
-    test('approved builds are passed through on retry', () async {
-      carrier.handlers['pluginManager/installBundle'] = (args) {
-        final options = args['options']! as Map;
-        return options.containsKey('approvedBuilds')
-            ? installResult()
-            : installResult(application: 'failed', kind: 'build-blocked', pendingBuilds: ['esbuild']);
-      };
-      final failed = await container.read(pluginInstallsProvider.notifier).install(request);
-      expect(failed.failure!.canApproveBuilds, isTrue);
-      final retried = await container
-          .read(pluginInstallsProvider.notifier)
-          .install(failed.request.withApprovedBuilds(failed.failure!.pendingBuilds));
-      expect(retried.phase, PluginInstallPhase.succeeded);
-      expect((carrier.argsOf('pluginManager/installBundle').last['options']! as Map)['approvedBuilds'], ['esbuild']);
-      expect(retried.needsRestart, isFalse, reason: 'a first install stays a first install');
-    });
-
-    test('an update retried with approved builds still asks for a restart', () async {
-      carrier.handlers['pluginManager/removeBundle'] = (_) => {
-        'stage': 'remove',
-        'target': 'dsh-approval-gate',
-        'changed': true,
-        'application': 'applied',
-      };
-      carrier.handlers['pluginManager/installBundle'] = (args) {
-        final options = args['options']! as Map;
-        return options.containsKey('approvedBuilds')
-            ? installResult(target: 'dsh-approval-gate')
-            : installResult(application: 'failed', kind: 'build-blocked', pendingBuilds: ['esbuild']);
-      };
-      final failed = await container
-          .read(pluginInstallsProvider.notifier)
-          .install(
-            const PluginInstallRequest(
-              name: 'dsh-approval-gate',
-              spec: 'dsh-approval-gate@0.4.0',
-              replaceInstalled: true,
-            ),
-          );
-      expect(failed.failure!.canApproveBuilds, isTrue);
-      final retried = await container
-          .read(pluginInstallsProvider.notifier)
-          .install(failed.request.withApprovedBuilds(failed.failure!.pendingBuilds));
-      expect(retried.phase, PluginInstallPhase.succeeded);
-      // The first attempt removed the old copy; the retry only installs, and the
-      // engine still runs the old module until it restarts.
-      expect(carrier.argsOf('pluginManager/removeBundle'), hasLength(1));
-      expect(retried.needsRestart, isTrue);
-      expect(retried.phaseLabel, '已安装，重启后生效');
     });
 
     test('plugin-manager/changed refreshes the installed list', () async {

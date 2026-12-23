@@ -359,7 +359,6 @@
   "statePluginRequiredVersion": "Este plugin requiere DSH {wanted}. Versión actual: {current}.",
   "statePluginRegistryUnreachable": "No se puede conectar con el registro",
   "statePluginNamedRegistryUnreachable": "No se puede conectar con el registro ({registry})",
-  "statePluginBuildsPending": "Pendiente de aprobación: {builds}",
   "statePluginRegistryProgress": "Descargando desde {registry} (registro {attempt}/{attempts})",
   "stateProviderServiceUnavailable": "Servicio no disponible ({status})",
   "stateProviderServiceStatus": "El servicio devolvió {status}",

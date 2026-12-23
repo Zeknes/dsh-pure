@@ -17661,9 +17661,6 @@ class L10nRu extends L10n {
   String get hubPluginInstalling => 'Установка…';
 
   @override
-  String get hubPluginAllowBuilds => 'Разрешить скрипты сборки и повторить';
-
-  @override
   String get hubPluginRetryInstall => 'Повторить установку';
 
   @override
@@ -33598,11 +33595,6 @@ class L10nRu extends L10n {
   @override
   String statePluginNamedRegistryUnreachable(String registry) {
     return 'Не удаётся подключиться к реестру ($registry)';
-  }
-
-  @override
-  String statePluginBuildsPending(String builds) {
-    return 'Требуется разрешение: $builds';
   }
 
   @override

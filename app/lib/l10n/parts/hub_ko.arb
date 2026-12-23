@@ -93,7 +93,6 @@
   "hubPluginInstallCommand": "설치 명령어 보기",
   "hubPluginInstallComputer": "컴퓨터에서 설치",
   "hubPluginInstalling": "설치 중…",
-  "hubPluginAllowBuilds": "빌드 스크립트 허용 후 재시도",
   "hubPluginRetryInstall": "설치 다시 시도",
   "hubPluginOfficial": "DSH 공식",
   "hubPluginNotLoaded": "정상적으로 불러오지 못했어요",

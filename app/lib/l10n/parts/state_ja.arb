@@ -359,7 +359,6 @@
   "statePluginRequiredVersion": "このプラグインにはDSH {wanted} が必要です（現在：{current}）。",
   "statePluginRegistryUnreachable": "レジストリに接続できませんでした",
   "statePluginNamedRegistryUnreachable": "レジストリ（{registry}）に接続できませんでした",
-  "statePluginBuildsPending": "承認待ち：{builds}",
   "statePluginRegistryProgress": "「{registry}」からダウンロード中（{attempt}/{attempts}番目のレジストリ）",
   "stateProviderServiceUnavailable": "サービスが一時的に利用できません（{status}）",
   "stateProviderServiceStatus": "サービスから {status} が返されました",

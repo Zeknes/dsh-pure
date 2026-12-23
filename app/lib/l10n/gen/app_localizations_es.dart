@@ -17162,9 +17162,6 @@ class L10nEs extends L10n {
   String get hubPluginInstalling => 'Instalando…';
 
   @override
-  String get hubPluginAllowBuilds => 'Permitir scripts y reintentar';
-
-  @override
   String get hubPluginRetryInstall => 'Reintentar instalación';
 
   @override
@@ -32686,11 +32683,6 @@ class L10nEs extends L10n {
   @override
   String statePluginNamedRegistryUnreachable(String registry) {
     return 'No se puede conectar con el registro ($registry)';
-  }
-
-  @override
-  String statePluginBuildsPending(String builds) {
-    return 'Pendiente de aprobación: $builds';
   }
 
   @override

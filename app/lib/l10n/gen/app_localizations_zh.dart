@@ -16221,9 +16221,6 @@ class L10nZh extends L10n {
   String get hubPluginInstalling => '安装中…';
 
   @override
-  String get hubPluginAllowBuilds => '允许构建脚本并重试';
-
-  @override
   String get hubPluginRetryInstall => '重试安装';
 
   @override
@@ -30791,11 +30788,6 @@ class L10nZh extends L10n {
   @override
   String statePluginNamedRegistryUnreachable(String registry) {
     return '没能连上安装源（$registry）';
-  }
-
-  @override
-  String statePluginBuildsPending(String builds) {
-    return '等待允许：$builds';
   }
 
   @override

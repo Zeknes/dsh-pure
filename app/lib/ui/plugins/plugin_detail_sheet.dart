@@ -411,13 +411,6 @@ class MarketPluginSheet extends ConsumerWidget {
         );
       case MarketInstallStatus.notInstalled:
         final failure = job?.phase == PluginInstallPhase.failed ? job!.failure : null;
-        if (failure != null && failure.canApproveBuilds) {
-          return FilledButton(
-            style: FilledButton.styleFrom(minimumSize: size),
-            onPressed: () => unawaited(approveBuildsAndRetry(context, job!)),
-            child: Text(l10n.hubPluginAllowBuilds),
-          );
-        }
         return FilledButton(
           style: FilledButton.styleFrom(minimumSize: size),
           onPressed: () => unawaited(installMarketEntry(context, entry)),

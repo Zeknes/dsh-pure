@@ -136,14 +136,6 @@ void _hostChangedNotice(BuildContext context, ScaffoldMessengerState? messenger,
   messenger?.showBriefNotice(text);
 }
 
-/// Explicit consent for the build scripts pnpm blocked, then a retry that
-/// passes them as `approvedBuilds`.
-Future<void> approveBuildsAndRetry(BuildContext context, PluginInstallJob job) async {
-  final builds = job.failure?.pendingBuilds ?? const <String>[];
-  if (builds.isEmpty) return;
-  unawaited(runPluginInstall(context, job.request.withApprovedBuilds(builds)));
-}
-
 /// Confirms an update (remove, then install): a failed install leaves the
 /// plugin uninstalled.
 Future<bool> confirmPluginUpdate(BuildContext context, {required String name, required String bundleName, String? from, required String to}) async => true;

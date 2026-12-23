@@ -232,7 +232,6 @@ void main() {
       expect(request.title, '生图生视频');
       expect(request.integrity?.version, '0.2.0');
       expect(request.integrity?.integrity, media.listing!.integrity);
-      expect(request.withApprovedBuilds(['esbuild']).integrity, request.integrity);
       expect(marketInstallRequest(media, replace: true).replaceInstalled, isTrue);
     });
 

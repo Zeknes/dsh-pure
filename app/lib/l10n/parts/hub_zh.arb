@@ -93,7 +93,6 @@
   "hubPluginInstallCommand": "获取安装命令",
   "hubPluginInstallComputer": "在电脑上安装",
   "hubPluginInstalling": "安装中…",
-  "hubPluginAllowBuilds": "允许构建脚本并重试",
   "hubPluginRetryInstall": "重试安装",
   "hubPluginOfficial": "DSH 官方",
   "hubPluginNotLoaded": "没有正常加载",

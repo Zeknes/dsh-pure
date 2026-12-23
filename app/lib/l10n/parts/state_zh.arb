@@ -640,14 +640,6 @@
       }
     }
   },
-  "statePluginBuildsPending": "等待允许：{builds}",
-  "@statePluginBuildsPending": {
-    "placeholders": {
-      "builds": {
-        "type": "String"
-      }
-    }
-  },
   "statePluginRegistryProgress": "改用「{registry}」下载（第 {attempt}/{attempts} 个源）",
   "@statePluginRegistryProgress": {
     "placeholders": {

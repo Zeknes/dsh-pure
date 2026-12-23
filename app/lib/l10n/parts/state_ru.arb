@@ -359,7 +359,6 @@
   "statePluginRequiredVersion": "Этому плагину требуется DSH {wanted}. Текущая версия: {current}.",
   "statePluginRegistryUnreachable": "Не удаётся подключиться к реестру",
   "statePluginNamedRegistryUnreachable": "Не удаётся подключиться к реестру ({registry})",
-  "statePluginBuildsPending": "Требуется разрешение: {builds}",
   "statePluginRegistryProgress": "Загрузка из «{registry}» (реестр {attempt}/{attempts})",
   "stateProviderServiceUnavailable": "Сервис временно недоступен ({status})",
   "stateProviderServiceStatus": "Сервис вернул статус {status}",

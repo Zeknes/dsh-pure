@@ -16290,9 +16290,6 @@ class L10nKo extends L10n {
   String get hubPluginInstalling => '설치 중…';
 
   @override
-  String get hubPluginAllowBuilds => '빌드 스크립트 허용 후 재시도';
-
-  @override
   String get hubPluginRetryInstall => '설치 다시 시도';
 
   @override
@@ -30947,11 +30944,6 @@ class L10nKo extends L10n {
   @override
   String statePluginNamedRegistryUnreachable(String registry) {
     return '레지스트리에 연결할 수 없어요 ($registry)';
-  }
-
-  @override
-  String statePluginBuildsPending(String builds) {
-    return '승인 대기 중: $builds';
   }
 
   @override

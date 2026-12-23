@@ -16958,9 +16958,6 @@ class L10nEn extends L10n {
   String get hubPluginInstalling => 'Installing…';
 
   @override
-  String get hubPluginAllowBuilds => 'Allow scripts and retry';
-
-  @override
   String get hubPluginRetryInstall => 'Retry install';
 
   @override
@@ -32296,11 +32293,6 @@ class L10nEn extends L10n {
   @override
   String statePluginNamedRegistryUnreachable(String registry) {
     return 'Can’t reach the registry ($registry)';
-  }
-
-  @override
-  String statePluginBuildsPending(String builds) {
-    return 'Needs approval: $builds';
   }
 
   @override

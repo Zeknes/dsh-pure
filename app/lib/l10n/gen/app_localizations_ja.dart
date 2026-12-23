@@ -16262,9 +16262,6 @@ class L10nJa extends L10n {
   String get hubPluginInstalling => 'インストール中…';
 
   @override
-  String get hubPluginAllowBuilds => 'ビルドスクリプトを許可して再試行';
-
-  @override
   String get hubPluginRetryInstall => 'インストールを再試行';
 
   @override
@@ -30895,11 +30892,6 @@ class L10nJa extends L10n {
   @override
   String statePluginNamedRegistryUnreachable(String registry) {
     return 'レジストリ（$registry）に接続できませんでした';
-  }
-
-  @override
-  String statePluginBuildsPending(String builds) {
-    return '承認待ち：$builds';
   }
 
   @override

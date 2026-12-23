@@ -29756,12 +29756,6 @@ abstract class L10n {
   /// **'安装中…'**
   String get hubPluginInstalling;
 
-  /// No description provided for @hubPluginAllowBuilds.
-  ///
-  /// In zh, this message translates to:
-  /// **'允许构建脚本并重试'**
-  String get hubPluginAllowBuilds;
-
   /// No description provided for @hubPluginRetryInstall.
   ///
   /// In zh, this message translates to:
@@ -56377,12 +56371,6 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'没能连上安装源（{registry}）'**
   String statePluginNamedRegistryUnreachable(String registry);
-
-  /// No description provided for @statePluginBuildsPending.
-  ///
-  /// In zh, this message translates to:
-  /// **'等待允许：{builds}'**
-  String statePluginBuildsPending(String builds);
 
   /// No description provided for @statePluginRegistryProgress.
   ///

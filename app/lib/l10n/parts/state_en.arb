@@ -366,7 +366,6 @@
   "statePluginRequiredVersion": "This plugin requires DSH {wanted}. Current version: {current}.",
   "statePluginRegistryUnreachable": "Can’t reach the registry",
   "statePluginNamedRegistryUnreachable": "Can’t reach the registry ({registry})",
-  "statePluginBuildsPending": "Needs approval: {builds}",
   "statePluginRegistryProgress": "Downloading from {registry} (registry {attempt}/{attempts})",
   "stateProviderServiceUnavailable": "Service unavailable ({status})",
   "stateProviderServiceStatus": "Service returned {status}",

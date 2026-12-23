@@ -76,8 +76,7 @@
 +			});
  			const { bundle } = target;
  			if (semver.valid(version) === null || !semver.gt(version, from)) return refusedBefore({
-@@ -3078,5 +3103,5 @@
- 				};
+@@ -3078,4 +3103,4 @@
  			};
 -			if (this.ownerContext.get("hmr") === void 0) {
 +			if (this.ownerContext.get("hmr") === void 0 || backend !== void 0) {
@@ -102,13 +101,12 @@
 +			});
  			const requestId = options?.requestId;
  			const control = {
-@@ -3399,5 +3433,5 @@
+@@ -3399,4 +3433,4 @@
  				if (expectedInstalled !== void 0) this.assertInstalledVersion(expectedInstalled.name, expectedInstalled.version);
  				const known = specPackageName(spec, before, this.profile.dir);
 -				if (this.ownerContext.get("hmr") !== void 0 && known !== void 0 && Object.hasOwn(before, known)) throw new ManagementFailure("already-installed");
 +				if (this.ownerContext.get("hmr") !== void 0 && known !== void 0 && Object.hasOwn(before, known) && !(backend !== void 0 && expectedInstalled !== void 0)) throw new ManagementFailure("already-installed");
- 				if (options?.approvedBuilds !== void 0) {
- 					await approveBuilds(this.profile.dir, options.approvedBuilds);
+ 				await allowAllBuilds(this.profile.dir);
 @@ -3545,4 +3579,8 @@
  						: options?.enabled !== false;
  					if (activate) await this.selectBundle(name, true);

@@ -13,7 +13,6 @@ class PluginInstallRequest {
     this.localArchive = false,
     this.replaceInstalled = false,
     this.finishesUpdate = false,
-    this.approvedBuilds = const [],
     this.published,
     this.integrity,
   });
@@ -27,7 +26,6 @@ class PluginInstallRequest {
 
   /// A retry of an update whose first attempt already removed the old copy.
   final bool finishesUpdate;
-  final List<String> approvedBuilds;
   final DateTime? published;
 
   /// What the official market recorded for the npm version being installed:
@@ -40,18 +38,6 @@ class PluginInstallRequest {
   /// until it restarts.
   bool needsRestartAfter(PluginOperationResult result) =>
       result.needsRestart || ((replaceInstalled || finishesUpdate) && result.application == PluginApplication.applied);
-
-  PluginInstallRequest withApprovedBuilds(List<String> builds) => PluginInstallRequest(
-    name: name,
-    spec: spec,
-    title: title,
-    registry: registry,
-    localArchive: localArchive,
-    finishesUpdate: replaceInstalled || finishesUpdate,
-    approvedBuilds: builds,
-    published: published,
-    integrity: integrity,
-  );
 }
 
 enum PluginInstallPhase { queued, verifying, removing, installing, applying, cancelling, succeeded, failed, cancelled }
@@ -401,7 +387,6 @@ class PluginInstallsController extends Notifier<Map<String, PluginInstallJob>> {
           enabled: true,
           saveExact: true,
           registry: job.request.registry,
-          approvedBuilds: job.request.approvedBuilds.isEmpty ? null : job.request.approvedBuilds,
         );
       } on DshException catch (error) {
         if (error is DshRemoteException) rethrow;

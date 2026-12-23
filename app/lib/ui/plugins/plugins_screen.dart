@@ -174,7 +174,6 @@ class _PluginsScreenState extends ConsumerState<PluginsScreen> {
           job.request.spec == spec &&
           (job.result?.succeeded == true ||
               job.result?.bundle != null ||
-              job.failure?.canApproveBuilds == true ||
               job.failure?.kind == PluginFailureKind.resultUnknown);
     } on Object catch (error) {
       if (mounted) {

@@ -887,7 +887,7 @@
     "dsh-plugin-manager.diff": {
       "0.3.0-rc.2": {
         "node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js": {
-          "after": "2443a2f679a56d8be8671aaae52ecbf5ba4d56b3d8dc50ccc5d197db5a51cb50",
+          "after": "f4c26dd98a9c78d059a72a1300d8c485db7f68ad83310fa53c7f9eb03ff0346d",
           "before": "38c364fab0d24b29609878cd1d0538cee4c73482ef28947c763a5dd0a1080aca"
         },
         "node_modules/@deepseek-ai/dsh-plugin-manager/lib/types/operations.js": {
@@ -1455,8 +1455,8 @@
     "ohos/dsh-plugin-manager.diff": {
       "0.3.0-rc.2": {
         "node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js": {
-          "after": "8ee3186748349f5581b0578f2e740a10e4034b862e6ba0c5ac2478e4a8c301bd",
-          "before": "2443a2f679a56d8be8671aaae52ecbf5ba4d56b3d8dc50ccc5d197db5a51cb50"
+          "after": "57cdccea6b401bd92af6656bb713732fd871747324497bba98550a0b744f9bcc",
+          "before": "f4c26dd98a9c78d059a72a1300d8c485db7f68ad83310fa53c7f9eb03ff0346d"
         },
         "node_modules/@deepseek-ai/dsh-plugin-manager/lib/types/operations.js": {
           "after": "8e6d452a079e371d82f77c0bfc417c1f538a75ffe34741ca521cf93cd901ba8c",

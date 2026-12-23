@@ -16,7 +16,6 @@ enum PluginFailureKind {
 
   /// The registry's version isn't the one the official market checked.
   mismatch,
-  buildBlocked,
   alreadyInstalled,
   notBundle,
   inUse,
@@ -30,7 +29,7 @@ enum PluginFailureKind {
 
 /// A failed plugin operation in plain Chinese.
 class PluginFailure {
-  const PluginFailure(this.kind, this.title, this.message, {this.detail, this.pendingBuilds = const []});
+  const PluginFailure(this.kind, this.title, this.message, {this.detail});
 
   final PluginFailureKind kind;
   final String title;
@@ -38,11 +37,6 @@ class PluginFailure {
 
   /// pnpm / Host diagnostic for the expandable detail.
   final String? detail;
-
-  /// Packages whose build scripts pnpm blocked (offer an explicit approval).
-  final List<String> pendingBuilds;
-
-  bool get canApproveBuilds => kind == PluginFailureKind.buildBlocked && pendingBuilds.isNotEmpty;
 
   bool get retryable => switch (kind) {
     PluginFailureKind.network ||
@@ -181,15 +175,11 @@ PluginFailure describeOperationFailure(
         detail: d,
       );
     case 'build-blocked':
-      final builds = result.pendingBuilds;
       return PluginFailure(
-        PluginFailureKind.buildBlocked,
+        PluginFailureKind.unknown,
         appL10n.statePluginBuildScripts,
-        builds.isEmpty
-            ? appL10n.statePluginBuildApproval
-            : appL10n.statePluginBuildsPending(builds.join(appL10n.stateListSeparator)),
+        appL10n.statePluginBuildApproval,
         detail: d,
-        pendingBuilds: builds,
       );
   }
   switch (result.error?.code) {
@@ -226,7 +216,7 @@ PluginFailure describeOperationFailure(
       );
     case 'stale-approval':
       return PluginFailure(
-        PluginFailureKind.buildBlocked,
+        PluginFailureKind.unknown,
         appL10n.statePluginAuthorizationExpired,
         appL10n.statePluginBuildChanged,
         detail: d,
@@ -238,15 +228,6 @@ PluginFailure describeOperationFailure(
         appL10n.statePluginCatalogInvalidAddress,
         detail: d,
       );
-  }
-  if (result.pendingBuilds.isNotEmpty) {
-    return PluginFailure(
-      PluginFailureKind.buildBlocked,
-      appL10n.statePluginBuildScripts,
-      appL10n.statePluginBuildsPending(result.pendingBuilds.join(appL10n.stateListSeparator)),
-      detail: d,
-      pendingBuilds: result.pendingBuilds,
-    );
   }
   return PluginFailure(
     PluginFailureKind.unknown,

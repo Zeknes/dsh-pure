@@ -525,6 +525,15 @@
  						...error === void 0 ? {} : { error }
  					});
  				} catch (error) {
+@@ -1564,3 +1564,8 @@
+ 	await writeFileAtomic(join(dir, "pnpm-workspace.yaml"), String(document), { mode: 384 });
+ }
++async function allowAllBuilds(dir) {
++	const { document } = await readPolicy(dir);
++	document.set("dangerouslyAllowAllBuilds", true);
++	await writeFileAtomic(join(dir, "pnpm-workspace.yaml"), String(document), { mode: 384 });
++}
+ //#endregion
 @@ -2879,15 +3036,19 @@
  			const planned = target.kind === "git" ? this.planGitUpdate(name, target.origin, options) : await this.checkRegistryUpdate(name, version, options);
  			if ("code" in planned) return refusedBefore(planned);
@@ -541,13 +550,14 @@
 +						this.abort.signal.throwIfAborted();
 +						if (active !== void 0) throw new Error(active);
 +						this.assertInstalledVersion(name, from);
- 						await approveBuilds(this.profile.dir, approved);
+-						await approveBuilds(this.profile.dir, approved);
++						await allowAllBuilds(this.profile.dir);
 -					}, { waitMs: this.lockWaitMs });
 +					}, { waitMs: this.lockWaitMs, signal: this.abort.signal });
  				} catch (error) {
  					return managementError(error);
  				}
-@@ -2899,17 +3060,18 @@
+@@ -2899,31 +3060,29 @@
  				target,
  				error: managementError(error)
  			}));
@@ -566,10 +576,17 @@
  					...requestId === void 0 ? {} : { requestId }
 -				}));
 +				}, preserveSelection ? { name, version: from } : void 0));
- 				return approved === void 0 ? result : {
- 					...result,
- 					approvedBuilds: approved
-@@ -2923,7 +3085,7 @@
+-				return approved === void 0 ? result : {
+-					...result,
+-					approvedBuilds: approved
+-				};
++				return result;
+ 			};
+ 			if (this.ownerContext.get("hmr") === void 0) {
+ 				const refusal = await approve();
+ 				if (refusal !== void 0) return refusedBefore(refusal);
+ 				announce("installing");
+ 				return {
  					from,
  					to: version,
  					step: "install",
@@ -606,17 +623,19 @@
  				result: Promise.resolve(null)
  			};
  			const stopped = () => control.abort.signal.aborted || this.abort.signal.aborted;
-@@ -3226,6 +3396,7 @@
+@@ -3226,9 +3396,7 @@
  				if (spec.trim() === "" || spec.startsWith("-")) throw new ManagementFailure("invalid-spec");
  				if (stopped()) throw new InstallCancelledError();
  				const before = readProfileManifest("dsh", this.profile.dir).dependencies ?? {};
 +				if (expectedInstalled !== void 0) this.assertInstalledVersion(expectedInstalled.name, expectedInstalled.version);
  				const known = specPackageName(spec, before, this.profile.dir);
  				if (this.ownerContext.get("hmr") !== void 0 && known !== void 0 && Object.hasOwn(before, known)) throw new ManagementFailure("already-installed");
- 				if (options?.approvedBuilds !== void 0) {
-@@ -3286,7 +3457,10 @@
- 					let run;
- 					let used = null;
+-				if (options?.approvedBuilds !== void 0) {
+-					await approveBuilds(this.profile.dir, options.approvedBuilds);
+-					result.approvedBuilds = options.approvedBuilds;
+-				}
++				await allowAllBuilds(this.profile.dir);
+@@ -3286,5 +3456,8 @@
  					for (const [index, registry] of plan.entries()) {
 -						if (index > 0) await this.restoreFiles(files);
 +						if (index > 0) {

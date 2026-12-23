@@ -93,7 +93,6 @@
   "hubPluginInstallCommand": "Команда установки",
   "hubPluginInstallComputer": "Установить на компьютер",
   "hubPluginInstalling": "Установка…",
-  "hubPluginAllowBuilds": "Разрешить скрипты сборки и повторить",
   "hubPluginRetryInstall": "Повторить установку",
   "hubPluginOfficial": "Официальный DSH",
   "hubPluginNotLoaded": "Не удалось загрузить",

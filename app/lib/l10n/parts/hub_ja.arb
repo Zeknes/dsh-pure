@@ -93,7 +93,6 @@
   "hubPluginInstallCommand": "インストールコマンドを取得",
   "hubPluginInstallComputer": "パソコンでインストール",
   "hubPluginInstalling": "インストール中…",
-  "hubPluginAllowBuilds": "ビルドスクリプトを許可して再試行",
   "hubPluginRetryInstall": "インストールを再試行",
   "hubPluginOfficial": "DSH 公式",
   "hubPluginNotLoaded": "正常に読み込まれませんでした",

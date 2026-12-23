@@ -93,7 +93,6 @@
   "hubPluginInstallCommand": "Get install command",
   "hubPluginInstallComputer": "Install on computer",
   "hubPluginInstalling": "Installing…",
-  "hubPluginAllowBuilds": "Allow scripts and retry",
   "hubPluginRetryInstall": "Retry install",
   "hubPluginOfficial": "Official DSH",
   "hubPluginNotLoaded": "Couldn’t load",
