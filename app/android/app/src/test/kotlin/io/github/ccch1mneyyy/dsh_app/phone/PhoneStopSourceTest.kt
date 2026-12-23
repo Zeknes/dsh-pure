@@ -15,7 +15,7 @@ class PhoneStopSourceTest {
         assertEquals("SCREEN_OFF", tasks.snapshot().toMap()["stopSource"])
         assertTrue(tasks.snapshot().interrupted)
         assertTrue(tasks.admissionEpoch() > epoch)
-        time += 15
+        time += 16
         assertFalse(tasks.snapshot().stopped)
         assertNull(tasks.snapshot().stopSource)
     }

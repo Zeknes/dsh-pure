@@ -283,7 +283,7 @@ class PhoneTaskSessions(
                 if (!reserve(key)) return Admission(null, epoch, CAPACITY_MESSAGE, startedAt = startedAt, caller = attribution, parentDeadlineMs = parentDeadlineMs)
             }
             val task = entries.getOrPut(key) {
-                val tasks = PhoneTasks(clock = clock, idleMs = Long.MAX_VALUE, stopHoldMs = 30_000L, idSource = idSource)
+                val tasks = PhoneTasks(clock = clock, idleMs = Long.MAX_VALUE, idSource = idSource)
                 Task(caller!!.sessionId, caller.runId, tasks, create(tasks, caller.sessionId)).also { it.companionDomain = companionDomain }
             }
             if (task.companionDomain !== companionDomain || task.sessionClosed)

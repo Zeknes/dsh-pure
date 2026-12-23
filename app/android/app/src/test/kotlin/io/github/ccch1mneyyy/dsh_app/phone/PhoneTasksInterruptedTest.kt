@@ -58,7 +58,7 @@ class PhoneTasksInterruptedTest {
         assertTrue(ambient.snapshot.interrupted) // Ambient repeat does not extend it.
         time = 18
         assertTrue(tasks.snapshot().interrupted)
-        time = 19
+        time = 20
         assertFalse(tasks.snapshot().stopped)
         assertFalse(tasks.snapshot().interrupted)
     }
@@ -68,7 +68,7 @@ class PhoneTasksInterruptedTest {
         val tasks = PhoneTasks(clock = { time }, stopHoldMs = 10)
         tasks.begin()
         tasks.stop("running")
-        time = 10 // No snapshot, ticker, begin or explicit clear since the stop.
+        time = 11 // No snapshot, ticker, begin or explicit clear since the stop.
         tasks.stop("later cold stop")
         assertTrue(tasks.snapshot().stopped)
         assertFalse(tasks.snapshot().interrupted)
@@ -107,7 +107,7 @@ class PhoneTasksInterruptedTest {
         var time = 0L
         val tasks = PhoneTasks(clock = { time }, stopHoldMs = 10)
         tasks.begin(); tasks.stop("stop")
-        time = 10
+        time = 11
         assertTrue(tasks.begin() is PhoneTasks.Begin.Go)
         assertFalse(tasks.snapshot().interrupted)
     }

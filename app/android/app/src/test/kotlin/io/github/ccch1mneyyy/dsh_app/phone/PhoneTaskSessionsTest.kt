@@ -263,7 +263,7 @@ class PhoneTaskSessionsTest {
         assertTrue(legacy.admissionEpoch() > stoppedEpoch)
         assertTrue(legacy.isStopped())
         assertEquals("first stop", legacy.snapshot().stopReason)
-        time.addAndGet(legacy.stopHoldMs - legacy.stopHoldMs / 2)
+        time.addAndGet(legacy.stopHoldMs - legacy.stopHoldMs / 2 + 1)
         assertFalse(legacy.isStopped())
         assertFalse(invoke(null).isError)
     }
@@ -274,7 +274,7 @@ class PhoneTaskSessionsTest {
         sessions.stopAll("service disconnected")
         time.addAndGet(legacy.stopHoldMs - 1)
         assertTrue(invoke(null).isError)
-        time.incrementAndGet()
+        time.addAndGet(2)
         assertFalse(invoke(null).isError)
         assertFalse(legacy.isCurrent(owner))
     }
@@ -544,7 +544,7 @@ class PhoneTaskSessionsTest {
         time.addAndGet(record.tasks.stopHoldMs / 2)
         sessions.stopAll("second receiver")
         assertTrue(record.tasks.snapshot().interrupted)
-        time.addAndGet(record.tasks.stopHoldMs - record.tasks.stopHoldMs / 2)
+        time.addAndGet(record.tasks.stopHoldMs - record.tasks.stopHoldMs / 2 + 1)
         val heldSession = sessions.snapshot().single { it["sessionId"] == "A" }
         assertEquals(true, heldSession["stopped"])
         assertEquals(false, heldSession["interrupted"])

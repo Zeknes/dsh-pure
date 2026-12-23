@@ -93,7 +93,7 @@ class PhoneTasksIdleTest {
             assertTrue(f.tasks.snapshot().stopped)
             f.now += 29_999L
             assertTrue(f.tasks.begin() is PhoneTasks.Begin.Refused)
-            f.now++
+            f.now += 2
             assertTrue((f.tasks.begin() as PhoneTasks.Begin.Go).newTask)
         }
     }

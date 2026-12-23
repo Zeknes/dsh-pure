@@ -227,7 +227,7 @@ class PhoneTasks(
         interrupted = (now < stoppedUntil && interrupted) || (active && !idleLocked(now))
         admissionEpoch++
         if (active) endLocked() else lifecycle++
-        stoppedUntil = now + stopHoldMs
+        stoppedUntil = now + stopHoldMs + 1
         stopReason = reason
         stopSource = source
         paused = false
