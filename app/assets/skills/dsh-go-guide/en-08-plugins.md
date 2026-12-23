@@ -22,7 +22,7 @@ The first time you open the plugin market, **Plugin marketplace risks and discla
 2. Tap the install button at the bottom; it names the target host.
 3. If a restart is needed, choose **Restart engine** or **Later** on this phone. Restarting interrupts replies in progress. For a remote host, restart DSH there as prompted.
 
-If build scripts block the install, **Allow scripts and retry** appears. The scripts run on the target host; review the package list, then tap **Allow and retry**.
+Build scripts run directly on the target host, with no separate approval.
 
 Web-only plugins in **Community** are hidden by default; use the button in the market to show them (tap **Hide Web plugins** to hide them again), or tap **Reset filters** if no results match.
 
