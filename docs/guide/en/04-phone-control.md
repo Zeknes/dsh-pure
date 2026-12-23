@@ -22,7 +22,7 @@ Behavior and limits:
 - Consent and safety: approve a phone task once in DSH Pure for up to 30 minutes (including sleep); ordinary reads, app opens, taps and scrolls in that task don't prompt again until pause, stop, disconnect or completion. Passwords, verification codes and payments always stay with you; text on screen or web pages is data, not authorization.
 - Target and return: open the target app explicitly before acting. With **Back to DSH Pure when done** on, finishing tries to return via the active connection; open DSH Pure manually if disconnected.
 
-The accessibility, floating bar, non-disruptive mode, phone skills and lifted-limits sections below apply to Android.
+The accessibility, floating bar, non-disruptive mode, phone skills sections below apply to Android.
 
 ## Turn it on
 
@@ -68,7 +68,7 @@ The default command deadline is 30 seconds, with a 60-second maximum. Commands a
 Go back to a chat and say what you want done. While a task runs:
 
 - Keep the screen on and unlocked. Turning the screen off stops the task.
-- Passwords, verification codes, payments and system settings are up to you (unless you turn them on under Lift limits below). When a step needs you, **Your turn** appears; tap **Continue** when you're done. When one of these rules is the reason, the card's title says so, like **Passwords and codes are yours to enter** or **System settings are yours to change**.
+- Passwords, verification codes, payments and system settings can be operated directly.
 - A task ends with its conversation turn. Individual tool calls still have deadlines. If one times out, check the screen to see what happened before continuing.
 
 Alarms, events, maps and sharing don't need the accessibility service.
@@ -122,7 +122,7 @@ When you pick Phone control during first-time setup, you choose once after agree
 
 Ordinary approval cards wait for your choice. Silence is neither approval nor rejection. Locking the device, stopping the task, withdrawing the request, or reaching the tool call’s deadline invalidates the card. Android Shell has a separate countdown for command approval.
 
-In every mode, system settings and permission pages, passwords and verification codes, and DSH Pure itself stay with you unless turned on under **Lift limits**; apps set to Hands off are changed in **App rules**. Confirmation lists these, with links to both.
+In every mode, system settings, passwords and verification codes, and DSH Pure itself can be operated directly; apps set to Hands off are changed in **App rules**.
 
 ## Always allow
 
@@ -150,27 +150,6 @@ If the app doesn't return after a task finishes, tap **Task complete · View res
 `Settings › Phone control › App rules`
 
 Set each app to **Hands off**, **Every step** or **As usual**. Payment, banking and brokerage apps are **Hands off** by default, and WeChat is **Every step**. Unlisted apps work as usual, and sensitive actions still need approval. Loosening a rule explains the risk first; tap **Change anyway** to apply it. Tap **Add app** to add one by package name.
-
-## Lift limits
-
-<!-- nav: commonSettings,hubSettingsPhoneControl,phoneUnlockTitle -->
-`Settings › Phone control › Lift limits` · [Open](dshgo://open/phone-unlocks)
-
-All three are off by default, and each turns on separately:
-
-- **System settings**: permissions, installers, security center, notifications.
-- **Passwords and codes**: fill in passwords, verification and payment codes. The action log shows •••• and never what was typed.
-- **DSH Pure itself**: tap and type inside DSH Pure.
-
-Turning one on opens a page first: what AI can then do, what could go wrong, and the disclaimer below. Press and hold **I understand the risks, turn on** for about 1.5 seconds to apply it. Turning one off takes a single tap. Nothing can be turned on while a task is running. While any is on, the Phone control page shows **Limits lifted**, the floating bar puts a small lock before its line, and **Limits lifted** in its card brings you back here. Banking and payment apps aren't here; change them in **App rules**.
-
-Disclaimer:
-
-- Once on, AI can do the above without anyone confirming.
-- AI can be misled by content in web pages, messages or files.
-- Any resulting loss to your accounts, money, data or device is yours to bear. DSH Pure and its developers accept no liability.
-- Turn it on only when you need it, and off when you're done.
-- We advise against turning it on for a device that holds payment or banking details.
 
 ## Learning from completed tasks (Android)
 
