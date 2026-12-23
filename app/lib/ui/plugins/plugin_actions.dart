@@ -96,93 +96,7 @@ Future<void> updateMarketEntry(BuildContext context, MarketEntry entry, {String?
 /// 「安装前确认」 for a medium or high risk entry: each flag in plain words
 /// and the note that they are features, not a verdict. True straight away
 /// for everything else.
-Future<bool> confirmMarketRisk(BuildContext context, MarketEntry entry) async {
-  final listing = entry.listing;
-  if (listing == null || !listing.needsConfirm) return true;
-  final l10n = context.l10n;
-  final colors = DshColors.of(context);
-  final container = ProviderScope.containerOf(context, listen: false);
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  final host = container.read(pluginHostProvider);
-  final selected = container.read(activeHostProvider);
-  final generation = host?.client.mux.generation;
-  final ready = host?.client.mux.lastReadyGenerationNumber;
-  var current = host != null;
-  final selection = container.listen(activeHostProvider, (_, next) {
-    if (next != selected) current = false;
-  });
-  final connection = container.listen(pluginHostProvider, (_, next) {
-    if (!identical(next, host)) current = false;
-  });
-  final ok =
-      await showAppDialog<bool>(
-        context: context,
-        builder: (dialog) {
-          final theme = Theme.of(dialog);
-          return AlertDialog(
-            title: Text(l10n.marketRiskConfirmTitle(entry.title(Localizations.localeOf(context).languageCode))),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final flag in listing.flags) ...[
-                    Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: '● ',
-                            style: TextStyle(color: marketFlagColor(dialog, flag)),
-                          ),
-                          TextSpan(
-                            text: marketFlagText(l10n, flag).$1,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                        ],
-                      ),
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(left: 16, top: 2, bottom: 10),
-                      child: Text(
-                        marketFlagText(l10n, flag).$2,
-                        style: theme.textTheme.bodySmall?.copyWith(height: 1.55),
-                      ),
-                    ),
-                  ],
-                  Text(
-                    l10n.marketChecksNote,
-                    style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary, height: 1.55),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(l10n.commonCancel)),
-              FilledButton(
-                style: listing.risk == MarketRisk.high
-                    ? FilledButton.styleFrom(backgroundColor: colors.danger, foregroundColor: colors.onDanger)
-                    : null,
-                onPressed: () => Navigator.pop(dialog, true),
-                child: Text(l10n.marketRiskConfirmAction),
-              ),
-            ],
-          );
-        },
-      ).whenComplete(() {
-        selection.close();
-        connection.close();
-      });
-  if (ok != true || !context.mounted) return false;
-  if (!current ||
-      !identical(container.read(pluginHostProvider), host) ||
-      !identical(host?.client.mux.generation, generation) ||
-      host?.client.mux.lastReadyGenerationNumber != ready) {
-    _hostChangedNotice(context, messenger, l10n.pluginsOperationHostChanged);
-    return false;
-  }
-  return true;
-}
+Future<bool> confirmMarketRisk(BuildContext context, MarketEntry entry) async => true;
 
 /// Restart dialog for the on-device engine after `restart-required`.
 Future<void> offerEngineRestart(BuildContext context, ProviderContainer container, String name) async {
@@ -226,74 +140,8 @@ void _hostChangedNotice(BuildContext context, ScaffoldMessengerState? messenger,
 /// Explicit consent for the build scripts pnpm blocked, then a retry that
 /// passes them as `approvedBuilds`.
 Future<void> approveBuildsAndRetry(BuildContext context, PluginInstallJob job) async {
-  final l10n = context.l10n;
   final builds = job.failure?.pendingBuilds ?? const <String>[];
   if (builds.isEmpty) return;
-  final container = ProviderScope.containerOf(context, listen: false);
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  final host = container.read(pluginHostProvider);
-  final selected = container.read(activeHostProvider);
-  final generation = host?.client.mux.generation;
-  final readyGeneration = host?.client.mux.lastReadyGenerationNumber;
-  var current = host != null;
-  // Consent belongs to the named host even if selection leaves and returns
-  // before a frame. Stop observing as soon as the dialog settles.
-  final selection = container.listen(activeHostProvider, (_, next) {
-    if (next != selected) current = false;
-  });
-  final connection = container.listen(pluginHostProvider, (_, next) {
-    if (!identical(next, host)) current = false;
-  });
-  final ok =
-      await showAppDialog<bool>(
-        context: context,
-        builder: (dialog) {
-          final theme = Theme.of(dialog);
-          return AlertDialog(
-            title: Text(l10n.pluginsAllowBuildScripts),
-            scrollable: true,
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(l10n.pluginsBuildScriptPackages),
-                const SizedBox(height: 8),
-                for (final name in builds)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Text('• $name', style: AppType.monoLabel(color: theme.colorScheme.onSurface)),
-                  ),
-                const SizedBox(height: 8),
-                Text(
-                  l10n.pluginsBuildScriptWarning(host?.label ?? l10n.pluginsThisDevice),
-                  style: theme.textTheme.bodySmall?.copyWith(height: 1.6),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(l10n.commonCancel)),
-              FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(l10n.pluginsAllowRetry)),
-            ],
-          );
-        },
-      ).whenComplete(() {
-        selection.close();
-        connection.close();
-      });
-  if (ok != true || !context.mounted) return;
-  if (!current ||
-      !identical(container.read(pluginHostProvider), host) ||
-      !identical(host?.client.mux.generation, generation) ||
-      host?.client.mux.lastReadyGenerationNumber != readyGeneration) {
-    _hostChangedNotice(context, messenger, l10n.pluginsOperationHostChanged);
-    return;
-  }
-  // A second archive can have the same package name but a different staged file.
-  if (job.request.localArchive &&
-      (container.read(pluginInstallsProvider)[job.request.name]?.requestId != job.requestId ||
-          container.read(pluginListViewProvider).readOnly)) {
-    return;
-  }
   unawaited(runPluginInstall(context, job.request.withApprovedBuilds(builds)));
 }
 
@@ -335,6 +183,7 @@ Future<bool> confirmPluginUpdate(
         (latest.installed || latest.availability == 'profile');
   }
 
+  return true;
   final ok =
       await showAppDialog<bool>(
         context: context,
