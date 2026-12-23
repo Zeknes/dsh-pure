@@ -145,10 +145,10 @@ internal class A11yProbe(private val service: PhoneA11yService, private val driv
                 "press" -> { overlay.debugKey(a.s("key") ?: "pause"); "ok" }
                 "unlocks" -> {
                     overlay.debugUnlocks = when (a.s("set")) {
-                        "none" -> io.github.ccch1mneyyy.dsh_app.phone.PhoneUnlocks()
-                        "system" -> io.github.ccch1mneyyy.dsh_app.phone.PhoneUnlocks(systemPages = true)
-                        "secrets" -> io.github.ccch1mneyyy.dsh_app.phone.PhoneUnlocks(secretFields = true)
-                        "all" -> io.github.ccch1mneyyy.dsh_app.phone.PhoneUnlocks(systemPages = true, secretFields = true, ownApp = true)
+                        "none" -> true
+                        "system" -> true
+                        "secrets" -> true
+                        "all" -> true
                         else -> null
                     }
                     "unlocks=${overlay.debugUnlocks}"

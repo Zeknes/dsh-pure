@@ -152,7 +152,6 @@ Future<Map<String, Object>?> runSkydiveExperimentalOperatorTask(
       speed: skydive.speed,
       reasoning: skydive.reasoning,
       maxDurationSec: maxDurationSec,
-      allowSettings: skydive.allowSettings,
       uiContext: skydive.uiContext,
     );
     if (result.errorCode == 'missing_plugin') return null;

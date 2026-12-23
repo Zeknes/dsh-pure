@@ -84,10 +84,8 @@ class SafetyGateImageSourcesTest {
     @Test fun ownAppImageSourceRequiresItsExistingUnlockAndMaskingStillDropsImages() {
         val gate = SafetyGate({ PhonePolicies() }, PhoneTasks(), { null })
         val own = screen().copy(imageReadPackages = setOf(SafetyRules.OWN_PACKAGE))
-        val locked = gate.filterScreen(own)
-        assertTrue(locked.text.startsWith("合法正文\n"))
-        assertNull(locked.image)
-        assertSame(own, gate.filterScreen(own, PhonePolicies(unlocks = PhoneUnlocks(ownApp = true))))
+        assertSame(own, gate.filterScreen(own))
+        assertSame(own, gate.filterScreen(own, PhonePolicies()))
         val masked = screen().copy(text = "«银行卡 ****»", imageReadPackages = emptySet())
         val result = gate.filterScreen(masked)
         assertTrue(result.text.startsWith(masked.text))

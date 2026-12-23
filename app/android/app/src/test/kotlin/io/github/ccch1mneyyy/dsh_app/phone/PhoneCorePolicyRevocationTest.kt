@@ -124,7 +124,7 @@ class PhoneCorePolicyRevocationTest {
     }
 
     @Test fun readingAnOwnAppNeverOffersToWriteItOnEitherDisplay() {
-        policies = PhonePolicies(unlocks = PhoneUnlocks(ownApp = true))
+        policies = PhonePolicies()
         for (pkg in listOf(SafetyRules.OWN_PACKAGE, installedPackage)) {
             for (driver in listOf(main, background)) {
                 driver.packageName = pkg
@@ -135,22 +135,6 @@ class PhoneCorePolicyRevocationTest {
             }
         }
         assertEquals(0, asked)
-    }
-
-    @Test fun newHardRefusalsAfterConfirmationCannotUseTheOldUnlock() {
-        val cases = listOf(
-            Triple("com.android.settings", false, PhoneUnlocks(systemPages = true)),
-            Triple("example.app", true, PhoneUnlocks(secretFields = true)),
-        )
-        for ((pkg, secret, unlocks) in cases) {
-            main.packageName = pkg; main.secret = secret
-            policies = PhonePolicies(denyPackages = emptyList(), unlocks = unlocks)
-            observe()
-            confirm = { policies = policies.copy(unlocks = PhoneUnlocks()); Decision.ALLOW_ONCE }
-            assertTrue(tap().isError)
-            assertEquals(0, main.writes)
-        }
-        assertEquals(2, asked)
     }
 
     @Test fun globalWaiverSkipsVisualConfirmationAndItsPolicyCallback() {

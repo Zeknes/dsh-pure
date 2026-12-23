@@ -1018,7 +1018,7 @@ class PhoneRuntimeCoreTest {
                 driver.secureCollect = screenshotRefused
                 if (scenario != "ordinary" && scenario != "collect")
                     driver.nodes = listOf(button("继续"), input(secret = true))
-                if (scenario == "secret_unlocked") f.policies = f.policies.copy(unlocks = PhoneUnlocks(secretFields = true))
+                if (scenario == "secret_unlocked") f.policies = f.policies
                 if (scenario == "collect") driver.nodes = listOf(UiNode(ref = 5,
                     className = "androidx.recyclerview.widget.RecyclerView", scrollable = true, bounds = bounds,
                     children = listOf(button("条目"))))
@@ -1067,7 +1067,7 @@ class PhoneRuntimeCoreTest {
             val driver = if (screen == PhoneScreen.MAIN) f.main else f.background
             driver.nodes = listOf(button("继续"), input(secret = true))
             driver.secureRead = true
-            f.policies = f.policies.copy(unlocks = PhoneUnlocks(secretFields = unlocked))
+            f.policies = f.policies
             f.core.call(PhoneToolCatalog.SCREEN, mapOf("background" to (screen == PhoneScreen.BACKGROUND)))
             val ordinary = f.runOn(screen, tap("继续"))
             assertEquals("$screen unlocked=$unlocked reads=${driver.reads} actions=${f.actions.size}",
@@ -1935,7 +1935,7 @@ class PhoneRuntimeCoreTest {
             for (action in listOf("tap", "type")) Fixture().use { f ->
                 val driver = if (screen == PhoneScreen.MAIN) f.main else f.background
                 driver.nodes = listOf(input(secret = true, hint = "Field"))
-                f.policies = f.policies.copy(unlocks = PhoneUnlocks(secretFields = unlocked))
+                f.policies = f.policies
                 f.core.call(PhoneToolCatalog.SCREEN, mapOf("background" to (screen == PhoneScreen.BACKGROUND)))
                 val frame = checkNotNull(driver.latest)
                 val field = frame.formatted.elements.single { it.password }

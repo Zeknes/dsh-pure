@@ -365,7 +365,7 @@ class PhoneController extends Notifier<PhoneState> {
   }
 
   // The old setter writes these fields. Preserve newer read-only settings,
-  // unlocks, OCR and dismissal state rather than restoring the pre-await object.
+  // OCR and dismissal state rather than restoring the pre-await object.
   PhonePolicies? _acceptedPolicyWrite(PhonePolicies written) {
     final current = state.policies;
     if (current == null) return null;
@@ -378,7 +378,6 @@ class PhoneController extends Notifier<PhoneState> {
       labels: current.labels,
       defaultDeny: current.defaultDeny,
       defaultConfirm: current.defaultConfirm,
-      unlocks: current.unlocks,
       localOcrEnabled: current.localOcrEnabled,
       autoDismissEnabled: current.autoDismissEnabled,
     );
@@ -464,23 +463,6 @@ class PhoneController extends Notifier<PhoneState> {
       final prefs = await SharedPreferences.getInstance();
       if (prefs.containsKey(confirmPendingKey)) await prefs.remove(confirmPendingKey);
     } catch (_) {}
-  }
-
-  /// 解除限制: lifts or restores one hard rule. Lifting is refused while any
-  /// task may act (read afresh; native refuses it too): the agent driving the
-  /// phone must not widen its own reach. False when refused or the native side
-  /// said no (nothing changes).
-  Future<bool> setUnlock(PhoneUnlock unlock, bool on) async {
-    if (state.policies == null) return false;
-    if (on) {
-      await refreshStatus();
-      if (!ref.mounted || state.status.anyTaskBusy) return false;
-    }
-    final ok = await _channel.setUnlock(unlock, on);
-    if (!ok || !ref.mounted) return false;
-    final current = state.policies;
-    if (current != null) state = state.copyWith(policies: current.withUnlock(unlock, on));
-    return true;
   }
 
   Future<T> _thenRefresh<T>(Future<T> call) async {

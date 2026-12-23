@@ -146,7 +146,7 @@ class PhoneCoordinateOnceTest {
         for (which in PhoneScreen.entries) for (case in cases) Fixture(which).use { f ->
             when (case) {
                 "sensitive" -> f.label = "支付"
-                "secret-unlocked" -> { f.secret = true; f.policy = f.policy.copy(unlocks = PhoneUnlocks(secretFields = true)) }
+                "secret-unlocked" -> { f.secret = true; f.policy = f.policy }
                 "unknown" -> { f.known = false; f.pkg = null; f.scope = null }
                 "every-write" -> f.policy = f.policy.copy(confirmEveryWritePackages = listOf("example.app"))
             }

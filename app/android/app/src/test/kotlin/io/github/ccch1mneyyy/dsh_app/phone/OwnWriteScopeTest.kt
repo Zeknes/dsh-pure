@@ -9,7 +9,7 @@ class OwnWriteScopeTest {
     private fun target(pkg: String?) = TargetInfo("s1", 1, "view", "", pkg, null, false, false, false)
 
     private fun gate(mode: ConfirmMode) = SafetyGate(
-        { PhonePolicies(confirmMode = mode, unlocks = PhoneUnlocks(ownApp = true)) },
+        { PhonePolicies(confirmMode = mode) },
         PhoneTasks().apply { begin() }, { null }, installedPackage = installed,
     )
 

@@ -536,7 +536,6 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
         PhoneRegistry.notificationGate = notificationGate
         PhoneRegistry.promptGate = prompts
         PhoneRegistry.controlListener = this
-        PhoneRegistry.unlocks = { policies().unlocks }
         (app as? Application)?.let { AppVisibility.register(it) }
         // Attach callbacks immediately if a job/notification already instantiated BackgroundControl.
         existingBackground()

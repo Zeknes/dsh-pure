@@ -162,7 +162,6 @@ const _desktopHiddenPages = <SettingsPageId>{
   SettingsPageId.phoneAndroidShell,
   SettingsPageId.phoneDnd,
   SettingsPageId.phoneSkills,
-  SettingsPageId.phoneUnlocks,
   SettingsPageId.systemActions,
   SettingsPageId.linuxEnvironment,
   SettingsPageId.notifications,

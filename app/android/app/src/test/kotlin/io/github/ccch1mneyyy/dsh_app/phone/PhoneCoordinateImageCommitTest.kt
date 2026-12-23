@@ -83,7 +83,7 @@ class PhoneCoordinateImageCommitTest {
                 "card" -> f.next.copy(text = "«银行卡 ****1234»")
                 "secure" -> f.next.copy(secure = true)
                 "own" -> f.next.copy(packageName = SafetyRules.OWN_PACKAGE)
-                "deny" -> f.next.copy(packageName = SafetyRules.DEFAULT_DENY.first())
+                "deny" -> f.next.copy(packageName = "com.icbc")
                 else -> f.next.copy(image = null, imageMime = null)
             }
             val output = f.read()

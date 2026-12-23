@@ -51,7 +51,6 @@ void main() {
         defaultDeny: ['com.icbc'],
         defaultConfirm: ['com.tencent.mm'],
         confirmMode: PhoneConfirmMode.always,
-        unlocks: {PhoneUnlock.secretFields},
         localOcrEnabled: false,
       );
       final next = p.withAlwaysAllow(enabled: true, packages: ['com.taobao.taobao']);
@@ -63,7 +62,6 @@ void main() {
       expect(next.defaultDeny, p.defaultDeny);
       expect(next.defaultConfirm, p.defaultConfirm);
       expect(next.confirmMode, p.confirmMode);
-      expect(next.unlocks, p.unlocks);
       expect(next.localOcrEnabled, p.localOcrEnabled);
     });
 
@@ -72,7 +70,7 @@ void main() {
       for (final next in [
         p.withRule('com.taobao.taobao', AppRule.deny),
         p.withConfirmMode(PhoneConfirmMode.task),
-        p.withUnlock(PhoneUnlock.ownApp, true),
+        p,
         p.withLocalOcrEnabled(false),
       ]) {
         expect(next.alwaysAllowEnabled, isTrue);

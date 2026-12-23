@@ -249,7 +249,7 @@ class PhoneSearchSubmitContinuationTest {
 
     @Test fun existingSecretTextUsesTheSameConfirmationMask() {
         actual = actual.copy(isSecretField = true)
-        policies = policies.copy(unlocks = PhoneUnlocks(secretFields = true))
+        policies = policies
         assertFalse(submit().isError)
         assertEquals(1, questions.size)
         assertTrue(questions.single().sentence.contains(SafetyRules.MASK))

@@ -27,7 +27,7 @@ class BackgroundSensitiveParityTest {
             val locked = SafetyGate({ PhonePolicies() }, tasks, { null })
             val refused = locked.checkWrite(WriteKind.TYPE, field, "example.app", null, typed = code)
             assertEquals("secret-field", (refused as SafetyGate.Verdict.Refuse).rule)
-            val unlocked = SafetyGate({ PhonePolicies(unlocks = PhoneUnlocks(secretFields = true)) }, tasks, { null })
+            val unlocked = SafetyGate({ PhonePolicies() }, tasks, { null })
             val confirm = unlocked.checkWrite(WriteKind.TYPE, field, "example.app", null, typed = code, submit = true)
                 as SafetyGate.Verdict.Confirm
             assertFalse(confirm.request.sentence.contains(code))

@@ -501,7 +501,6 @@ object PhoneRegistry {
      * The hard rules the person lifted (解除限制), for the drivers' own second line of refusals and
      * the overlay's 「已解除限制」 tag. Nothing lifted until the core says otherwise.
      */
-    @Volatile var unlocks: () -> PhoneUnlocks = { PhoneUnlocks() }
 
     fun gate(): UserGate? = overlayGate ?: notificationGate
 }

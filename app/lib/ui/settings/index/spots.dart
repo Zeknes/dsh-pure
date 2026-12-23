@@ -70,7 +70,6 @@ enum SettingsPageId {
   phoneAndroidShell,
   phoneDnd,
   phoneSkills,
-  phoneUnlocks,
   systemActions,
   linuxEnvironment,
   webSearch,
@@ -481,14 +480,6 @@ final _pages = <SettingsPageMeta>[
     parent: SettingsPageId.phone,
     keywords: (l) => l.searchKwPhoneSkills,
     condition: SpotCondition.phoneControlOn,
-  ),
-  SettingsPageMeta(
-    SettingsPageId.phoneUnlocks,
-    title: (l) => l.phoneUnlockTitle,
-    parent: SettingsPageId.phone,
-    keywords: (l) => l.searchKwPhoneUnlock,
-    // The overlay's 「已解除限制」 tag opens it through this link.
-    links: const ['phone-unlocks'],
   ),
   SettingsPageMeta(
     SettingsPageId.webSearch,

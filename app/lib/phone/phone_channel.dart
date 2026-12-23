@@ -991,21 +991,6 @@ const _knownAppLabelsEn = <String, String>{
   'com.MobileTicket': 'China Railway 12306',
 };
 
-/// A hard rule the person may lift (解除限制, `unlocks` in the policies; the
-/// wire key is the name). All are off until turned on behind the
-/// confirmation page; the native side reads anything else as off.
-enum PhoneUnlock {
-  /// System settings, permission pages, installers, security centres, the
-  /// notification shade.
-  systemPages,
-
-  /// Password, verification-code and payment-code inputs.
-  secretFields,
-
-  /// DSH Go's own screens.
-  ownApp,
-}
-
 /// How much the person is asked before DSH acts (`confirmMode`; the wire
 /// value is the name). The hard rules refuse in every mode, unless lifted
 /// ([PhoneUnlock]).
@@ -1040,14 +1025,12 @@ class PhonePolicies {
     this.defaultDeny = const [],
     this.defaultConfirm = const [],
     this.confirmMode = PhoneConfirmMode.ask,
-    this.unlocks = const {},
     this.localOcrEnabled,
     this.autoDismissEnabled,
   });
 
   factory PhonePolicies.fromMap(Map<Object?, Object?> m) {
     final defaults = _map(m['defaults']);
-    final unlocks = _map(m['unlocks']);
     return PhonePolicies(
       denyPackages: _strings(m['denyPackages']),
       confirmEveryWritePackages: _strings(m['confirmEveryWritePackages']),
@@ -1063,11 +1046,6 @@ class PhonePolicies {
       confirmMode: PhoneConfirmMode.parse(m['confirmMode']),
       localOcrEnabled: _maybeFlag(m['localOcrEnabled']),
       autoDismissEnabled: _maybeFlag(m['autoDismissEnabled']),
-      // Only an explicit true lifts a rule.
-      unlocks: {
-        for (final u in PhoneUnlock.values)
-          if (unlocks[u.name] == true) u,
-      },
     );
   }
 
@@ -1086,9 +1064,6 @@ class PhonePolicies {
   final List<String> defaultConfirm;
 
   final PhoneConfirmMode confirmMode;
-
-  /// The hard rules the person lifted; empty by default.
-  final Set<PhoneUnlock> unlocks;
 
   /// Missing, malformed or unread native settings remain unknown.
   final bool? localOcrEnabled;
@@ -1113,21 +1088,6 @@ class PhonePolicies {
     defaultDeny: defaultDeny,
     defaultConfirm: defaultConfirm,
     confirmMode: mode,
-    unlocks: unlocks,
-    localOcrEnabled: localOcrEnabled,
-    autoDismissEnabled: autoDismissEnabled,
-  );
-
-  PhonePolicies withUnlock(PhoneUnlock unlock, bool on) => PhonePolicies(
-    denyPackages: denyPackages,
-    confirmEveryWritePackages: confirmEveryWritePackages,
-    alwaysAllowEnabled: alwaysAllowEnabled,
-    alwaysAllowPackages: alwaysAllowPackages,
-    labels: labels,
-    defaultDeny: defaultDeny,
-    defaultConfirm: defaultConfirm,
-    confirmMode: confirmMode,
-    unlocks: on ? {...unlocks, unlock} : ({...unlocks}..remove(unlock)),
     localOcrEnabled: localOcrEnabled,
     autoDismissEnabled: autoDismissEnabled,
   );
@@ -1141,7 +1101,6 @@ class PhonePolicies {
     defaultDeny: defaultDeny,
     defaultConfirm: defaultConfirm,
     confirmMode: confirmMode,
-    unlocks: unlocks,
     localOcrEnabled: enabled,
     autoDismissEnabled: autoDismissEnabled,
   );
@@ -1155,7 +1114,6 @@ class PhonePolicies {
     defaultDeny: defaultDeny,
     defaultConfirm: defaultConfirm,
     confirmMode: confirmMode,
-    unlocks: unlocks,
     localOcrEnabled: localOcrEnabled,
     autoDismissEnabled: enabled,
   );
@@ -1198,8 +1156,7 @@ class PhonePolicies {
       defaultDeny: defaultDeny,
       defaultConfirm: defaultConfirm,
       confirmMode: confirmMode,
-      unlocks: unlocks,
-      localOcrEnabled: localOcrEnabled,
+        localOcrEnabled: localOcrEnabled,
       autoDismissEnabled: autoDismissEnabled,
     );
   }
@@ -1214,7 +1171,6 @@ class PhonePolicies {
     defaultDeny: defaultDeny,
     defaultConfirm: defaultConfirm,
     confirmMode: confirmMode,
-    unlocks: unlocks,
     localOcrEnabled: localOcrEnabled,
     autoDismissEnabled: autoDismissEnabled,
   );
@@ -1615,9 +1571,6 @@ class PhoneChannel {
 
   /// Lifts or restores one hard rule, and nothing else (`setPolicies` keeps
   /// what it isn't sent).
-  Future<bool> setUnlock(PhoneUnlock unlock, bool on) => _bool('setPolicies', {
-    'unlocks': {unlock.name: on},
-  });
 
   Future<List<PhoneLogEntry>> actionLog({int limit = 100}) async {
     try {

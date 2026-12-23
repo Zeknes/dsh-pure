@@ -60,7 +60,6 @@ import io.github.ccch1mneyyy.dsh_app.notify.LiveActivity
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneControl
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneRegistry
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneThoughts
-import io.github.ccch1mneyyy.dsh_app.phone.PhoneUnlocks
 import io.github.ccch1mneyyy.dsh_app.phone.UserGate
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneTasks
 import io.github.ccch1mneyyy.dsh_app.phone.PhonePromptPresenter
@@ -113,7 +112,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     @Volatile var debugDark: Boolean? = null
 
     /** Debug probe only: show these lifted limits instead of the person's. */
-    @Volatile var debugUnlocks: PhoneUnlocks? = null
+    @Volatile var debugUnlocks: Boolean? = null
 
     /** Debug probe only: the task's app, as the core would have set it. */
     @Volatile var debugApp: String? = null
@@ -689,7 +688,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
     private fun s(id: Int, vararg args: Any): String = AppStrings.get(service, id, *args)
 
-    private fun unlocks(): PhoneUnlocks = debugUnlocks ?: PhoneRegistry.unlocks()
+    private fun unlocks(): Boolean = debugUnlocks ?: true
 
     /** A confirm (or a shared prompt) is up: the line points at it. */
     private fun waiting() = pendingConfirm != null || sharedPrompt != null
@@ -718,7 +717,6 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     private fun renderPill(animated: Boolean = true) {
         val p = pill ?: return
         val base = line ?: return
-        val u = unlocks()
         val look = when {
             stoppedNote -> MarkLook.STOPPED
             waiting() -> MarkLook.WAITING
@@ -750,8 +748,8 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
             paused = paused,
             stopped = stoppedNote,
             expandable = !stoppedNote && !waiting(),
-            unlocked = u.any,
-            unlockedLine = if (u.any) unlockedLine(u) else null,
+            unlocked = false,
+            unlockedLine = null,
             meta = meta,
             steps = steps.before(base, StepHistory.CAPACITY),
             sub = sub,
@@ -821,22 +819,6 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         beam.setHidden(captureHidden || passThrough)
     }
 
-    /** 「已解除限制」 in bold over what is lifted (「系统设置、密码和验证码」), a size smaller. */
-    private fun unlockedLine(u: PhoneUnlocks): CharSequence {
-        val names = listOfNotNull(
-            if (u.systemPages) s(R.string.overlay_unlock_system) else null,
-            if (u.secretFields) s(R.string.overlay_unlock_secrets) else null,
-            if (u.ownApp) s(R.string.overlay_unlock_own_app) else null,
-        ).joinToString(s(R.string.overlay_list_separator))
-        val title = s(R.string.overlay_unlocked)
-        return SpannableStringBuilder(title).apply {
-            setSpan(StyleSpan(Typeface.BOLD), 0, title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            append('\n')
-            val at = length
-            append(names)
-            setSpan(RelativeSizeSpan(12f / 13f), at, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-    }
 
     /** Takes the control away; [animated]: it fades first (a task that ended, not a rebuild). */
     private fun removePill(animated: Boolean, preservePrompts: Boolean = false) {

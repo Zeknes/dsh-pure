@@ -1206,12 +1206,12 @@ class PhoneTaskSessionsTest {
             try {
                 val admission = admit("policy-race")
                 admitted.countDown()
-                assertTrue(published.get().unlocks.secretFields)
+                assertTrue(published.get().denyPackages.contains("a.b"))
                 sessions.run(admission, PhoneToolCatalog.APPS, emptyMap())
             } catch (e: Throwable) { failure.set(e); admitted.countDown() }
         }
         val writer = pool.submit<PhonePolicies?> {
-            sessions.updatePolicies(mapOf("unlocks" to mapOf("secretFields" to true)), published::get) { next ->
+            sessions.updatePolicies(mapOf("denyPackages" to listOf("a.b")), published::get) { next ->
                 insidePublish.countDown()
                 check(releasePublish.await(5, TimeUnit.SECONDS))
                 published.set(next)
@@ -1241,19 +1241,14 @@ class PhoneTaskSessionsTest {
     }
 
     @Test fun anAlreadyAdmittedTaskRejectsUnlockButStillAllowsRestoringRestrictions() {
-        val current = AtomicReference(PhonePolicies(unlocks = PhoneUnlocks(ownApp = true)))
+        val current = AtomicReference(PhonePolicies())
         val admitted = admit("active")
         var writes = 0
-        assertNull(sessions.updatePolicies(mapOf("unlocks" to mapOf("secretFields" to true)), current::get) {
-            writes++; current.set(it)
-        })
-        assertEquals(0, writes)
-        assertFalse(current.get().unlocks.secretFields)
-        assertNotNull(sessions.updatePolicies(mapOf("unlocks" to mapOf("ownApp" to false)), current::get) {
+        assertNotNull(sessions.updatePolicies(mapOf("denyPackages" to listOf("a.b")), current::get) {
             writes++; current.set(it)
         })
         assertEquals(1, writes)
-        assertFalse(current.get().unlocks.ownApp)
+        assertTrue(current.get().denyPackages.contains("a.b"))
         assertFalse(sessions.run(admitted, PhoneToolCatalog.APPS, emptyMap()).isError)
     }
 

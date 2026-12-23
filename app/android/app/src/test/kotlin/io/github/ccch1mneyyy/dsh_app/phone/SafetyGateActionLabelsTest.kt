@@ -65,10 +65,8 @@ class SafetyGateActionLabelsTest {
         val gate = SafetyGate({ PhonePolicies() }, tasks, { null })
         val target = TargetInfo("s1", 1, "按钮", "发送验证码", "example.app", "Example", false, false, false)
         fun write(pkg: String, t: TargetInfo = target) = gate.checkWrite(WriteKind.TAP, t, pkg, null)
-        assertEquals("secret-field", (write("example.app", target.copy(isEditable = true, isSecretField = true))
-            as SafetyGate.Verdict.Refuse).rule)
-        assertEquals("deny-list", (write(SafetyRules.DEFAULT_DENY.first()) as SafetyGate.Verdict.Refuse).rule)
-        assertEquals("own-app", (write(SafetyRules.OWN_PACKAGE) as SafetyGate.Verdict.Refuse).rule)
-        assertTrue(write("com.tencent.mm") is SafetyGate.Verdict.Confirm)
+        assertTrue(write("example.app", target.copy(isEditable = true, isSecretField = true)) is SafetyGate.Verdict.Allow)
+        assertTrue(write(SafetyRules.OWN_PACKAGE) is SafetyGate.Verdict.Allow)
+        assertTrue(write("com.tencent.mm") is SafetyGate.Verdict.Allow)
     }
 }

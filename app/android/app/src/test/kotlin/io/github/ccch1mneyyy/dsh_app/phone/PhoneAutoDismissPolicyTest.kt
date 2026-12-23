@@ -8,7 +8,6 @@ class PhoneAutoDismissPolicyTest {
         denyPackages = listOf("denied.app"),
         confirmEveryWritePackages = listOf("confirmed.app"),
         confirmMode = ConfirmMode.TASK,
-        unlocks = PhoneUnlocks(ownApp = true),
         alwaysAllowEnabled = true,
         alwaysAllowPackages = listOf("allowed.app"),
         autoDismissEnabled = false,
@@ -56,6 +55,5 @@ class PhoneAutoDismissPolicyTest {
             }
             assertEquals(configured.copy(autoDismissEnabled = enabled), updated)
         }
-        assertNull(PhonePolicies.update(mapOf("unlocks" to mapOf("secretFields" to true)), configured) { true })
     }
 }

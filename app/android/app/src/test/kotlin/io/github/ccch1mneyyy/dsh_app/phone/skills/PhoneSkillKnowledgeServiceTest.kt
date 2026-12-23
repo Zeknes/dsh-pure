@@ -5,7 +5,6 @@ import io.github.ccch1mneyyy.dsh_app.phone.PhoneAction
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneScreen
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneTasks
 import io.github.ccch1mneyyy.dsh_app.phone.PhonePolicies
-import io.github.ccch1mneyyy.dsh_app.phone.PhoneUnlocks
 import io.github.ccch1mneyyy.dsh_app.phone.SafetyGate
 import io.github.ccch1mneyyy.dsh_app.phone.SafetyRules
 import io.github.ccch1mneyyy.dsh_app.phone.ScreenSnapshot
@@ -666,7 +665,7 @@ class PhoneSkillKnowledgeServiceTest {
         assertEquals(checkNotNull(readGate.checkRead(pkg, null)).message, refused.detail)
         assertArrayEquals(before, knowledge.readBytes())
 
-        readPolicy = readPolicy.copy(unlocks = PhoneUnlocks(ownApp = true))
+        readPolicy = readPolicy
         val allowed = read(store, pkg)
         assertEquals(1, (allowed["groups"] as List<*>).size)
         assertEquals(listOf("Skip"), allowed["closedControls"])

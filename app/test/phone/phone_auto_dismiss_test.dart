@@ -48,7 +48,7 @@ void main() {
       expect(policies.autoDismissEnabled, enabled);
       for (final copy in [
         policies.withConfirmMode(PhoneConfirmMode.task),
-        policies.withUnlock(PhoneUnlock.ownApp, true),
+        policies,
         policies.withRule('example.app', AppRule.deny),
         policies.withAlwaysAllow(enabled: true, packages: ['allowed.app']),
         policies.withLocalOcrEnabled(false),
@@ -71,7 +71,6 @@ void main() {
       defaultDeny: ['default.denied'],
       defaultConfirm: ['default.confirmed'],
       confirmMode: PhoneConfirmMode.task,
-      unlocks: {PhoneUnlock.ownApp},
       localOcrEnabled: false,
       autoDismissEnabled: true,
     );
@@ -81,7 +80,6 @@ void main() {
     expect(copy.labels, policies.labels);
     expect(copy.defaultDeny, policies.defaultDeny);
     expect(copy.defaultConfirm, policies.defaultConfirm);
-    expect(copy.unlocks, policies.unlocks);
     expect(copy.localOcrEnabled, isFalse);
   });
 
@@ -160,7 +158,6 @@ void main() {
     expect(after.autoDismissEnabled, isNull);
     expect(after.localOcrEnabled, isNull);
     expect(after.toWire(), before.toWire());
-    expect(after.unlocks, before.unlocks);
   });
 
   test('an older full-policy write cannot restore the previous dismissal value', () async {

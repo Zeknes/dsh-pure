@@ -44,7 +44,6 @@ import 'ios_phone_link_section.dart';
 import 'phone_disclosure_sheet.dart';
 import 'phone_operator_model_picker.dart';
 import 'phone_background_guide.dart';
-import 'phone_unlock_page.dart';
 import 'phone_self_check_panel.dart';
 import '../chat/widgets/phone_skill_banner.dart';
 import 'phone_skills_page.dart';
@@ -74,7 +73,7 @@ extension PhoneConfirmModeText on PhoneConfirmMode {
 }
 
 /// Where a row of 确认方式's 「这些由你来操作」 goes.
-enum _ConfirmLink { appRules, unlocks }
+enum _ConfirmLink { appRules }
 
 /// 设置 → 手机操控: the master switch behind
 /// the 显著披露, permission status with fixes, a test read, 不打扰模式, the app
@@ -221,9 +220,6 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
     switch (picked) {
       case _ConfirmLink.appRules:
         _push(const PhoneAppRulesPage());
-        return;
-      case _ConfirmLink.unlocks:
-        _push(const PhoneUnlockPage());
         return;
     }
     final next = picked is PhoneConfirmMode ? picked : null;
@@ -631,7 +627,7 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
             ],
           ),
           // Said only while it is true: lifted rules are named by the tag above.
-          if (state.policies?.unlocks.isEmpty ?? true) PageFootnote(l10n.phoneSensitiveActionsNote),
+          PageFootnote(l10n.phoneSensitiveActionsNote),
         ],
       ],
     );
@@ -973,13 +969,6 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
             onTap: policies == null ? null : () => _pickConfirmMode(policies.confirmMode),
           ),
           ListPageRow(
-            icon: AppIcons.unlocks,
-            iconColor: policies?.unlocks.isNotEmpty ?? false ? DshColors.of(context).warning : null,
-            spot: SettingsIndex.entry(SettingsPageId.phoneUnlocks),
-            subtitle: phoneUnlockSummary(context.l10n, policies) ?? context.l10n.phoneControlLoading,
-            onTap: () => _push(const PhoneUnlockPage()),
-          ),
-          ListPageRow(
             icon: AppIcons.allowed,
             spot: SettingsIndex.entry(SettingsPageId.phoneAlwaysAllow),
             subtitle: phoneAlwaysAllowSummary(context.l10n, policies) ?? context.l10n.phoneControlLoading,
@@ -1125,12 +1114,7 @@ class _YoursGroup extends ConsumerWidget {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final policies = ref.watch(phoneProvider.select((s) => s.policies));
-    final lifted = policies?.unlocks ?? const <PhoneUnlock>{};
-    final lines = [
-      for (final unlock in PhoneUnlock.values)
-        if (!lifted.contains(unlock)) unlock.yours(l10n),
-      l10n.phoneYoursDenyList,
-    ];
+    final lines = [l10n.phoneYoursDenyList];
     return SheetGroup(
       key: const ValueKey('confirm-yours'),
       title: l10n.phoneYoursTitle,
@@ -1175,12 +1159,6 @@ class _YoursGroup extends ConsumerWidget {
               ? l10n.phoneControlLoading
               : l10n.phoneControlPolicySummary(policies.denyPackages.length, policies.confirmEveryWritePackages.length),
           onTap: () => onLink(_ConfirmLink.appRules),
-        ),
-        ListPageRow(
-          icon: AppIcons.unlocks,
-          spot: SettingsIndex.entry(SettingsPageId.phoneUnlocks),
-          subtitle: phoneUnlockSummary(l10n, policies) ?? l10n.phoneControlLoading,
-          onTap: () => onLink(_ConfirmLink.unlocks),
         ),
       ],
     );

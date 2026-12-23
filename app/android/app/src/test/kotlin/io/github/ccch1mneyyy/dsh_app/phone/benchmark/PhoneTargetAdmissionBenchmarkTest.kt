@@ -148,7 +148,6 @@ class PhoneTargetAdmissionBenchmarkTest {
         PhoneBenchmarkFixture(scenario, BenchmarkWaitPolicy.RUNTIME).use { fixture ->
             val env = object : PhoneEnv by fixture.env {
                 override fun policies() = PhonePolicies(autoDismissEnabled = false,
-                    unlocks = PhoneUnlocks(secretFields = unlocked))
             }
             val core = PhoneCore(env, fixture.tasks, ActionLog(clock = { fixture.clock.now }), fixture.worker)
             assertFalse(core.call("screen", mapOf("image" to false)).isError)

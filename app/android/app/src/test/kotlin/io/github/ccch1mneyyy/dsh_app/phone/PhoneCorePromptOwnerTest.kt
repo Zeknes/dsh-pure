@@ -1323,7 +1323,7 @@ class PhoneCorePromptOwnerTest {
         assertTrue(openApp().isError)
         assertEquals("refused:deny-list", core.log.last()!!.decision)
         val owner = checkNotNull(tasks.activeOwner())
-        policies = PhonePolicies(unlocks = PhoneUnlocks(ownApp = true))
+        policies = PhonePolicies()
         preparedTarget = SystemTarget.Known(AppEntry("DSH", PhoneAppIdentity(SafetyRules.OWN_PACKAGE, 10123)))
         prepareSystem = { policies = PhonePolicies() }
         val result = openUrl()
@@ -1339,7 +1339,7 @@ class PhoneCorePromptOwnerTest {
     @Test fun aLateRefusalFromAnOldOwnerCannotClearTheSuccessorsOwnCause() {
         val successorWorker = SerialWorker("successor-refusal")
         try {
-            policies = PhonePolicies(unlocks = PhoneUnlocks(ownApp = true))
+            policies = PhonePolicies()
             preparedTarget = SystemTarget.Known(AppEntry("DSH", PhoneAppIdentity(SafetyRules.OWN_PACKAGE, 10123)))
             prepareSystem = { policies = PhonePolicies() }
             afterRejectedStart = {
@@ -1854,9 +1854,8 @@ class PhoneCorePromptOwnerTest {
     }
 
     @Test fun confirmedTapDoesNotUnlockAnOwnAppActionSource() {
-        for (unlocked in listOf(false, true)) for (long in listOf(false, true)) {
-            policies = PhonePolicies(confirmEveryWritePackages = listOf("other.app"),
-                unlocks = PhoneUnlocks(ownApp = unlocked))
+        for (long in listOf(false, true)) {
+            policies = PhonePolicies(confirmEveryWritePackages = listOf("other.app"))
             main.targetPackage = "other.app"
             main.tapSources = linkedSetOf("other.app", SafetyRules.OWN_PACKAGE)
             val confirmations = asked
