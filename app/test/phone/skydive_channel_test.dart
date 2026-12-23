@@ -852,8 +852,7 @@ void main() {
       expect(fakeChannel.startCount, 1);
     });
 
-    test('single-shot sessions default to no deadline and forward explicit durations', () async {
-      SharedPreferences.setMockInitialValues({});
+    test('single-shot sessions default to no deadline and forward explicit durations', () async {      SharedPreferences.setMockInitialValues({});
       final channel = _CountingStartSkydiveChannel();
       final container = ProviderContainer(
         overrides: [
@@ -873,6 +872,28 @@ void main() {
       await ctrl.stopSession();
       expect(await ctrl.startSession(prompt: '查看电量', once: true, maxDurationSec: 7200), isTrue);
       expect(channel.lastMaxDurationSec, 7200);
+    });
+
+    test('default live voice does not enable the mic or allow blank prompts for a one-shot task', () async {
+      SharedPreferences.setMockInitialValues({});
+      final channel = _CountingStartSkydiveChannel();
+      final container = ProviderContainer(
+        overrides: [
+          skydiveChannelProvider.overrideWithValue(channel),
+          skydiveAuthServiceProvider.overrideWithValue(
+            _DelayedAuthService(
+              Future.value(const SkydiveCredentials(accessToken: 'test', accountId: 'test', expiresAt: 9999999999)),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final ctrl = container.read(skydiveStateProvider.notifier);
+      expect((await ctrl.ensureLoaded()).voiceEnabled, isTrue);
+      expect(await ctrl.startSession(prompt: '  ', once: true), isFalse);
+      expect(channel.startCount, 0);
+      expect(await ctrl.startSession(prompt: '查看电量', once: true), isTrue);
+      expect(channel.lastVoiceEnabled, isFalse);
     });
 
     test('voice toggle enforces VoiceBridge permission flow and allows blank prompt in live voice mode', () async {
