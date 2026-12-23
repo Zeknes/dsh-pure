@@ -1,17 +1,16 @@
-// Every way into 「分享」 opens the same panel, and every way out is one tap
-// from it: the key under a reply (beside 复制, the same size), a reply inside
-// a replay (shared from the replay, not from the open chat). The long-press
-// menu, the drawer and a delivered file are covered beside their own widgets
-// (message_actions_test, wiring_test, artifact_card_test).
+// Reply sharing from the current DSH session and from an external agent.
 
 import 'dart:io';
 
+import 'package:dsh_app/share_code/conversation_share.dart';
 import 'package:dsh_app/state/artifacts.dart' show FilesChannel;
 import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/common/segmented_pill.dart';
 import 'package:dsh_app/ui/export/conversation_out.dart';
+import 'package:dsh_app/ui/share/share_entry.dart';
 import 'package:dsh_app/ui/share/share_panel.dart';
 import 'package:dsh_app/ui/share/share_panel_pages.dart';
+import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -68,6 +67,57 @@ void main() {
   late Directory dir;
   setUp(() => dir = Directory.systemTemp.createTempSync('share-entries'));
   tearDown(() => dir.deleteSync(recursive: true));
+
+  testWidgets('external agent shares its reply and whole snapshot, not the DSH chat behind it', (tester) async {
+    final out = _Out(dir);
+    final harness = ChatHarness(session: 's1', states: {'s1': shareChatState()});
+    final time = DateTime.utc(2026, 12, 1);
+    final reply = AssistantChatItem(id: 'a4', seq: 4, time: time, text: '已核对变更', reasoning: '');
+    usePhoneView(tester);
+    await tester.pumpWidget(
+      testApp(
+        AgentShareScope(
+          title: '外部会话',
+          model: 'agent-model',
+          items: [
+            UserChatItem(seq: 1, time: time, text: '读取文件', images: const [], files: const []),
+            AssistantChatItem(id: 'a2', seq: 2, time: time, text: '文件已读', reasoning: ''),
+            UserChatItem(seq: 3, time: time, text: '核对变更', images: const [], files: const []),
+            reply,
+          ],
+          turns: const [],
+          child: Builder(
+            builder: (context) => GestureDetector(onTap: () => shareReply(context, reply), child: const Text('分享')),
+          ),
+        ),
+        overrides: [...harness.overrides, conversationOutProvider.overrideWithValue(out)],
+      ),
+    );
+    await tester.tap(find.text('分享'));
+    await tester.pumpAndSettle();
+    await _key(tester, 'share-to-text');
+    expect(out.texts.single, reply.text);
+
+    Future<ConversationShare> export() async {
+      await _key(tester, 'share-to-file');
+      await _key(tester, 'share-file-send');
+      final share = decodeConversationFile(out.shared.last.$1.readAsStringSync()).share;
+      expect(share.title, '外部会话');
+      expect(share.model, 'agent-model');
+      expect(share.app, startsWith('DSH Pure '));
+      return share;
+    }
+
+    final single = await export();
+    expect(single.entries.whereType<UserEntry>().map((e) => e.text), ['核对变更']);
+    expect(single.entries.whereType<ReplyEntry>().map((e) => e.text), ['已核对变更']);
+    await _back(tester);
+    await tester.tap(find.text('整段对话'));
+    await tester.pumpAndSettle();
+    final whole = await export();
+    expect(whole.entries.whereType<UserEntry>().map((e) => e.text), ['读取文件', '核对变更']);
+    expect(whole.entries.whereType<ReplyEntry>().map((e) => e.text), ['文件已读', '已核对变更']);
+  });
 
   testWidgets('the key under a reply: beside 复制, the same size; the panel at this reply', (tester) async {
     final out = _Out(dir);

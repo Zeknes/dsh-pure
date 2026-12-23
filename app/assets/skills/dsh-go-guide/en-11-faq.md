@@ -44,7 +44,7 @@ Results stay in app memory. Only **Let the AI read diagnostics** or a manual bun
 
 Follow the guide to turn off battery optimization, keep the "engine running" notification, and lock the app in Recents. Limits vary by brand, and Android may still stop the engine.
 
-For notifications, also turn on the alerts you want in the app's **Notifications** and allow DSH Go notifications in system settings. Alerts from remote hosts need the app running and the connection online.
+For notifications, also turn on the alerts you want in the app's **Notifications** and allow DSH Pure notifications in system settings. Alerts from remote hosts need the app running and the connection online.
 
 ## The engine keeps failing to start
 
@@ -88,7 +88,7 @@ Check that the plugin is enabled, and restart the engine if asked. A plugin's na
 
 ## What the app sends
 
-The personal app removes its own anonymous usage reporting. Model requests, updates and user-initiated operations still use the network. Google ML Kit is an independent SDK; see below.
+The personal app removes its own anonymous usage reporting. Model requests and user-initiated operations still use the network. Google ML Kit is an independent SDK; see below.
 
 ## Local text recognition and Google ML Kit
 

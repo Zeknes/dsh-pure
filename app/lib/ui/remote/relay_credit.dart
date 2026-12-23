@@ -13,7 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/app_info.dart';
-import '../common/project_links.dart' show starLinkOpenerProvider;
+import '../common/project_links.dart' show projectLinkOpenerProvider;
 import '../settings/settings_widgets.dart';
 import '../theme/app_icons.dart';
 
@@ -61,7 +61,7 @@ class _RelayCreditState extends ConsumerState<RelayCredit> {
     final url = Uri.parse(AppInfo.remoteProjectUrl);
     var opened = false;
     try {
-      opened = await ref.read(starLinkOpenerProvider)(url);
+      opened = await ref.read(projectLinkOpenerProvider)(url);
     } catch (_) {
       // No browser: handled below.
     }

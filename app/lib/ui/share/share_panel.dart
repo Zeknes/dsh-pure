@@ -1,11 +1,5 @@
-// 「分享」: one panel for everything a conversation or a delivered file can
-// become — a link, a picture, a file, plain text. What to share (the scope and
-// what it includes) is set once on the first page; each way out is a page of
-// its own (share_panel_pages.dart). docs/design/share-redesign.md.
-//
-// The state lives in a [SharePanelModel] above the panel's own page stack, so
-// going into 「链接」 and back keeps the scope, the privacy choices and a link
-// just made.
+// Scope and privacy live above the panel's page stack so they apply to
+// both text and files even after returning from the file page.
 
 import 'dart:async';
 import 'dart:convert';
@@ -59,14 +53,13 @@ enum ShareScope {
 class SharePrivacy {
   const SharePrivacy({this.thinking = true, this.tools = true, this.images = true});
 
-  /// The reasoning behind replies (files and links; a card never shows it).
+  /// The reasoning behind replies.
   final bool thinking;
 
-  /// Tool calls with their results, todos and goals; on a card, what the
-  /// agent did.
+  /// Tool calls with their results, todos and goals.
   final bool tools;
 
-  /// Pictures attached to prompts; on a card, a reply's pictures too.
+  /// Pictures attached to prompts.
   final bool images;
 
   SharePrivacy copyWith({bool? thinking, bool? tools, bool? images}) =>
@@ -86,15 +79,17 @@ sealed class ShareSubject {
   const ShareSubject();
 }
 
-/// A conversation in the current host.
+/// A session on the current host or an external agent's independent snapshot.
 final class ConversationSubject extends ShareSubject {
-  const ConversationSubject({required this.sessionId, this.reply});
-  final String sessionId;
+  const ConversationSubject({required String this.sessionId, this.reply}) : snapshot = null, model = null;
+  const ConversationSubject.agent(ChatState this.snapshot, {this.model, this.reply}) : sessionId = null;
+  final String? sessionId;
+  final ChatState? snapshot;
+  final String? model;
   final AssistantChatItem? reply;
 }
 
-/// A delivered file: its card ([card], [refine] once the picture or first
-/// lines are in) and the file itself.
+/// A file delivered by the host.
 final class ArtifactSubject extends ShareSubject {
   const ArtifactSubject({required this.sessionId, required this.artifact});
 
@@ -124,8 +119,7 @@ class SharePanel extends ConsumerStatefulWidget {
   /// Export time (tests).
   final DateTime Function()? clock;
 
-  /// Reads a prompt's picture for a file or link (tests); default: from the
-  /// engine, or from the replayed file.
+  /// Reads a prompt's picture for export (tests); default: from the engine.
   final ExportImageLoader? loadImage;
 
   @override
@@ -146,7 +140,7 @@ class _SharePanelState extends ConsumerState<SharePanel> {
       clock: widget.clock ?? DateTime.now,
       loadImage: widget.loadImage,
     );
-    if (widget.subject case ConversationSubject(:final sessionId)) {
+    if (widget.subject case ConversationSubject(:final sessionId?)) {
       // Held while the panel is up; history read for a whole conversation
       // arrives through it.
       _chat = ref.listenManual(chatProvider(sessionId), (_, _) => _model.chatChanged());
@@ -181,14 +175,11 @@ typedef ShareFileText = ({String text, int bytes});
 
 /// What the panel has made of the current scope and privacy.
 class ShareBuild {
-  ShareBuild(this.share, this.file, {this.assets = const {}});
+  ShareBuild(this.share, this.file);
 
   final ConversationShare share;
 
-  /// The pictures the file carries, by asset id (for its replay preview).
-  final Map<String, ConversationAsset> assets;
-
-  /// The `.dshgo` file (and what a link uploads).
+  /// The `.dshgo` file, including its assets.
   final ShareFileText file;
 
   ShareFileText? _page;
@@ -230,11 +221,6 @@ class SharePanelModel extends ChangeNotifier {
   final DateTime Function() _clock;
   final ExportImageLoader? _loadImage;
 
-  /// The card's look, shared by the preview and 「图片」.
-
-  /// The panel's clock (a link's expiry, a file's time).
-  DateTime now() => _clock();
-
   bool _disposed = false;
 
   @override
@@ -269,7 +255,7 @@ class SharePanelModel extends ChangeNotifier {
 
   /// The conversation as it is now.
   ChatState get chat {
-    return _ref.read(chatProvider(_sessionId!));
+    return conversation?.snapshot ?? _ref.read(chatProvider(_sessionId!));
   }
 
   /// The reply the panel was opened from, as the chat holds it now.
@@ -354,7 +340,7 @@ class SharePanelModel extends ChangeNotifier {
     _notify();
   }
 
-  /// What scope and privacy give, as one value (a link is made for one).
+  /// Identifies the selection while a file is being built.
   Object get _contentKey => (_scope, (keys.toList()..sort()).join('\n'), _privacy);
 
   bool get ready => artifact != null || (!loading && !isEmpty);
@@ -420,7 +406,7 @@ class SharePanelModel extends ChangeNotifier {
     }
   }
 
-  // ── Files and links ──────────────────────────────────────────────────────
+  // ── Files ────────────────────────────────────────────────────────────────
 
   Future<ConversationExport>? _export;
   ShareBuild? _built;
@@ -442,9 +428,9 @@ class SharePanelModel extends ChangeNotifier {
       tools: _privacy.tools,
       images: _privacy.images,
       now: _clock(),
-      app: 'dsh-go ${AppInfo.version.split('+').first}',
+      app: '${AppInfo.name} ${AppInfo.version.split('+').first}',
     );
-    final built = ShareBuild(share, export.file(share), assets: {for (final a in export.assets) a.id: a});
+    final built = ShareBuild(share, export.file(share));
     // Changed while building: the newer request answers.
     if (key == _contentKey && !_disposed) {
       _built = built;
@@ -470,8 +456,11 @@ class SharePanelModel extends ChangeNotifier {
   /// The conversation with all of its history.
   Future<ConversationSource> _source() async {
     await _loadHistory();
-    final sessionId = _sessionId!;
+    final sessionId = _sessionId;
     final state = chat;
+    if (sessionId == null) {
+      return ConversationSource(title: state.title!, items: state.items, turns: state.turns, model: conversation!.model);
+    }
     final notifier = _ref.read(chatProvider(sessionId).notifier);
     final listed = _ref.exists(sessionsProvider) ? _ref.read(sessionsProvider).value : null;
     final title =
@@ -534,15 +523,10 @@ class SharePanelModel extends ChangeNotifier {
     return (await prepare()).of(ConversationFormat.markdown).text;
   }
 
-  /// Something went out (usage statistics). The panel may be gone by then.
-  void _shared() {
-  }
-
   Future<void> shareText() => _busy(ShareWork.text, () async {
     try {
       final text = await shareTextContent();
       await _ref.read(conversationOutProvider).shareText(text);
-      _shared();
     } catch (_) {
       _error = appL10n.viewShareOpenFailed;
     }
@@ -580,7 +564,6 @@ class SharePanelModel extends ChangeNotifier {
         final content = built.of(_format).text;
         await out.save(ConversationOut.fileName(built.share.title, _format), content, _format);
       }
-      _shared();
       HapticFeedback.lightImpact();
       _fileSaved = true;
       _doneTimer?.cancel();
@@ -606,7 +589,6 @@ class SharePanelModel extends ChangeNotifier {
         final file = await out.write(ConversationOut.fileName(built.share.title, _format), content);
         await out.shareFile(file, _format);
       }
-      _shared();
     } catch (e) {
       _error = artifact != null && e is! PlatformException ? artifactErrorText(e) : appL10n.viewShareOpenFailed;
     }

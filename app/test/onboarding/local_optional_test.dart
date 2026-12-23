@@ -2,6 +2,7 @@
 // without the runtime opens home, every 本机 entry offers to install, the
 // runtime can be uninstalled, and the auto start setting holds.
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dsh_app/remote/secret_store.dart';
@@ -52,8 +53,8 @@ Future<void> _frames(WidgetTester tester, [int n = 10]) async {
 
 void main() {
   group('initialOnboardingStep without the runtime', () {
-    const seen = OnboardingPrefs(loaded: true, welcomeSeen: true);
-    const declined = OnboardingPrefs(loaded: true, welcomeSeen: true, localDeclined: true);
+    const seen = OnboardingPrefs(loaded: true, welcomeSeen: true, officialChannelsSeen: true);
+    const declined = OnboardingPrefs(loaded: true, welcomeSeen: true, officialChannelsSeen: true, localDeclined: true);
 
     test('a phone that runs on a remote host goes straight home', () {
       expect(initialOnboardingStep(status: missingStatus, hasApiKey: false, prefs: declined), isNull);
@@ -119,9 +120,10 @@ void main() {
       RuntimeStatus status = missingStatus,
       VoidCallback? onRemote,
       bool choose = true,
-      OnboardingPrefs prefs = const OnboardingPrefs(loaded: true, welcomeSeen: true),
+      bool available = true,
+      OnboardingPrefs prefs = const OnboardingPrefs(loaded: true, welcomeSeen: true, officialChannelsSeen: true),
     }) async {
-      final runtime = RecordingLocalRuntime(LocalRuntimeState(loaded: true, status: status));
+      final runtime = RecordingLocalRuntime(LocalRuntimeState(loaded: true, status: status, available: available));
       usePhoneSurface(tester);
       await tester.pumpWidget(
         goldenApp(
@@ -216,11 +218,31 @@ void main() {
       expect(tester.getSemantics(find.byKey(_remote)), isSemantics(isSelected: true));
     });
 
+    testWidgets('a build without the runtime only goes on with the remote host', (tester) async {
+      var remote = 0;
+      final (runtime, _) = await pump(tester, available: false, onRemote: () => remote++);
+      expect(find.text('这台设备暂时不能在本机运行 DSH'), findsOneWidget);
+      expect(find.text('推荐'), findsNothing);
+      expect(
+        tester.getSemantics(find.byKey(_local)),
+        isSemantics(isSelected: false, isEnabled: false, hasEnabledState: true),
+      );
+      expect(tester.getSemantics(find.byKey(_remote)), isSemantics(isSelected: true));
+
+      await tester.tap(find.byKey(_local));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.getSemantics(find.byKey(_remote)), isSemantics(isSelected: true));
+      await tester.tap(find.widgetWithText(FilledButton, '继续'));
+      await tester.pump();
+      expect(remote, 1);
+      expect(runtime.calls, isEmpty);
+    });
+
     testWidgets('installing clears a past 「远程主机」', (tester) async {
       final (_, container) = await pump(
         tester,
         onRemote: () {},
-        prefs: const OnboardingPrefs(loaded: true, welcomeSeen: true, localDeclined: true),
+        prefs: const OnboardingPrefs(loaded: true, welcomeSeen: true, officialChannelsSeen: true, localDeclined: true),
       );
       await tester.tap(find.widgetWithText(FilledButton, '继续'));
       await tester.pump();
@@ -278,7 +300,7 @@ void main() {
     Future<(RecordingLocalRuntime, ProviderContainer)> pumpGate(
       WidgetTester tester, {
       RuntimeStatus status = missingStatus,
-      OnboardingPrefs prefs = const OnboardingPrefs(loaded: true, welcomeSeen: true),
+      OnboardingPrefs prefs = const OnboardingPrefs(loaded: true, welcomeSeen: true, officialChannelsSeen: true),
       AppSettings settings = const AppSettings(loaded: true),
     }) async {
       final runtime = RecordingLocalRuntime(LocalRuntimeState(loaded: true, status: status));
@@ -313,7 +335,9 @@ void main() {
       await chooseRemote(tester);
       expect(find.byType(RemoteScreen), findsOneWidget);
 
-      await tester.tap(find.text('电脑'));
+      final host = find.text('电脑').last;
+      await tester.scrollUntilVisible(host, 200, scrollable: find.byType(Scrollable).first);
+      await tester.tap(host);
       await _frames(tester);
       expect(find.byType(RemoteScreen), findsNothing);
       expect(find.text('home'), findsOneWidget);
@@ -336,7 +360,7 @@ void main() {
     testWidgets('a phone without the runtime opens home and starts nothing', (tester) async {
       final (runtime, _) = await pumpGate(
         tester,
-        prefs: const OnboardingPrefs(loaded: true, welcomeSeen: true, localDeclined: true),
+        prefs: const OnboardingPrefs(loaded: true, welcomeSeen: true, officialChannelsSeen: true, localDeclined: true),
       );
       expect(find.text('home'), findsOneWidget);
       expect(runtime.calls, isEmpty);
@@ -604,6 +628,47 @@ void main() {
       await tester.tap(find.text('安装运行环境'));
       await _frames(tester, 8);
       expect(find.byType(LocalInstallPage), findsOneWidget);
+    });
+
+    testWidgets('a build without the runtime: no 本机 row, the drawer offers a remote host', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        HostsController.prefsKey: jsonEncode([sampleSsh.toJson()]),
+      });
+      usePhoneSurface(tester);
+      final runtime = RecordingLocalRuntime(
+        const LocalRuntimeState(loaded: true, status: missingStatus, available: false),
+      );
+      await tester.pumpWidget(
+        goldenApp(
+          home: HomeShell(chatBuilder: (_) => const SizedBox.expand(), initiallyOpen: true),
+          brightness: Brightness.light,
+          overrides: [
+            localRuntimeProvider.overrideWith(() => runtime),
+            settingsProvider.overrideWith(() => FakeSettings(const AppSettings(loaded: true))),
+            sessionsProvider.overrideWith(() => FakeSessions(const [])),
+            secretStoreProvider.overrideWithValue(MemorySecretStore()),
+            relayBackendProvider.overrideWithValue(FakeRelayBackend()),
+            networkKicksProvider.overrideWithValue(const Stream.empty()),
+            hostLinkStatusProvider.overrideWith((ref, host) => Stream.value(HostLinkStatus.idle)),
+            footprint(roomyPhone),
+          ],
+        ),
+      );
+      await _frames(tester, 6);
+      expect(find.text('这台设备暂时不能在本机运行 DSH'), findsOneWidget);
+      expect(find.text('安装运行环境'), findsNothing);
+      await tester.tap(find.text('改用远程主机'));
+      await _frames(tester, 8);
+      expect(find.byType(RemoteScreen), findsOneWidget);
+      expect(find.byType(LocalInstallPage), findsNothing);
+      expect(runtime.calls, isEmpty);
+
+      final context = tester.element(find.byType(RemoteScreen));
+      unawaited(showHostSheet(context, onManage: () {}));
+      await _frames(tester, 6);
+      expect(find.byType(HostSheet), findsOneWidget);
+      expect(find.text('这台手机上的 DSH'), findsNothing);
+      expect(find.text(sampleSsh.name), findsWidgets);
     });
 
     testWidgets('chat empty state: one pill, suggestions folded', (tester) async {

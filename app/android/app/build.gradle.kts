@@ -19,10 +19,64 @@ val hasWholeReleaseKey = listOf("storeFile", "keyAlias").all { !keyProps.getProp
     listOf("storePassword", "keyPassword").all { !keyProps.getProperty(it).isNullOrEmpty() } &&
     file(keyProps.getProperty("storeFile")).exists()
 
+// Side-by-side builds:
+// - `--side` (DSH_SIDE_BUILD=1): local dev/test build (.test, "DSH Pure 测试").
+// - `--run`  (DSH_RUN_BUILD=1): public preview track (.run, "DSH Run", own icon tint & update feed).
+// Both install next to the released app with the same signing key.
+val sideBuild = providers.environmentVariable("DSH_SIDE_BUILD").orNull == "1"
+val runBuild = providers.environmentVariable("DSH_RUN_BUILD").orNull == "1"
+check(!(sideBuild && runBuild)) { "DSH_SIDE_BUILD and DSH_RUN_BUILD cannot both be 1" }
+val variantSuffix = when {
+    runBuild -> ".run"
+    sideBuild -> ".test"
+    else -> ""
+}
+abstract class VariantResources : DefaultTask() {
+    @get:Input abstract val generateRunIconBackground: Property<Boolean>
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun write() {
+        val root = outputDir.get().asFile
+        if (generateRunIconBackground.get()) {
+            val drawableDir = root.resolve("drawable")
+            drawableDir.mkdirs()
+            drawableDir.resolve("ic_launcher_background.xml").writeText(
+                """
+                <?xml version="1.0" encoding="utf-8"?>
+                <!-- DSH Run adaptive launcher background: warm amber-coral gradient to distinguish from DSH Pure's blue. -->
+                <vector xmlns:android="http://schemas.android.com/apk/res/android"
+                    xmlns:aapt="http://schemas.android.com/aapt"
+                    android:width="108dp"
+                    android:height="108dp"
+                    android:viewportWidth="108"
+                    android:viewportHeight="108">
+                    <path android:pathData="M0,0h108v108h-108z">
+                        <aapt:attr name="android:fillColor">
+                            <gradient
+                                android:type="linear"
+                                android:startX="7.57"
+                                android:startY="-5.87"
+                                android:endX="100.43"
+                                android:endY="113.87">
+                                <item android:offset="0" android:color="#FFF5A26B" />
+                                <item android:offset="1" android:color="#FFD94E28" />
+                            </gradient>
+                        </aapt:attr>
+                    </path>
+                </vector>
+                """.trimIndent() + "\n"
+            )
+        }
+    }
+}
+
 // Per-ABI runtime bundles produced by runtime/build-runtime.sh.
 val runtimeOut = rootProject.file("../../runtime/out")
 // libtawcroot.so for the opt-in tawcroot launch method (runtime/tawcroot/build.py; missing = unavailable).
 val tawcrootOut = rootProject.file("../../runtime/out-tawcroot")
+// libdsh-pty.so for interactive UID 0 PTY sessions (runtime/root-pty/build.py; missing = unavailable).
+val rootPtyOut = rootProject.file("../../runtime/out-root-pty")
 
 // versionCode is the build minute, same encoding as tooling/build_number.py:
 // (year - 2026) * 10^8 + MMDDhhmm at UTC+8. tooling/build-apk.sh passes it as
@@ -36,7 +90,6 @@ fun buildMinuteVersionCode(): Int {
 
 android {
     namespace = "io.github.ccch1mneyyy.dsh_app"
-    buildFeatures { resValues = true }
     compileSdk = flutter.compileSdkVersion
     // The device tests under src/androidTest are AndroidTestCase tests; these platform libraries
     // carry that API (no longer in android.jar). Device-test classpath only.
@@ -49,9 +102,20 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures {
+        buildConfig = true
+        resValues = true
+    }
+
     defaultConfig {
         applicationId = "io.github.zeknes.dsh_pure"
-        resValue("string", "shortcut_target_package", applicationId!!)
+        resValue("string", "shortcut_target_package", applicationId!! + variantSuffix)
+        if (variantSuffix.isNotEmpty()) applicationIdSuffix = variantSuffix
+        manifestPlaceholders["appLabel"] = when {
+            runBuild -> "DSH Run"
+            sideBuild -> "DSH Pure 测试"
+            else -> "DSH Pure"
+        }
         // java.nio.file (symlinks while unpacking the rootfs) needs API 26.
         minSdk = 26
         // Target 28 like Termux, so the API 29+ exec restriction on app-private
@@ -76,6 +140,7 @@ android {
     sourceSets {
         getByName("main") {
             jniLibs.srcDir(File(tawcrootOut, "jniLibs"))
+            jniLibs.srcDir(File(rootPtyOut, "jniLibs"))
         }
         getByName("arm64") {
             assets.srcDir(File(runtimeOut, "arm64-v8a/assets"))
@@ -95,9 +160,20 @@ android {
             // sherpa_onnx_android_* 1.13.4 and ORT Android 1.27.0 each ship an ORT 1.27.0
             // (sherpa's own build): either serves both, with the same exports.
             pickFirsts += "**/libonnxruntime.so"
+            // Dart uses the Sherpa C API; the C++ wrapper has no app consumer.
+            excludes += "lib/*/libsherpa-onnx-cxx-api.so"
             // Keep the Termux binaries byte-identical to runtime/out (their hashes are in the manifest).
-            keepDebugSymbols += listOf("**/libproot.so", "**/libproot-loader.so", "**/libtalloc.so", "**/libandroid-shmem.so", "**/libtawcroot.so")
+            keepDebugSymbols += listOf("**/libproot.so", "**/libproot-loader.so", "**/libtalloc.so", "**/libandroid-shmem.so", "**/libtawcroot.so", "**/libdsh-pty.so")
         }
+        // BouncyCastle's Picnic signature tables (1.2 MB compressed): nothing here registers the PQC provider.
+        resources.excludes += listOf(
+            "org/bouncycastle/pqc/crypto/picnic/lowmcL1.bin.properties",
+            "org/bouncycastle/pqc/crypto/picnic/lowmcL3.bin.properties",
+            "org/bouncycastle/pqc/crypto/picnic/lowmcL5.bin.properties",
+            "DebugProbesKt.bin",
+            "META-INF/*.version",
+            "kotlin-tooling-metadata.json",
+        )
     }
 
     lint {
@@ -151,6 +227,12 @@ flutter {
     source = "../.."
 }
 
+// bcpkix asks for [1.81,1.82) of these, which takes a version listing from Maven Central on
+// every fresh build and fails the build when that one request does.
+configurations.configureEach {
+    resolutionStrategy.force("org.bouncycastle:bcutil-jdk15to18:1.81", "org.bouncycastle:bcprov-jdk15to18:1.81")
+}
+
 // Local JVM tests need the desktop JNI library, not Android's classes.jar.
 configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
     exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
@@ -179,4 +261,25 @@ dependencies {
     // pulls in (bcprov-jdk15to18:1.81); adding jdk18on next to it duplicates every class.
     implementation("org.bouncycastle:bcpkix-jdk15to18:1.81")
     implementation("androidx.webkit:webkit:1.15.0") // Apache-2.0: web islands' force dark (webview_flutter's own version)
+    // Apache-2.0: the app's clips (launch/LaunchClipPlugin.kt). Its one-item repeat buffers the
+    // next round before the seam, so a video wallpaper loops without a pause; MediaPlayer's didn't.
+    implementation("androidx.media3:media3-exoplayer:1.8.0")
+    implementation("io.github.webrtc-sdk:android:150.7871.04")
+}
+
+if (variantSuffix.isNotEmpty()) {
+    val variantResources = tasks.register<VariantResources>("variantResources") {
+        generateRunIconBackground.set(runBuild)
+        outputDir.set(layout.buildDirectory.dir(if (runBuild) "generated/run-res" else "generated/side-res"))
+    }
+    // Generated resources sit above main's for every side/run variant.
+    androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+        variant.sources.res?.addGeneratedSourceDirectory(variantResources, VariantResources::outputDir)
+    }
+}
+
+// Test classes share no files or ports, and each fork is its own JVM. Half the cores:
+// a fork per core starved the timing-sensitive concurrency tests on a 4-core runner.
+tasks.withType<Test>().configureEach {
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
 }

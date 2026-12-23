@@ -1,4 +1,4 @@
-// Goldens of the regrouped settings (docs/design/settings-ia.md §4.2–4.3):
+// Goldens of the regrouped settings:
 // the whole hub on a tall phone, with values in its rows, and the pages it
 // gained — 个性化, 界面, 隐私与分享, 关于 DSH Go — light and dark.
 //
@@ -28,6 +28,7 @@ import '../account/support.dart' show FixedAccount, sampleBalance, sampleProfile
 import '../engine_settings/support.dart' as engine;
 import '../phone/support.dart' show FixedActiveHost, FixedHosts;
 import '../shell/golden_harness.dart';
+
 
 List<Override> _local({bool autoApprove = false}) => [
   activeHostProvider.overrideWith(() => FixedActiveHost(HostRef.local)),

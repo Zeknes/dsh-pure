@@ -4,7 +4,8 @@
 // screenshot taken explicitly from the floating pet. Native
 // side: android/.../shortcuts/ (EntryActivity, ShortcutsPlugin — MethodChannel
 // `dsh/shortcuts`) and tile/NewChatTileService.kt. Routed by
-// lib/ui/shell/system_entry_host.dart.
+// lib/ui/shell/system_entry_host.dart. HarmonyOS has the two static shortcuts
+// (ohos/.../ShortcutsPlugin.ets): no tile, and no public API for recent ones.
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
@@ -27,17 +28,24 @@ sealed class LauncherEntry {
     final host = raw['host'];
     final text = raw['text'] is String ? raw['text'] as String : '';
     final path = raw['path'];
+    final draftId = raw['draftId'];
     return switch (raw['kind']) {
       'new' => NewChatEntry(text: text),
       'voice' => NewChatEntry(voice: true, text: text),
       'screenshot' when path is String && path.startsWith('/') && !path.contains('\u0000') => ScreenshotEntry(path),
+      'chat' when draftId != null && ((host != null && host != HostRef.local.encode()) ||
+          draftId is! String || !_draftUuid.hasMatch(draftId)) => null,
       'chat' when sessionId is String && sessionId.isNotEmpty => OpenChatEntry(
         HostRef.decode(host is String ? host : null),
         sessionId,
+        draftId: draftId as String?,
       ),
       _ => null,
     };
   }
+
+  static final _draftUuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
+
 }
 
 /// A new conversation; [voice] starts dictation in its composer.
@@ -59,10 +67,11 @@ class ScreenshotEntry extends LauncherEntry {
 
 /// One of the recent conversations.
 class OpenChatEntry extends LauncherEntry {
-  const OpenChatEntry(this.host, this.sessionId);
+  const OpenChatEntry(this.host, this.sessionId, {this.draftId});
 
   final HostRef host;
   final String sessionId;
+  final String? draftId;
 }
 
 /// A conversation as a launcher shortcut.

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // See THIRD_PARTY_NOTICES.md.
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 /// 字体规范:**系统无衬线负责一切文字,等宽只给代码**。
@@ -46,7 +47,87 @@ abstract final class AppType {
   static const monoFeatures = [FontFeature.disable('calt'), FontFeature.disable('liga')];
 
   /// 等宽回退:系统等宽 → 中文(代码注释里的中文落到系统黑体)。
-  static const monoFallback = <String>['monospace', 'Noto Sans Mono CJK SC', 'Noto Sans CJK SC'];
+  static const monoFallback = <String>[
+    'monospace',
+    'Noto Sans Mono CJK SC',
+    'Noto Sans CJK SC',
+    'Noto Sans SC',
+    'Microsoft YaHei UI',
+  ];
+
+  /// A computer's own sans for the whole app, null where the system's default is right
+  /// (phones). Windows 11 carries Noto Sans SC as a variable font for Chinese/English,
+  /// Yu Gothic UI for Japanese, Malgun Gothic for Korean, and Segoe UI for Latin/Cyrillic.
+  static String? desktopFamily(String operatingSystem, {Locale? locale}) {
+    if (operatingSystem != 'windows') return null;
+    return switch (locale?.languageCode) {
+      'ja' => 'Yu Gothic UI',
+      'ko' => 'Malgun Gothic',
+      'ru' || 'es' => 'Segoe UI',
+      _ => 'Noto Sans SC',
+    };
+  }
+
+  static List<String>? desktopFallback(String operatingSystem, {Locale? locale}) {
+    final lang = locale?.languageCode;
+    return switch (operatingSystem) {
+      'windows' => switch (lang) {
+        'ja' => const ['Meiryo UI', 'Noto Sans JP', 'Segoe UI', 'Segoe UI Emoji'],
+        'ko' => const ['Noto Sans KR', 'Segoe UI', 'Segoe UI Emoji'],
+        'ru' || 'es' => const ['Segoe UI Emoji', 'Microsoft YaHei UI'],
+        _ => const ['Microsoft YaHei UI', 'Segoe UI', 'Segoe UI Emoji'],
+      },
+      'macos' => switch (lang) {
+        'ja' => const ['Hiragino Sans', 'Hiragino Kaku Gothic ProN'],
+        'ko' => const ['Apple SD Gothic Neo'],
+        _ => const ['PingFang SC'],
+      },
+      'linux' => switch (lang) {
+        'ja' => const [
+          'Noto Sans CJK JP',
+          'Noto Sans JP',
+          'Source Han Sans JP',
+          'IPAPGothic',
+          'Noto Sans',
+          'Ubuntu',
+          'Adwaita Sans',
+          'Cantarell',
+          'Noto Color Emoji',
+        ],
+        'ko' => const [
+          'Noto Sans CJK KR',
+          'Noto Sans KR',
+          'Source Han Sans KR',
+          'UnDotum',
+          'Noto Sans',
+          'Ubuntu',
+          'Adwaita Sans',
+          'Cantarell',
+          'Noto Color Emoji',
+        ],
+        'ru' || 'es' => const [
+          'Noto Sans',
+          'Ubuntu',
+          'Adwaita Sans',
+          'Cantarell',
+          'Noto Sans CJK SC',
+          'Noto Color Emoji',
+        ],
+        _ => const [
+          'Noto Sans CJK SC',
+          'Noto Sans SC',
+          'Source Han Sans SC',
+          'WenQuanYi Micro Hei',
+          'Noto Sans',
+          'Ubuntu',
+          'Adwaita Sans',
+          'Cantarell',
+          'Noto Color Emoji',
+        ],
+      },
+      _ => null,
+    };
+  }
 
   /// [t] with every style's glyph locale set to [locale] (null: unchanged).
   /// The English UI passes zh_CN so Chinese content keeps Chinese shapes.
@@ -70,6 +151,34 @@ abstract final class AppType {
         labelLarge: s,
         labelMedium: s,
         labelSmall: s,
+      ),
+    );
+  }
+
+  /// ThemeData merges Material's tracking in under [textTheme]. It's made for Roboto and reads loose
+  /// in San Francisco and PingFang, so iOS sets its own: none, and a little less on big titles, as
+  /// the system's own type does.
+  static TextTheme tracked(TextTheme t) {
+    if (defaultTargetPlatform != TargetPlatform.iOS) return t;
+    const none = TextStyle(letterSpacing: 0);
+    const tight = TextStyle(letterSpacing: -0.2);
+    return t.merge(
+      const TextTheme(
+        displayLarge: tight,
+        displayMedium: tight,
+        displaySmall: tight,
+        headlineLarge: tight,
+        headlineMedium: tight,
+        headlineSmall: tight,
+        titleLarge: tight,
+        titleMedium: none,
+        titleSmall: none,
+        bodyLarge: none,
+        bodyMedium: none,
+        bodySmall: none,
+        labelLarge: none,
+        labelMedium: none,
+        labelSmall: none,
       ),
     );
   }

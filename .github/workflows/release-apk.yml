@@ -1,0 +1,156 @@
+name: Release APK
+
+# Manual builds publish only to the Pure repository.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version name, without a leading v (1.2.0, 1.3.0-beta.1)
+        required: true
+        type: string
+      upload_release:
+        description: Attach the APK to its build-qualified Pure release
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-apk-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  TZ: Asia/Shanghai
+  # Self-hosted Linux runners share one host and clean checkouts between jobs:
+  # disable Gradle VFS watching (avoids "Already watching path" daemon crashes),
+  # skip the background daemon, and bound workers so parallel CI does not OOM.
+  GRADLE_OPTS: -Xmx2560m -XX:MaxMetaspaceSize=768m -XX:ReservedCodeCacheSize=256m -Dorg.gradle.daemon=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.workers.max=2
+
+jobs:
+  apk:
+    name: Build the signed Pure APK
+    # The only runner carrying this label, so a release does not wait behind
+    # the CI queue on the other two. It still takes CI jobs when idle.
+    runs-on: [self-hosted, dsh-go-release]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Read the version name
+        id: version
+        env:
+          FROM_INPUT: ${{ inputs.version }}
+        run: |
+          name="${FROM_INPUT#v}"
+          [ -n "$name" ] || { echo 'No version name' >&2; exit 1; }
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "code=$(python3 tooling/build_number.py)" >> "$GITHUB_OUTPUT"
+
+      # The keystore lives only for this job. RUNNER_TEMP is per-job and the
+      # runner wipes it; the cleanup step removes the file earlier anyway.
+      - name: Materialize the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_BASE64:?missing ANDROID_KEYSTORE_BASE64}"
+          : "${STORE_PASSWORD:?missing ANDROID_KEYSTORE_PASSWORD}"
+          : "${KEY_ALIAS:?missing ANDROID_KEY_ALIAS}"
+          : "${KEY_PASSWORD:?missing ANDROID_KEY_PASSWORD}"
+          store="$RUNNER_TEMP/release.jks"
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$store"
+          cat > app/android/key.properties <<EOF
+          storeFile=$store
+          storePassword=$STORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+          umask 022
+          echo "Signed with key alias $KEY_ALIAS"
+
+      # build-apk.sh packs the patched engine, so it has to exist first. On the
+      # local runner keep runtime/.cache on host disk instead of uploading 100 MB
+      # over a slow link to GitHub's cache service.
+      - name: Use local runtime download cache on the self-hosted runner
+        if: ${{ startsWith(runner.name, 'dshgo-arch') }}
+        run: |
+          keep="$HOME/.cache/dsh-ci/$RUNNER_NAME/runtime-downloads"
+          mkdir -p "$keep"
+          rm -rf runtime/.cache
+          ln -s "$keep" runtime/.cache
+
+      - name: Restore the runtime download cache
+        id: runtime-cache
+        if: ${{ !startsWith(runner.name, 'dshgo-arch') }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: runtime/.cache
+          key: runtime-downloads-v1-${{ hashFiles('runtime/build-runtime.sh', 'runtime/locks/**') }}
+          restore-keys: runtime-downloads-v1-
+
+      - name: Build the arm64 runtime
+        run: bash runtime/build-runtime.sh arm64-v8a
+
+      - name: Save the runtime download cache
+        if: ${{ always() && !startsWith(runner.name, 'dshgo-arch') }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: runtime/.cache
+          key: ${{ steps.runtime-cache.outputs.cache-primary-key }}
+
+      - name: Build the signed arm64 APK
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          BUILD_CODE: ${{ steps.version.outputs.code }}
+        run: tooling/build-apk.sh --build-name "$VERSION_NAME" --build-number "$BUILD_CODE"
+
+      - name: Rename to the release asset names
+        id: assets
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          set -euo pipefail
+          out=app/build/app/outputs/flutter-apk
+          rm -f "$out"/dsh-pure-*.apk "$out/SHA256SUMS"
+          release_apk="dsh-pure-$VERSION_NAME-arm64.apk"
+          mv "$out/app-arm64-release.apk" "$out/$release_apk"
+          (cd "$out" && sha256sum "$release_apk" > SHA256SUMS)
+          {
+            echo "release=$release_apk"
+            echo "out=$out"
+          } >> "$GITHUB_OUTPUT"
+          cat "$out/SHA256SUMS"
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks" app/android/key.properties
+
+      - name: Keep the APK as a run artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk-${{ steps.version.outputs.name }}
+          path: |
+            ${{ steps.assets.outputs.out }}/dsh-pure-*.apk
+            ${{ steps.assets.outputs.out }}/SHA256SUMS
+          retention-days: 14
+
+      - name: Attach the APK to the release
+        if: inputs.upload_release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          OUT: ${{ steps.assets.outputs.out }}
+          RELEASE_APK: ${{ steps.assets.outputs.release }}
+        run: |
+          set -euo pipefail
+          gh release upload "v$VERSION_NAME+${{ steps.version.outputs.code }}" "$OUT/$RELEASE_APK" "$OUT/SHA256SUMS" \
+            --clobber --repo "Zeknes/dsh-pure"

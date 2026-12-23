@@ -19,7 +19,7 @@ import '../export/export_widgets.dart';
 import 'share_panel.dart';
 import 'share_picker.dart';
 
-/// The first page: scope, what it includes, the card, then the ways out.
+/// The first page: scope, privacy and export options.
 class SharePanelHome extends StatelessWidget {
   const SharePanelHome({super.key});
 
@@ -232,7 +232,6 @@ class _Summary extends StatelessWidget {
   }
 }
 
-/// 「预览」: the replay the receiver gets (no 「接着聊」).
 class _FileTile extends StatelessWidget {
   const _FileTile({required this.name, this.size});
 

@@ -10,22 +10,23 @@ export function apply(ctx) {
       const tools = agent.ctx.get('tools');
       if (!tools) throw new Error('session tools provider absent');
       const id = randomUUID();
+      async function call(step, name, args) {
+        const batch = await tools.execute({ agent, signal: AbortSignal.timeout(5000),
+          calls: [{ id: `${id}:${step}`, name, arguments: JSON.stringify(args) }] });
+        return batch.results[0].result;
+      }
       const filename = process.env.DSH_GO_HOST_PROBE_FILE ?? `/root/workspace/direct-probe-${id}.txt`;
       const content = `direct-tool-write-read:${id}\n`;
       // The timed operation updates an existing observed file in both modes.
       // New-file creation with PRoot link2symlink is covered separately: its
       // directory-entry/identity mismatch must not be hidden in a timing test.
-      const observed = process.env.DSH_GO_HOST_PROBE_FILE ? await tools.execute({ callId: `${id}:observe`, name: 'read', agent,
-        arguments: { file_path: filename }, signal: AbortSignal.timeout(5000) }) : null;
+      const observed = process.env.DSH_GO_HOST_PROBE_FILE ? await call('observe', 'read', { file_path: filename }) : null;
       const start = performance.now();
-      const write = await tools.execute({ callId: `${id}:write`, name: 'write', agent,
-        arguments: { file_path: filename, content }, signal: AbortSignal.timeout(5000) });
+      const write = await call('write', 'write', { file_path: filename, content });
       const written = performance.now();
-      const read = await tools.execute({ callId: `${id}:read`, name: 'read', agent,
-        arguments: { file_path: filename }, signal: AbortSignal.timeout(5000) });
+      const read = await call('read', 'read', { file_path: filename });
       const done = performance.now();
-      const denied = await tools.execute({ callId: `${id}:deny`, name: 'write', agent,
-        arguments: { file_path: `/root/direct-probe-denied-${id}.txt`, content }, signal: AbortSignal.timeout(5000) });
+      const denied = await call('deny', 'write', { file_path: `/root/direct-probe-denied-${id}.txt`, content });
       return { requested: filename, expected: content.trim(), observed, write, read,
         denied, writeMs: written - start, readMs: done - written, totalMs: done - start };
     }

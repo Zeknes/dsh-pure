@@ -46,7 +46,7 @@ class IslandHost extends ChangeNotifier {
   IslandDevice get device => _device;
   IslandDevice _device = IslandDevice.unknown;
 
-  /// The Kotlin side answered (Android with the islands plugin).
+  /// The platform side answered (Android or HarmonyOS, with the islands plugin).
   bool get supported => _device.totalMem > 0;
 
   /// Overrides the tier (the PoC opens three on a 2 GB emulator).
@@ -137,6 +137,7 @@ class IslandHost extends ChangeNotifier {
           ..visible = visible
           ..lastSeen = DateTime.now();
     _live[spec.key] = handle;
+    if (!visible || _background) unawaited(handle.pause());
     notifyListeners();
     await handle.start();
     return handle;
@@ -173,6 +174,7 @@ class IslandHost extends ChangeNotifier {
     handle.views++;
     handle.lastSeen = DateTime.now();
     _hiddenTimers.remove(handle.spec.key)?.cancel();
+    if (handle.visible && !_background) unawaited(handle.resume());
     notifyListeners();
   }
 
@@ -182,6 +184,7 @@ class IslandHost extends ChangeNotifier {
     handle.lastSeen = DateTime.now();
     if (handle.views == 0) {
       handle.visible = false;
+      unawaited(handle.pause());
       // Turning off an overlay must stop its scripts and sound, not keep a
       // hidden live page around for the normal page-island grace period.
       final grace = handle.spec.form == IslandForm.probe || handle.spec.form == IslandForm.overlay

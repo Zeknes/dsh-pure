@@ -50,7 +50,7 @@ enum CallEnd { hungUp, permission, microphone, noRecognizer, background, failed 
 class CallReply {
   const CallReply(this.text, {required this.done});
 
-  /// Everything said so far (it only grows while [done] is false).
+  /// Latest visible reply. A durable message can replace a streaming draft.
   final String text;
 
   /// The turn ended.
@@ -76,7 +76,7 @@ abstract class CallConversation {
 
 /// The person's choices for a call: speaking over her stops her; the
 /// loudspeaker or the earpiece; [spokenHint] goes before the first message.
-typedef CallChoices = ({bool bargeIn, bool speaker, String? spokenHint});
+typedef CallChoices = ({bool bargeIn, bool speaker, String? spokenHint, CallPause pause});
 
 /// One exchange of the call as it reads: what the person said, and her reply
 /// as far as it is known (all of it, or, [cut], as far as she got).
@@ -98,7 +98,10 @@ class VoiceCallController extends ChangeNotifier {
     required this.choices,
     this.permission,
     this.cutNote,
+    this.verbatimInput,
     this.thinkingCue,
+    this.keepInBackground,
+    this.callTitle,
     this.confirmAfter = const Duration(milliseconds: 1600),
     this.cueAfter = const Duration(milliseconds: 1200),
   });
@@ -113,8 +116,18 @@ class VoiceCallController extends ChangeNotifier {
   /// the end of what they heard, '' when they cut in before a word).
   final String Function(String heard)? cutNote;
 
+  /// The conversation carries its call context separately from the user's
+  /// utterance. Do not attribute the app hint or a cut-off reply to them.
+  final bool Function()? verbatimInput;
+
   /// Plays the soft "still thinking" sound.
   final Future<void> Function()? thinkingCue;
+
+  /// Whether the call should stay alive when the app moves to the background.
+  final Future<bool> Function()? keepInBackground;
+
+  /// Conversation title shown in the ongoing call notification when supported.
+  final String? callTitle;
 
   final SpeechAudio audio;
   final CallConversation conversation;
@@ -129,6 +142,7 @@ class VoiceCallController extends ChangeNotifier {
   /// when the page opens).
   final Future<CallChoices> Function() choices;
   bool _bargeIn = true;
+  CallPause _pause = CallPause.normal;
 
   /// Put before the call's first message: asks for short spoken answers.
   String? _spokenHint;
@@ -144,16 +158,30 @@ class VoiceCallController extends ChangeNotifier {
   CallEnd? _ended;
   bool _muted = false;
   bool _speaker = true;
+  bool _backgroundWanted = false;
+  bool _backgroundActive = false;
+  bool? _nativeBackground;
+  bool _inBackground = false;
+  int _backgroundRequest = 0;
+  int _syncedBackgroundRequest = -1;
+  bool? _speakerPreference;
+  int _speakerRequest = 0;
+  Object? _speakerError;
+  Completer<void>? _initialSpeaker;
   double _micLevel = 0;
   double _voiceLevel = 0;
   String _heard = '';
   String _reply = '';
   Object? _error;
+  bool _errorListening = true;
   bool _hinted = false;
 
   /// The person began speaking over her: she is quieter until it is known what they said.
   bool _over = false;
   Timer? _overTimer;
+
+  /// Since the person began talking over her (for [_overTimer]'s deadline).
+  final _overFor = Stopwatch();
 
   /// What the person had heard of a reply they cut off, for their next message.
   String? _cutAt;
@@ -173,7 +201,6 @@ class VoiceCallController extends ChangeNotifier {
   StreamSubscription<CallReply>? _replySub;
   SpeechOut? _out;
   StreamSubscription<SpeechOutEvent>? _outSub;
-  int _spoken = 0;
   bool _replyDone = true;
   int _turn = 0;
   int _recognizing = 0;
@@ -191,6 +218,7 @@ class VoiceCallController extends ChangeNotifier {
   CallEnd? get ended => _ended;
   bool get muted => _muted;
   bool get speaker => _speaker;
+  bool get backgroundActive => _backgroundActive;
   double get micLevel => _micLevel;
   double get voiceLevel => _voiceLevel;
 
@@ -220,6 +248,9 @@ class VoiceCallController extends ChangeNotifier {
   /// sending, the voice); cleared when the next turn starts.
   Object? get error => _error;
 
+  /// Whether [error] came from speech recognition rather than TTS / playback output.
+  bool get errorListening => _errorListening;
+
   /// The recognition setting changed: what is said next goes to what it names
   /// now (if that can listen; else to the one already in use).
   Future<void> refreshRecognizer() async {
@@ -240,8 +271,14 @@ class VoiceCallController extends ChangeNotifier {
     _audioSub = audio.events.listen(_onAudio);
     final chosen = await choices();
     if (_disposed || _phase == CallPhase.ended) return;
+    if (keepInBackground case final askBg? when _backgroundRequest == 0) {
+      final keep = await askBg();
+      if (_disposed || _phase == CallPhase.ended) return;
+      if (_backgroundRequest == 0) _backgroundWanted = keep;
+    }
     _bargeIn = chosen.bargeIn;
-    _speaker = chosen.speaker;
+    _pause = chosen.pause;
+    if (!audio.requiresSpeakerAck) _speaker = chosen.speaker;
     _spokenHint = chosen.spokenHint;
     notifyListeners();
     VoiceCloud? cloud;
@@ -269,15 +306,42 @@ class VoiceCallController extends ChangeNotifier {
       }
     }
     unawaited(const DiagnosticsChannel().recordVoiceStage('preparing'));
-    final started = await audio.startCall(bargeIn: _bargeIn);
+    _nativeBackground = null;
+    final startBgRequest = _backgroundRequest;
+    final startedBackground = _backgroundWanted;
+    final started = audio.requiresSpeakerAck
+        ? await audio.startCallMuted(
+            bargeIn: _bargeIn,
+            pause: _pause,
+            muted: _muted,
+            background: startedBackground,
+            title: callTitle,
+          )
+        : await audio.startCall(bargeIn: _bargeIn, pause: _pause, background: startedBackground, title: callTitle);
     if (_disposed || _phase == CallPhase.ended) {
-      if (started == CallStart.ok) unawaited(audio.stopCall());
+      // OH already retired this native generation in _end. Its old success
+      // acknowledgement must not issue a global stop after a newer call starts.
+      if (started == CallStart.ok && !audio.requiresSpeakerAck) unawaited(audio.stopCall());
       return;
     }
     switch (started) {
       case CallStart.ok:
+        _syncedBackgroundRequest = startBgRequest;
+        _backgroundActive = startedBackground && (_nativeBackground ?? true);
+        _reconcileBackground();
         unawaited(const DiagnosticsChannel().recordVoiceStage('capture_started'));
-        _speaker = await audio.speaker(_speaker);
+        if (audio.requiresSpeakerAck) {
+          // A newer control can supersede this request while the call starts.
+          // start() still waits for the current acknowledgement or call end.
+          final ready = _initialSpeaker = Completer<void>();
+          unawaited(_setSpeakerChecked(_speakerPreference ?? chosen.speaker));
+          await ready.future;
+          return;
+        } else {
+          _speaker = await audio.speaker(_speaker);
+          if (_disposed || _phase == CallPhase.ended) return;
+        }
+        _reconcileBackground();
         _set(CallPhase.listening);
       case CallStart.permission:
         _end(CallEnd.permission);
@@ -306,7 +370,12 @@ class VoiceCallController extends ChangeNotifier {
           // until what was said is known, or the person keeps talking.
           out.duck(true);
           _overTimer?.cancel();
-          _overTimer = Timer(confirmAfter, _cutIn);
+          // The chosen pause's extra quiet doesn't count as talking on: a short
+          // 嗯嗯 still arrives as an utterance before this confirms.
+          _overFor
+            ..reset()
+            ..start();
+          _overTimer = Timer(confirmAfter + _pause.longer, _cutIn);
           return;
         }
         _set(CallPhase.hearing);
@@ -318,8 +387,30 @@ class VoiceCallController extends ChangeNotifier {
         if (_live.isNotEmpty) _heard = _live;
         _live = '';
         unawaited(_recognize(wav, duration));
-      case CallError():
-        _end(CallEnd.failed);
+      case CallError(:final reason):
+        _end(reason == 'background' ? CallEnd.background : CallEnd.failed);
+      case CallBackgroundEvent(:final active):
+        _nativeBackground = active;
+        _backgroundActive = _backgroundWanted && active;
+        if (_inBackground && !_backgroundActive && !_asking) {
+          _end(CallEnd.background);
+          return;
+        }
+        notifyListeners();
+      case CallActionEvent(:final action, :final muted):
+        switch (action) {
+          case 'hangUp':
+            hangUp();
+          case 'mute' when muted != null:
+            if (muted != _muted) {
+              _muted = muted;
+              _micLevel = 0;
+              if (muted && _phase == CallPhase.hearing) _set(CallPhase.listening);
+              notifyListeners();
+            }
+          case 'toggleMute':
+            setMuted(!_muted);
+        }
       case PlayEvent() || PlayLevel():
         break;
     }
@@ -356,6 +447,7 @@ class VoiceCallController extends ChangeNotifier {
         return;
       }
       _error = error;
+      _errorListening = true;
       _set(CallPhase.listening);
       return;
     }
@@ -377,7 +469,6 @@ class VoiceCallController extends ChangeNotifier {
     _reply = '';
     _said = '';
     _voiced = false;
-    _spoken = 0;
     _turn++;
     // Skipped while this was being made out: it still goes, its reply is not read.
     final hushed = mine == _hushed;
@@ -396,11 +487,12 @@ class VoiceCallController extends ChangeNotifier {
       _cueTimer = Timer(cueAfter, _cue);
       _set(CallPhase.thinking);
     }
-    final sent = await conversation.send(message);
+    final sent = await conversation.send(verbatimInput?.call() == true ? _heard : message);
     if (_phase == CallPhase.ended) return;
     if (!sent) {
       _replyDone = true;
       _error = const CallSendFailed();
+      _errorListening = true;
       _set(CallPhase.listening);
     }
   }
@@ -408,11 +500,20 @@ class VoiceCallController extends ChangeNotifier {
   void _onReply(CallReply reply) {
     if (_phase == CallPhase.ended || _replyDone) return;
     final text = reply.text;
-    if (text.length > _spoken) {
-      if (_spoken == 0) unawaited(const DiagnosticsChannel().recordVoiceStage('reply_received'));
-      final out = _out ??= _newVoice();
-      out.add(text.substring(_spoken));
-      _spoken = text.length;
+    if (text != _reply) {
+      final extendsReply = text.startsWith(_reply);
+      if (!extendsReply) {
+        _stopVoice();
+        _said = '';
+        _voiced = false;
+      }
+      if (text.isNotEmpty) {
+        if (_reply.isEmpty) unawaited(const DiagnosticsChannel().recordVoiceStage('reply_received'));
+        final out = _out ??= _newVoice();
+        out.add(extendsReply ? text.substring(_reply.length) : text);
+      } else if (_phase == CallPhase.speaking) {
+        _set(CallPhase.thinking);
+      }
       _reply = text;
       if (_turns.isNotEmpty) _turns.last = CallTurn(_turns.last.you, her: text);
       notifyListeners();
@@ -476,6 +577,13 @@ class VoiceCallController extends ChangeNotifier {
       if (!identical(_out, out) || _phase == CallPhase.ended) return;
       switch (event) {
         case SpeechOutStarted():
+          if (_over) {
+            if (!out.canDuck) {
+              _cutIn();
+              return;
+            }
+            out.duck(true);
+          }
           _voiced = true;
           _cueTimer?.cancel();
           if (_phase == CallPhase.thinking || _phase == CallPhase.listening) _set(CallPhase.speaking);
@@ -493,6 +601,7 @@ class VoiceCallController extends ChangeNotifier {
           _clearVoice(out);
           _voiced = false;
           _error = error;
+          _errorListening = false;
           if (_phase == CallPhase.speaking || _phase == CallPhase.thinking) _set(CallPhase.listening);
       }
     });
@@ -524,9 +633,94 @@ class VoiceCallController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Changed in 通话设置: the next pause is judged by it (the one under way too).
+  void setPause(CallPause pause) {
+    if (_phase == CallPhase.ended || pause == _pause) return;
+    _pause = pause;
+    // Talking over her right now: the deadline moves with the pause, from when they began.
+    if (_overTimer?.isActive ?? false) {
+      _overTimer!.cancel();
+      final left = confirmAfter + pause.longer - _overFor.elapsed;
+      _overTimer = Timer(left.isNegative ? Duration.zero : left, _cutIn);
+    }
+    // Before the microphone is open this changes nothing there; startCall takes [_pause].
+    unawaited(audio.callPause(pause));
+  }
+
+  void _reconcileBackground() {
+    if (_backgroundRequest == _syncedBackgroundRequest) return;
+    final desired = _backgroundWanted;
+    final request = _syncedBackgroundRequest = _backgroundRequest;
+    unawaited(
+      audio.callBackground(desired, title: callTitle).then((accepted) {
+        if (_disposed || _phase == CallPhase.ended || request != _backgroundRequest) return;
+        _backgroundActive = desired && (_nativeBackground ?? accepted);
+        if (_inBackground && !_backgroundActive && !_asking) {
+          _end(CallEnd.background);
+          return;
+        }
+        notifyListeners();
+      }),
+    );
+  }
+
+  /// Changed in 通话设置: keeps the call alive in background (or drops its
+  /// native background lease when switched off).
+  Future<void> setBackground(bool on) async {
+    if (_phase == CallPhase.ended) return;
+    final request = ++_backgroundRequest;
+    _backgroundWanted = on;
+    _nativeBackground = null;
+    if (_phase == CallPhase.starting) return;
+    _syncedBackgroundRequest = request;
+    final accepted = await audio.callBackground(on, title: callTitle);
+    if (_disposed || _phase == CallPhase.ended || request != _backgroundRequest) return;
+    _backgroundActive = on && (_nativeBackground ?? accepted);
+    if (_inBackground && !_backgroundActive && !_asking) {
+      _end(CallEnd.background);
+      return;
+    }
+    notifyListeners();
+  }
+
   Future<void> setSpeaker(bool on) async {
     if (_phase == CallPhase.ended) return;
+    if (audio.requiresSpeakerAck) {
+      _speakerPreference = on;
+      return _setSpeakerChecked(on);
+    }
     _speaker = await audio.speaker(on);
+    notifyListeners();
+  }
+
+  Future<void> _setSpeakerChecked(bool on) async {
+    final request = ++_speakerRequest;
+    try {
+      final accepted = await audio.speaker(on);
+      if (_disposed || _phase == CallPhase.ended || request != _speakerRequest) return;
+      _speaker = accepted;
+      if (identical(_error, _speakerError)) _error = null;
+      _speakerError = null;
+      final ready = _initialSpeaker;
+      if (ready != null) {
+        _initialSpeaker = null;
+        _reconcileBackground();
+        _set(CallPhase.listening);
+        ready.complete();
+        return;
+      }
+    } catch (error) {
+      if (_disposed || _phase == CallPhase.ended || request != _speakerRequest) return;
+      // The existing call error state is safe for the UI's unawaited control.
+      // Keep the previous preference; the requested value was not accepted.
+      _error = _speakerError = error;
+      _errorListening = false;
+      if (_initialSpeaker != null) {
+        // There is no acknowledged preference for this new call yet.
+        _end(CallEnd.failed);
+        return;
+      }
+    }
     notifyListeners();
   }
 
@@ -547,14 +741,24 @@ class VoiceCallController extends ChangeNotifier {
 
   void hangUp() => _end(CallEnd.hungUp);
 
-  /// The app went to the background: Android gives a backgrounded app no
-  /// microphone, so the call ends rather than listen to silence.
+  /// The app went to the background: keep going when background continuation
+  /// is active, otherwise end rather than listen to silence.
   void backgrounded() {
-    if (!_asking) _end(CallEnd.background);
+    if (_asking) return;
+    _inBackground = true;
+    if (!_backgroundActive) _end(CallEnd.background);
+  }
+
+  void resumed() {
+    _inBackground = false;
   }
 
   void _end(CallEnd why) {
     if (_phase == CallPhase.ended) return;
+    if (audio.requiresSpeakerAck) _speakerRequest++;
+    _backgroundRequest++;
+    _backgroundActive = false;
+    _nativeBackground = null;
     unawaited(const DiagnosticsChannel().recordVoiceStage('call_ended', code: why.index));
     _ended = why;
     _overTimer?.cancel();
@@ -564,6 +768,9 @@ class VoiceCallController extends ChangeNotifier {
     unawaited(_replySub?.cancel());
     unawaited(_audioSub?.cancel());
     _set(CallPhase.ended);
+    final ready = _initialSpeaker;
+    _initialSpeaker = null;
+    ready?.complete();
   }
 
   void _set(CallPhase phase) {

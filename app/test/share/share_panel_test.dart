@@ -1,7 +1,4 @@
-// The share panel (「分享」): goldens of its pages, the scope and privacy choices
-// driving every way out (card, file, link, text), a link's life (make, copy, QR,
-// share, stop, undo), the three file forms, large text and narrow phones, and
-// the symmetry of every row.
+// The share panel: scope and privacy across text and the three file formats.
 //
 //   flutter test --update-goldens test/share/share_panel_test.dart
 
@@ -78,7 +75,7 @@ ChatState _fixture() =>
 AssistantChatItem _reply(ChatState state, String id) =>
     state.items.whereType<AssistantChatItem>().firstWhere((r) => r.id == id);
 
-/// Opens the panel on [state] (default: the share-card sample), from the
+/// Opens the panel on [state] (default: the sample chat), from the
 /// reply [reply] (`first`: its first reply; null: from the drawer).
 Future<_Panel> _open(
   WidgetTester tester, {
@@ -266,7 +263,7 @@ void main() {
     expect(panel.out.texts.last, startsWith('登录测试挂在重复提交上。看图：〔截图〕'));
   });
 
-  // ── 链接 ──────────────────────────────────────────────────────────────────
+  // ── 文件 ──────────────────────────────────────────────────────────────────
 
   testWidgets('文件: conversation backup, offline HTML and Markdown', (tester) async {
     final panel = await _open(tester, state: _fixture(), reply: 'a6', scope: ShareScope.whole);
@@ -287,7 +284,7 @@ void main() {
     expect(pageFormat, ConversationFormat.page);
     expect(page.uri.pathSegments.last, '修复登录重复提交.html');
     final html = page.readAsStringSync();
-    expect(html, contains('<title>修复登录重复提交 · DSH Go</title>'));
+    expect(html, contains('<title>修复登录重复提交 · DSH Pure</title>'));
     expect(html, contains("connect-src 'none'"));
 
     await _tap(tester, find.text('Markdown'));

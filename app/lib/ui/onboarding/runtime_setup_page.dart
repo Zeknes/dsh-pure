@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../../runtime/runtime_bridge.dart';
 import '../../runtime/runtime_state.dart';
+import '../../state/android_features.dart';
 import '../../state/notify_state.dart';
 import '../common/app_sheet.dart';
 import '../common/progress_halo.dart';
@@ -35,7 +36,7 @@ enum _SetupView { choose, waiting, installing, done, failed }
 /// ([RuntimeChoiceView]).
 ///
 /// With [waiting], it is first run's last stop: everything else is set and
-/// only the unpack is left (docs/design/onboarding-parallel-setup.md).
+/// only the unpack is left.
 class RuntimeSetupPage extends ConsumerStatefulWidget {
   const RuntimeSetupPage({
     super.key,
@@ -60,6 +61,8 @@ class RuntimeSetupPage extends ConsumerStatefulWidget {
   /// Picked 「本机」 in the choice: the caller starts the unpack and moves on
   /// while it runs. Null: this page installs and shows the progress.
   final VoidCallback? onLocal;
+
+  /// 和角色聊天 in the choice (first run): 酒馆 without the runtime.
 
   /// Set up while unpacking and done with it: the progress says it will go
   /// on by itself (and, when it can, that a notification will say so).
@@ -136,8 +139,8 @@ class _RuntimeSetupPageState extends ConsumerState<RuntimeSetupPage> {
   void _scheduleFinish() {
     if (_finishing) return;
     _finishing = true;
-    // Let the ring fill and the check land before moving on.
-    _finishTimer = Timer(const Duration(milliseconds: 900), () {
+    // Let the ring fill, 100 and then the check land, and the light go out before moving on.
+    _finishTimer = Timer(const Duration(milliseconds: 1400), () {
       if (mounted) widget.onDone();
     });
   }
@@ -199,8 +202,11 @@ class _RuntimeSetupPageState extends ConsumerState<RuntimeSetupPage> {
       _SetupView.failed => humanizeRuntimeError(state.status.error) ?? l10n.shellRuntimeExtractFailed,
     };
     final meta = view == _SetupView.installing ? installMetaLine(l10n, progress, ref.watch(installEtaProvider)) : null;
-    // Set up and waiting: when a notification can say it's done, say so.
+    // Set up and waiting: when a notification can say it's done, say so. HarmonyOS
+    // has none for it, and suspends the app if it leaves the screen.
+    final ohos = ref.watch(operatingSystemProvider) == 'ohos';
     final notifies =
+        !ohos &&
         widget.waiting &&
         ref.watch(notifySystemStatusProvider.select((s) => s.value?.native == true && s.value?.enabled == true));
 
@@ -216,7 +222,8 @@ class _RuntimeSetupPageState extends ConsumerState<RuntimeSetupPage> {
             size: short ? 128 : 184,
             strokeWidth: 4,
             color: view == _SetupView.failed ? colors.danger : null,
-            child: AnimatedSwitcher(
+            // The percentage reads the ring as drawn, so the two climb together.
+            builder: (context, shown, _) => AnimatedSwitcher(
               duration: AppMotion.of(context, AppMotion.emphasized),
               switchInCurve: AppMotion.enter,
               transitionBuilder: (child, animation) => FadeTransition(
@@ -224,7 +231,13 @@ class _RuntimeSetupPageState extends ConsumerState<RuntimeSetupPage> {
                 child: ScaleTransition(scale: Tween(begin: 0.85, end: 1.0).animate(animation), child: child),
               ),
               child: switch (view) {
-                _SetupView.done => Icon(AppIcons.done, key: const ValueKey('done'), size: 48, color: scheme.primary),
+                // One figure from the unpack to done: it rolls on to 100 with the ring, then the check.
+                _SetupView.installing || _SetupView.done => SetupFigure(
+                  key: const ValueKey('figure'),
+                  value: shown,
+                  done: view == _SetupView.done,
+                  check: Icon(AppIcons.done, size: 48, color: scheme.primary),
+                ),
                 _SetupView.failed => Icon(
                   AppIcons.attention,
                   key: const ValueKey('failed'),
@@ -232,7 +245,6 @@ class _RuntimeSetupPageState extends ConsumerState<RuntimeSetupPage> {
                   color: colors.danger,
                 ),
                 _SetupView.waiting || _SetupView.choose => const SizedBox.shrink(key: ValueKey('waiting')),
-                _SetupView.installing => SetupPercent(key: const ValueKey('pct'), value: fraction ?? 0),
               },
             ),
           ),
@@ -297,7 +309,11 @@ class _RuntimeSetupPageState extends ConsumerState<RuntimeSetupPage> {
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
-                  notifies ? l10n.setupNotifyWhenDone : l10n.shellRuntimeLocalOnly,
+                  notifies
+                      ? l10n.setupNotifyWhenDone
+                      : ohos && view == _SetupView.installing
+                      ? l10n.harmonySetupStay
+                      : l10n.shellRuntimeLocalOnly,
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
                 ),

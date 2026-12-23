@@ -11,7 +11,14 @@ import 'dart:typed_data';
 import 'background_session_read.dart';
 import 'errors.dart';
 import 'json.dart';
+import 'mcp_trace.dart';
 import 'models.dart' show SessionSummary;
+
+/// A JSON body the caller already encoded, sent as these exact bytes.
+final class DshEncodedJson {
+  const DshEncodedJson(this.bytes);
+  final Uint8List bytes;
+}
 
 /// Signed browser-session cookie minted by `GET /?token=<launch token>`.
 ///
@@ -81,7 +88,9 @@ class DshLaunchUrl {
 
 /// One traced wire exchange; used by `bin/probe.dart --record`.
 class DshTraceEntry {
-  DshTraceEntry(this.direction, this.channel, this.data) : time = DateTime.now();
+  DshTraceEntry(this.direction, this.channel, Object? data)
+    : time = DateTime.now(),
+      data = redactMcpTrace(channel, data);
 
   final DateTime time;
 
@@ -101,6 +110,39 @@ class DshTraceEntry {
 }
 
 typedef DshTracer = void Function(DshTraceEntry entry);
+
+/// Explicit cancellation for one or more owned HTTP exchanges. Completed
+/// exchanges unsubscribe, so a long-lived owner does not retain old requests.
+final class DshHttpAbort {
+  bool _aborted = false;
+  final _listeners = <void Function()>{};
+  bool get isAborted => _aborted;
+
+  void abort() {
+    if (_aborted) return;
+    _aborted = true;
+    final listeners = _listeners.toList();
+    _listeners.clear();
+    for (final listener in listeners) {
+      try {
+        listener();
+      } catch (_) {
+        /* Continue cancelling the remaining requests. */
+      }
+    }
+  }
+
+  void Function() _listen(void Function() listener) {
+    if (_aborted) {
+      listener();
+      return () {};
+    }
+    _listeners.add(listener);
+    return () {
+      _listeners.remove(listener);
+    };
+  }
+}
 
 /// Raw HTTP response with the body fully read.
 class DshHttpResponse {
@@ -125,6 +167,19 @@ class DshHttpResponse {
   final Uint8List body;
 
   String get text => utf8.decode(body, allowMalformed: true);
+}
+
+/// A single-use response body owned by one streaming exchange. Cancelling it
+/// retires that response and its abort listener; the connection remains usable.
+class DshHttpStreamResponse {
+  DshHttpStreamResponse(this.statusCode, this.contentType, this.body, this._cancel);
+
+  final int statusCode;
+  final String contentType;
+  final Stream<Uint8List> body;
+  final Future<void> Function() _cancel;
+
+  Future<void> cancel() => _cancel();
 }
 
 /// Reachability of the Host as seen by [DshConnection.checkHealth].
@@ -223,6 +278,7 @@ class DshConnection {
   final HttpClient _http;
   final bool _ownsClient;
   final bool _usesDefaultHttp;
+  final _streams = <_DshHttpStream>{};
 
   /// Authority the Host sees, which is also what the cookie is bound to.
   String get authority => hostHeader ?? _authorityOf(baseUri);
@@ -322,6 +378,59 @@ class DshConnection {
     );
   }
 
+  /// An explicitly selected streaming POST, used by OH speech. It preserves
+  /// this connection's client, Host and cookie policy. Redirects are refused.
+  /// [headerTimeout] bounds connection/headers; [idleTimeout] bounds an active
+  /// body read and does not run while the consumer pauses for playback capacity.
+  /// Explicit null keeps a task's approval wait open until its owner aborts.
+  Future<DshHttpStreamResponse> postJsonStream(
+    String path,
+    Object? body, {
+    required DshHttpAbort abort,
+    Duration? headerTimeout,
+    Duration? idleTimeout = const Duration(seconds: 20),
+  }) {
+    return _DshHttpStream(
+      this,
+      resolve(path),
+      body is DshEncodedJson ? body.bytes : utf8.encode(jsonEncode(body)),
+      abort,
+      headerTimeout ?? requestTimeout,
+      idleTimeout,
+    ).start();
+  }
+
+  /// POSTs a known-length byte stream without buffering the upload. The
+  /// source is cancelled after [length] bytes, on failure, or when [abort]
+  /// fires. The returned response owns the same cancellation until closed.
+  /// [headerTimeout] bounds opening the request and waiting for response
+  /// headers separately. [uploadIdleTimeout] bounds a lack of upload progress,
+  /// not the total upload duration; both default to [requestTimeout].
+  Future<DshHttpStreamResponse> postStream(
+    String path,
+    Stream<List<int>> bytes, {
+    required int length,
+    required DshHttpAbort abort,
+    Map<String, String>? query,
+    String contentType = 'application/octet-stream',
+    Duration? headerTimeout,
+    Duration? uploadIdleTimeout,
+    Duration? idleTimeout = const Duration(seconds: 20),
+  }) {
+    if (length < 0) throw ArgumentError.value(length, 'length', 'must be non-negative');
+    return _DshHttpStream.upload(
+      this,
+      resolve(path, query),
+      bytes,
+      length,
+      contentType,
+      abort,
+      headerTimeout ?? requestTimeout,
+      uploadIdleTimeout ?? requestTimeout,
+      idleTimeout,
+    ).start();
+  }
+
   /// POSTs raw bytes (used for `session/uploadFileBinary`).
   Future<DshHttpResponse> postBytes(
     String path,
@@ -331,6 +440,7 @@ class DshConnection {
     Duration? timeout,
     bool followRedirects = true,
     int? maxResponseBytes,
+    DshHttpAbort? abort,
   }) {
     return _exchange(
       'POST',
@@ -340,19 +450,30 @@ class DshConnection {
       timeout: timeout,
       followRedirects: followRedirects,
       maxResponseBytes: maxResponseBytes,
+      abort: abort,
     );
   }
 
   /// Authenticated GET returning the raw response (any status), e.g. the
   /// Host's `/api/file?path=…` file route. [headers] adds request headers
-  /// (`if-none-match`).
+  /// (`if-none-match`). Optional limits keep this connection's custom client
+  /// and proxy/TLS policy; existing callers retain the same defaults.
   Future<DshHttpResponse> get(
     String path, {
     Map<String, String>? query,
     Map<String, String>? headers,
     Duration? timeout,
+    bool followRedirects = true,
+    int? maxResponseBytes,
   }) {
-    return _exchange('GET', resolve(path, query), headers: headers, timeout: timeout);
+    return _exchange(
+      'GET',
+      resolve(path, query),
+      headers: headers,
+      timeout: timeout,
+      followRedirects: followRedirects,
+      maxResponseBytes: maxResponseBytes,
+    );
   }
 
   /// A bounded authenticated GET for media: no redirects (not even same
@@ -372,6 +493,14 @@ class DshConnection {
     Duration timeout = const Duration(seconds: 30),
   }) => _getBounded(resolve(path, query), maxBytes: maxBytes, autoUncompress: autoUncompress, timeout: timeout);
 
+  /// Reads one bounded response, closing only this GET when its owner retires.
+  Future<DshHttpResponse> getBoundedCancellable(
+    String path, {
+    required DshHttpAbort abort,
+    required int maxBytes,
+    required Duration timeout,
+  }) => _getBounded(resolve(path), maxBytes: maxBytes, autoUncompress: false, timeout: timeout, abort: abort);
+
   /// [getBounded] for a whole [url] that [ownUri] accepts. Anything else is
   /// refused here, before a socket opens, so the cookie can't leave this engine.
   Future<DshHttpResponse> getBoundedOwn(
@@ -390,11 +519,14 @@ class DshConnection {
     required int maxBytes,
     required bool autoUncompress,
     required Duration timeout,
+    DshHttpAbort? abort,
   }) async {
     if (maxBytes < 1) throw ArgumentError.value(maxBytes, 'maxBytes');
+    if (abort?.isAborted == true) throw const DshClosedException('HTTP request cancelled');
     final http = HttpClient()
       ..connectionTimeout = connectTimeout
       ..autoUncompress = autoUncompress;
+    final unsubscribe = abort?._listen(() => http.close(force: true));
     var timedOut = false;
     // One deadline for connecting, headers and body: closing the client
     // fails whichever await is pending.
@@ -433,12 +565,14 @@ class DshConnection {
     } on DshException {
       rethrow;
     } catch (error) {
+      if (abort?.isAborted == true) throw const DshClosedException('HTTP request cancelled');
       if (timedOut || error is TimeoutException) throw DshTransportException('GET ${uri.path} timed out', error);
       if (error is SocketException) throw DshTransportException('GET ${uri.path} failed: ${error.message}', error);
       if (error is HttpException) throw DshTransportException('GET ${uri.path} failed: ${error.message}', error);
       if (error is HandshakeException) throw DshTransportException('TLS handshake failed: ${error.message}', error);
       rethrow;
     } finally {
+      unsubscribe?.call();
       deadline.cancel();
       http.close(force: true);
     }
@@ -490,6 +624,9 @@ class DshConnection {
   void close({bool force = false}) {
     _closed = true;
     _backgroundReads?.close();
+    for (final stream in _streams.toList()) {
+      unawaited(stream._cancel(const DshClosedException('connection closed')).catchError((Object _) {}));
+    }
     if (_ownsClient) _http.close(force: force);
   }
 
@@ -508,10 +645,25 @@ class DshConnection {
     bool followRedirects = true,
     int? maxResponseBytes,
     Duration? timeout,
+    DshHttpAbort? abort,
   }) async {
+    if (abort?.isAborted == true) throw const DshClosedException('HTTP request cancelled');
     HttpClientRequest? request;
     StreamIterator<List<int>>? responseBody;
     TimeoutException? expired;
+    final cancelled = Completer<DshHttpResponse>();
+    var settled = false;
+    final unsubscribe = abort?._listen(() {
+      if (settled) return;
+      // Cancelling a pending moveNext can look like normal EOF to run().
+      cancelled.completeError(const DshClosedException('HTTP request cancelled'));
+      unawaited(responseBody?.cancel().catchError((Object _) {}));
+      try {
+        request?.abort(const DshClosedException('HTTP request cancelled'));
+      } catch (_) {
+        /* Already closed. */
+      }
+    });
     Future<DshHttpResponse> run() async {
       request = await _http.openUrl(method, uri);
       final req = request!;
@@ -523,6 +675,13 @@ class DshConnection {
         req.abort(deadlineError);
         throw deadlineError;
       }
+      // A cancellation can win the same way. Never attach the cookie or body to
+      // the late request.
+      if (abort != null && (abort.isAborted || settled)) {
+        unawaited(req.done.then<void>((_) {}, onError: (Object _, StackTrace _) {}));
+        req.abort(const DshClosedException('HTTP request cancelled'));
+        throw const DshClosedException('HTTP request cancelled');
+      }
       req.followRedirects = followRedirects;
       _applyHost(req.headers);
       if (cookie != null) req.headers.set(HttpHeaders.cookieHeader, cookie!.header);
@@ -533,6 +692,12 @@ class DshConnection {
         req.add(body);
       }
       final response = await req.close();
+      if (expired != null || abort?.isAborted == true) {
+        // close() can deliver headers after the caller has already left. The
+        // response now owns the socket, even if the request was aborted.
+        await response.listen(null, onError: (Object _, StackTrace _) {}).cancel();
+        throw expired ?? const DshClosedException('HTTP request cancelled');
+      }
       final setCookies = response.headers[HttpHeaders.setCookieHeader] ?? const <String>[];
       final builder = BytesBuilder(copy: false);
       final chunks = responseBody = StreamIterator(response);
@@ -556,7 +721,10 @@ class DshConnection {
     }
 
     try {
-      return await run().timeout(timeout ?? requestTimeout);
+      final exchange = run();
+      return await (abort == null ? exchange : Future.any([exchange, cancelled.future])).timeout(
+        timeout ?? requestTimeout,
+      );
     } on TimeoutException catch (error) {
       expired = error;
       // Once headers arrived, request.abort no longer owns the response body.
@@ -570,6 +738,9 @@ class DshConnection {
       throw DshTransportException('$method ${uri.path} failed: ${error.message}', error);
     } on HandshakeException catch (error) {
       throw DshTransportException('TLS handshake failed: ${error.message}', error);
+    } finally {
+      settled = true;
+      unsubscribe?.call();
     }
   }
 
@@ -627,5 +798,195 @@ class DshConnection {
       }
     }
     return DshCookie(name: name, value: value, authority: authority, expiresAt: expiresAt);
+  }
+}
+
+/// One response owns its reader and cancellation for the complete body
+/// lifetime, including the interval after headers and before the first listen.
+final class _DshHttpStream {
+  _DshHttpStream(this.connection, this.uri, List<int> payload, this.abort, this.headerTimeout, this.idleTimeout)
+    : payload = payload,
+      upload = null,
+      contentLength = payload.length,
+      contentType = 'application/json',
+      uploadIdleTimeout = null;
+
+  _DshHttpStream.upload(
+    this.connection,
+    this.uri,
+    this.upload,
+    this.contentLength,
+    this.contentType,
+    this.abort,
+    this.headerTimeout,
+    this.uploadIdleTimeout,
+    this.idleTimeout,
+  ) : payload = null;
+
+  final DshConnection connection;
+  final Uri uri;
+  final List<int>? payload;
+  final Stream<List<int>>? upload;
+  final int contentLength;
+  final String contentType;
+  final DshHttpAbort abort;
+  final Duration headerTimeout;
+  final Duration? uploadIdleTimeout;
+  final Duration? idleTimeout;
+  final _cancelled = Completer<DshHttpStreamResponse>();
+  HttpClientRequest? _request;
+  StreamIterator<List<int>>? _uploadReader;
+  StreamIterator<List<int>>? _reader;
+  Future<bool>? _first;
+  Timer? _deadline;
+  void Function()? _unsubscribe;
+  bool _closed = false;
+  Object? _reason;
+  Future<void>? _retirement;
+
+  Future<DshHttpStreamResponse> start() async {
+    if (connection._closed || abort.isAborted) throw const DshClosedException('HTTP request cancelled');
+    final idle = idleTimeout;
+    final uploadIdle = uploadIdleTimeout;
+    if (headerTimeout <= Duration.zero ||
+        (uploadIdle != null && uploadIdle <= Duration.zero) ||
+        (idle != null && idle <= Duration.zero)) {
+      throw ArgumentError('stream timeouts must be positive');
+    }
+    connection._streams.add(this);
+    final opened = _open();
+    final result = Future.any([opened, _cancelled.future]);
+    _armDeadline(headerTimeout, 'headers timed out');
+    _unsubscribe = abort._listen(() {
+      unawaited(_cancel(const DshClosedException('HTTP request cancelled')).catchError((Object _) {}));
+    });
+    try {
+      return await result;
+    } catch (error) {
+      await _cancel(error);
+      throw _transportError(error);
+    }
+  }
+
+  void _armDeadline(Duration limit, String message) {
+    _deadline?.cancel();
+    _deadline = Timer(limit, () {
+      unawaited(_cancel(DshTransportException('POST ${uri.path} $message')).catchError((Object _) {}));
+    });
+  }
+
+  Object _transportError(Object error) {
+    if (error is DshException) return error;
+    if (error is TimeoutException) return DshTransportException('POST ${uri.path} body stalled', error);
+    if (error is SocketException) return DshTransportException('POST ${uri.path} failed: ${error.message}', error);
+    if (error is HttpException) return DshTransportException('POST ${uri.path} failed: ${error.message}', error);
+    if (error is HandshakeException) return DshTransportException('TLS handshake failed: ${error.message}', error);
+    return error;
+  }
+
+  Future<DshHttpStreamResponse> _open() async {
+    final request = _request = await connection._http.openUrl('POST', uri);
+    if (_closed || abort.isAborted || connection._closed) {
+      unawaited(request.done.then<void>((_) {}, onError: (Object _, StackTrace _) {}));
+      request.abort(_reason ?? const DshClosedException('HTTP request cancelled'));
+      throw _reason ?? const DshClosedException('HTTP request cancelled');
+    }
+    request.followRedirects = false;
+    connection._applyHost(request.headers);
+    final cookie = connection.cookie;
+    if (cookie != null) request.headers.set(HttpHeaders.cookieHeader, cookie.header);
+    request.headers.set(HttpHeaders.contentTypeHeader, contentType);
+    request.contentLength = contentLength;
+    final payload = this.payload;
+    if (payload != null) {
+      request.add(payload);
+    } else {
+      request.bufferOutput = false;
+      _armDeadline(uploadIdleTimeout!, 'upload stalled');
+      final reader = _uploadReader = StreamIterator(upload!);
+      var sent = 0;
+      try {
+        while (sent < contentLength) {
+          final more = await reader.moveNext();
+          if (_closed) throw _reason ?? const DshClosedException('HTTP request cancelled');
+          if (!more) {
+            throw const DshProtocolException('upload ended before its declared length');
+          }
+          final chunk = reader.current;
+          if (chunk.length > contentLength - sent) {
+            throw const DshProtocolException('upload exceeds its declared length');
+          }
+          await request.addStream(Stream.value(chunk));
+          sent += chunk.length;
+          // Empty chunks are not progress. A slow producer or blocked socket
+          // still expires, while a large active upload has no total deadline.
+          if (chunk.isNotEmpty && !_closed) _armDeadline(uploadIdleTimeout!, 'upload stalled');
+        }
+      } finally {
+        await reader.cancel();
+        _uploadReader = null;
+      }
+    }
+    if (_closed) throw _reason ?? const DshClosedException('HTTP request cancelled');
+    if (upload != null) _armDeadline(headerTimeout, 'headers timed out');
+    final response = await request.close();
+    final reader = _reader = StreamIterator<List<int>>(response);
+    // StreamIterator does not listen until moveNext. Subscribe now so an
+    // abort after headers owns the socket even before the caller reads body.
+    // The iterator pauses after this single chunk until the caller advances.
+    _first = reader.moveNext();
+    unawaited(_first!.then<void>((_) {}, onError: (Object _, StackTrace _) {}));
+    if (_closed || abort.isAborted || connection._closed) {
+      // Headers may arrive after cancellation won. Own that late response too.
+      await reader.cancel();
+      throw _reason ?? const DshClosedException('HTTP request cancelled');
+    }
+    _deadline?.cancel();
+    final type = response.headers.contentType;
+    return DshHttpStreamResponse(
+      response.statusCode,
+      type == null ? '' : '${type.primaryType}/${type.subType}'.toLowerCase(),
+      _body(),
+      () => _cancel(const DshClosedException('HTTP response cancelled')),
+    );
+  }
+
+  Stream<Uint8List> _body() async* {
+    try {
+      final reader = _reader!;
+      while (!_closed) {
+        final next = _first ?? reader.moveNext();
+        _first = null;
+        final limit = idleTimeout;
+        final more = await (limit == null ? next : next.timeout(limit));
+        if (_closed || !more) break;
+        final chunk = reader.current;
+        yield chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
+      }
+    } catch (error) {
+      if (!_closed) throw _transportError(error);
+    } finally {
+      await _cancel(const DshClosedException('HTTP response finished'));
+    }
+  }
+
+  Future<void> _cancel(Object reason) {
+    if (_closed) return _retirement ?? Future.value();
+    _closed = true;
+    connection._streams.remove(this);
+    _reason = reason;
+    _deadline?.cancel();
+    _unsubscribe?.call();
+    _unsubscribe = null;
+    if (!_cancelled.isCompleted) _cancelled.completeError(reason);
+    try {
+      _request?.abort(reason);
+    } catch (_) {
+      // The response may have completed between the caller and this cleanup.
+    }
+    return _retirement = Future.wait([
+      if (_uploadReader case final upload?) upload.cancel(),
+      if (_reader case final reader?) reader.cancel(),
+    ]).then((_) {});
   }
 }

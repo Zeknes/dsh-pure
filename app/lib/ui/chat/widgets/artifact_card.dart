@@ -7,15 +7,19 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:dsh_client/dsh_client.dart' show DshGoScope;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
+import '../../../plugins/native/native_model.dart' show NativeSurface;
+import '../../../state/android_features.dart';
 import '../../../state/artifact_files.dart';
 import '../../../state/artifacts.dart';
 import '../../common/app_sheet.dart';
 import '../../common/sheet_title_bar.dart';
+import '../../plugins/native/native_context_actions.dart' show NativeContextActionGroups, nativeArtifactId;
 import '../../session/workspace_files.dart' show formatBytes;
 import '../../settings/settings_widgets.dart' show SettingsTile;
 import '../../share/share_entry.dart' show shareArtifact;
@@ -69,7 +73,7 @@ class _ArtifactCardState extends State<ArtifactCard> {
         : l10n.chatGeneratedFiles(files.length);
 
     ArtifactTile tile(Artifact file) =>
-        ArtifactTile(key: ValueKey(file.path), sessionId: widget.sessionId, artifact: file);
+        ArtifactTile(key: ValueKey(file.path), sessionId: widget.sessionId, artifact: file.withImageSnapshot());
 
     return ChatCard(
       icon: widget.group.delivered ? AppIcons.artifacts : AppIcons.generating,
@@ -89,7 +93,10 @@ class _ArtifactCardState extends State<ArtifactCard> {
             icon: AppIcons.expand,
             expanded: _expanded,
             semanticsLabel: _expanded ? l10n.chatCollapseFileList : l10n.chatExpandAllFiles(files.length),
-            onTap: () => setState(() => _expanded = !_expanded),
+            onTap: () {
+              Feel.tick();
+              setState(() => _expanded = !_expanded);
+            },
             iconTurns: _expanded ? 0.5 : 0,
           ),
         ] else
@@ -165,6 +172,8 @@ class _ArtifactTileState extends ConsumerState<ArtifactTile> {
       if (note == null) {
         setState(() => _busy = null);
       } else {
+        // Saved, after its progress ring: landed. Opening is just a hand-off.
+        if (busy == _Busy.saving) Feel.finished();
         _report(note);
       }
     } catch (e) {
@@ -188,16 +197,22 @@ class _ArtifactTileState extends ConsumerState<ArtifactTile> {
   });
 
   Future<void> _save() => _run(_Busy.saving, (files) async {
-    final where = await files.saveToDownloads(widget.sessionId, _artifact, onProgress: _onProgress);
-    return where.startsWith('Download/')
-        ? appL10n.chatSavedToDownloadsPath(where.substring('Download/'.length))
-        : appL10n.chatSavedToPath(where);
+    try {
+      final where = await files.saveToDownloads(widget.sessionId, _artifact, onProgress: _onProgress);
+      if (savedInChosenPlace(where)) return appL10n.harmonySaved;
+      return where.startsWith('Download/')
+          ? appL10n.chatSavedToDownloadsPath(where.substring('Download/'.length))
+          : appL10n.chatSavedToPath(where);
+    } catch (e) {
+      if (saveWindowDismissed(e)) return null;
+      rethrow;
+    }
   });
 
   void _tap() {
     final files = ref.read(artifactFilesProvider);
     if (artifactPreviewable(_artifact, officeToPdf: files.canConvertOffice)) {
-      Navigator.of(context).push(ArtifactPreviewPage.route(sessionId: widget.sessionId, artifact: _artifact));
+      unawaited(openPreview(context, ArtifactPreviewPage(sessionId: widget.sessionId, artifact: _artifact)));
     } else {
       _open();
     }
@@ -210,6 +225,19 @@ class _ArtifactTileState extends ConsumerState<ArtifactTile> {
       artifact: _artifact,
       canFetch: files.canFetch,
       officeToPdf: files.canConvertOffice,
+      extraBuilder: (sheet) => NativeContextActionGroups(
+        surface: NativeSurface.artifactsActions,
+        scope: DshGoScope(
+          sessionId: widget.sessionId,
+          path: _artifact.path,
+          artifactId: nativeArtifactId(_artifact),
+          backend: 'dsh',
+        ),
+        pathForFilter: _artifact.path,
+        hostContext: context,
+        hostRef: ref,
+        onBeforeRun: () => Navigator.pop(sheet),
+      ),
     );
     if (!mounted || action == null) return;
     switch (action) {
@@ -234,7 +262,12 @@ class _ArtifactTileState extends ConsumerState<ArtifactTile> {
       _Busy.fetching =>
         _progress == null ? appL10n.chatDownloading : appL10n.chatDownloadingPercent((_progress! * 100).round()),
       _Busy.opening => appL10n.chatOpening,
-      _Busy.saving => appL10n.chatSavingToDownloads,
+      _Busy.saving =>
+        ref.watch(operatingSystemProvider) == 'ohos'
+            ? appL10n.harmonySaving
+            : wordsForIos
+            ? appL10n.iosSavingToFiles
+            : appL10n.chatSavingToDownloads,
       null =>
         _note ??
             artifact.description ??
@@ -262,8 +295,10 @@ class _ArtifactTileState extends ConsumerState<ArtifactTile> {
       label: l10n.chatArtifactSemantics(artifact.name, artifact.description ?? artifact.typeLabel),
       hint: artifactPreviewable(artifact, officeToPdf: office) ? l10n.chatPreview : l10n.chatOpenInPhoneApp,
       child: InkWell(
-        onTap: busy ? null : _tap,
-        onLongPress: busy ? null : _menu,
+        onTap: busy ? null : feelTap(_tap),
+        onLongPress: busy ? null : feelPress(_menu),
+        // The long press is felt above; InkWell's own would buzz a second time.
+        enableFeedback: busy,
         child: Padding(
           // 右 6:⋯ 的 40 点按格里图标居中,字形右缘正好落在 16。
           padding: EdgeInsets.fromLTRB(widget.dense ? 12 : 16, 8, 6, 8),
@@ -340,7 +375,9 @@ class ArtifactThumb extends ConsumerWidget {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
     final image = artifact.kind == ArtifactKind.image
-        ? ref.watch(artifactThumbnailProvider((sessionId, artifact.path))).value
+        ? artifact.snapshotImage
+              ? ref.watch(turnArtifactThumbnailProvider((sessionId, artifact.path, artifact.turn))).value
+              : ref.watch(artifactThumbnailProvider((sessionId, artifact.path))).value
         : null;
     final border = BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.6), width: 0.5);
     if (image != null) {
@@ -420,18 +457,28 @@ enum ArtifactAction {
   const ArtifactAction(this.icon);
   final IconData icon;
 
-  String get label => switch (this) {
+  String labelOn({required bool harmony}) => switch (this) {
     ArtifactAction.preview => appL10n.chatPreview,
     ArtifactAction.open => appL10n.commonOpen,
     ArtifactAction.openWith => appL10n.commonOpenWith,
     ArtifactAction.share => appL10n.commonShare,
-    ArtifactAction.save => appL10n.chatSaveToDownloads,
+    ArtifactAction.save =>
+      harmony
+          ? appL10n.harmonySaveToFile
+          : wordsForIos
+          ? appL10n.iosSaveToFiles
+          : appL10n.chatSaveToDownloads,
     ArtifactAction.copyPath => appL10n.chatCopyPath,
   };
 
-  String? get hint => switch (this) {
+  String? hintOn({required bool harmony}) => switch (this) {
     ArtifactAction.open => appL10n.chatOpenInDefaultApp,
-    ArtifactAction.save => appL10n.chatDownloadsFolderHint,
+    ArtifactAction.save =>
+      harmony
+          ? appL10n.harmonySaveChooseLocation
+          : wordsForIos
+          ? appL10n.iosFilesFolderHint
+          : appL10n.chatDownloadsFolderHint,
     _ => null,
   };
 }
@@ -498,9 +545,14 @@ Future<ArtifactAction?> showArtifactMenu(
   required Artifact artifact,
   required bool canFetch,
   bool officeToPdf = false,
+  WidgetBuilder? extraBuilder,
 }) {
   final l10n = context.l10n;
-  HapticFeedback.selectionClick();
+  final harmony = ProviderScope.containerOf(context, listen: false).read(operatingSystemProvider) == 'ohos';
+  // HarmonyOS has no /sdcard: a path that reads like one isn't in this phone's Downloads.
+  // A turn snapshot can differ from the current file at its original path.
+  final inDownloads = !harmony && !artifact.snapshotImage && artifact.inPhoneDownloads;
+  Feel.tick();
   return showAppSheet<ArtifactAction>(
     context,
     isScrollControlled: true,
@@ -509,12 +561,8 @@ Future<ArtifactAction?> showArtifactMenu(
       final dsh = DshColors.of(sheet);
       final actions = [
         if (canFetch && artifactPreviewable(artifact, officeToPdf: officeToPdf)) ArtifactAction.preview,
-        if (canFetch) ...[
-          ArtifactAction.open,
-          ArtifactAction.openWith,
-          ArtifactAction.share,
-        ],
-        if (canFetch && !artifact.inPhoneDownloads) ArtifactAction.save,
+        if (canFetch) ...[ArtifactAction.open, ArtifactAction.openWith, ArtifactAction.share],
+        if (canFetch && !inDownloads) ArtifactAction.save,
         ArtifactAction.copyPath,
       ];
       return SafeArea(
@@ -542,7 +590,7 @@ Future<ArtifactAction?> showArtifactMenu(
                     overflow: TextOverflow.ellipsis,
                     style: AppType.mono(size: 12, height: 1.4, color: dsh.textTertiary),
                   ),
-                  if (artifact.inPhoneDownloads)
+                  if (inDownloads)
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
                       child: Text(
@@ -567,13 +615,14 @@ Future<ArtifactAction?> showArtifactMenu(
                     SettingsTile(
                       icon: action.icon,
                       tinted: false,
-                      title: action.label,
-                      subtitle: action.hint,
+                      title: action.labelOn(harmony: harmony),
+                      subtitle: action.hintOn(harmony: harmony),
                       chevron: false,
                       onTap: () => Navigator.pop(sheet, action),
                     ),
                 ],
               ),
+              if (extraBuilder case final build?) build(sheet),
               const SizedBox(height: 12),
             ],
           ),

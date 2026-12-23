@@ -33,8 +33,8 @@ RuntimeStatus _status(RuntimePhase phase, {String? installed, String bundled = _
 void main() {
   group('initialOnboardingStep', () {
     const fresh = OnboardingPrefs(loaded: true);
-    const seen = OnboardingPrefs(loaded: true, welcomeSeen: true);
-    const skipped = OnboardingPrefs(loaded: true, welcomeSeen: true, keySkipped: true);
+    const seen = OnboardingPrefs(loaded: true, welcomeSeen: true, officialChannelsSeen: true);
+    const skipped = OnboardingPrefs(loaded: true, welcomeSeen: true, officialChannelsSeen: true, keySkipped: true);
 
     test('fresh install starts at the welcome page', () {
       expect(
@@ -59,7 +59,7 @@ void main() {
         initialOnboardingStep(
           status: _status(RuntimePhase.notInstalled, installed: 'r0-old'),
           hasApiKey: true,
-          prefs: fresh,
+          prefs: seen,
         ),
         OnboardingStep.runtime,
       );
@@ -111,7 +111,7 @@ void main() {
         initialOnboardingStep(
           status: _status(RuntimePhase.running, installed: _v),
           hasApiKey: true,
-          prefs: fresh,
+          prefs: seen,
         ),
         isNull,
       );
@@ -119,7 +119,7 @@ void main() {
         initialOnboardingStep(
           status: _status(RuntimePhase.error, installed: _v),
           hasApiKey: true,
-          prefs: fresh,
+          prefs: seen,
         ),
         isNull,
       );

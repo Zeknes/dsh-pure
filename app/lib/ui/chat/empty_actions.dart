@@ -11,6 +11,8 @@
 
 import 'package:flutter/material.dart';
 
+import '../../desktop/platform.dart';
+import '../../desktop/ui/desktop_bits.dart';
 import '../common/pressable.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
@@ -38,6 +40,9 @@ abstract final class EmptyActions {
   /// A trailing chevron (`expand_more`, 18) carries ~4.5 of air on its side.
   static const chevronSize = 18.0;
   static const chevronAir = 4.0;
+
+  /// Between suggestion chips, across and down.
+  static const gap = 8.0;
 
   /// The one type style of both tiers (14 / 1.55): equal line heights keep
   /// the tiers equally tall at every text size.
@@ -223,6 +228,9 @@ class QuietChip extends StatelessWidget {
   }
 }
 
+/// One of the new chat's options, light: a small glyph, its value and a
+/// caret, with no fill until pressed. A row of them reads as this chat's
+/// settings rather than as more buttons.
 class SetupItem extends StatelessWidget {
   const SetupItem({
     super.key,
@@ -246,42 +254,50 @@ class SetupItem extends StatelessWidget {
     final theme = Theme.of(context);
     final dsh = DshColors.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
+    final body = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: height),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: muted),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(fontSize: 13, color: muted),
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(AppIcons.expand, size: 14, color: dsh.textTertiary),
+          ],
+        ),
+      ),
+    );
     return Semantics(
       button: true,
       label: semanticsLabel,
       onTapHint: onTapHint,
       onTap: onTap,
       excludeSemantics: true,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: onTap,
-          customBorder: const SquircleBorder(borderRadius: AppShape.radiusSm),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: height),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 14, color: muted),
-                  const SizedBox(width: 5),
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(fontSize: 13, color: muted),
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  Icon(AppIcons.expand, size: 14, color: dsh.textTertiary),
-                ],
+      child: isDesktop
+          ? DesktopHover(onTap: onTap, borderRadius: AppShape.radiusSm, cursor: SystemMouseCursors.click, child: body)
+          : Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: onTap,
+                customBorder: const SquircleBorder(borderRadius: AppShape.radiusSm),
+                child: body,
               ),
             ),
-          ),
-        ),
-      ),
     );
   }
 }
+
+/// The hairline around a quiet card: the same weight as the chips' fill.
+Color quietCardRim(ThemeData theme) => theme.brightness == Brightness.dark
+    ? Colors.white.withValues(alpha: 0.08)
+    : theme.colorScheme.onSurface.withValues(alpha: 0.06);

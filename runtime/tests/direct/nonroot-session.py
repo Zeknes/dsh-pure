@@ -182,7 +182,8 @@ print(json.dumps({'uid':os.getuid(),'euid':os.geteuid(),'gid':os.getgid(),'group
         save('registered-tools-response.json', response)
         assert response['status'] == 200, response
         files = json.loads(response['body'])
-        assert files['headerCwd'] == '/root/workspace', 'preserve caller metadata spelling'
+        # DSH 0.3 stores the canonical process path even for a guest-spelled cwd.
+        assert files['headerCwd'] == files['effectiveCwd'] == str(workspace), files['headerCwd']
         assert not files['write']['isError'] and not files['read']['isError'], files
         assert files['content'].strip() in json.dumps(files['read']), files
         physical_file = Path(files['physicalFilename'])

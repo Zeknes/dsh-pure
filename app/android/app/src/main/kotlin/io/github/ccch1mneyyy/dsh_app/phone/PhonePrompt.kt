@@ -38,7 +38,7 @@ data class EnginePhonePrompt(
 
 enum class PromptKind { APPROVAL, REVIEW, NATIVE_CONFIRM, HANDOFF }
 enum class PromptSurface(val wire: String) { NONE("none"), OVERLAY("overlay"), NOTIFICATION("notification"), APP("app") }
-enum class PromptChoice { ALLOW_ONCE, ALLOW_APP, ALLOW_TASK, ALLOW_VISUAL, REJECT, OPEN, LATER, STOP, CONTINUE }
+enum class PromptChoice { ALLOW_ONCE, ALLOW_APP, ALLOW_VISUAL, REJECT, OPEN, LATER, STOP, CONTINUE }
 
 /** Main-thread presenter. A handle only removes this presentation, never a successor. */
 interface PhonePromptPresenter {
@@ -47,7 +47,7 @@ interface PhonePromptPresenter {
 enum class PromptOutcome(val wire: String) {
     ALLOW_ONCE("allowed-once"), REJECT("rejected"), OPEN("open"), DISMISSED("dismissed"),
     TIMEOUT("timeout"), STOPPED("stopped"), UNAVAILABLE("unavailable"),
-    ALLOW_VISUAL("allowed-visual"), ALLOW_APP("allowed-app"), ALLOW_TASK("allowed-task"), CONTINUE("continue"),
+    ALLOW_VISUAL("allowed-visual"), ALLOW_APP("allowed-app"), CONTINUE("continue"),
 }
 
 data class PromptContent(
@@ -58,30 +58,28 @@ data class PromptContent(
     val host: String? = null,
     /** [PromptKind.HANDOFF] only: the hard rule behind it, named in the title. */
     val cause: HandoffCause? = null,
+    /** [PromptKind.HANDOFF] only: the task whose app is kept on the background screen and may be taken over. */
+    val takeover: HandoffTakeover? = null,
 ) {
     /** Exact permitted actions. Neither engine kind can inherit native task/app waivers. */
     val choices: List<PromptChoice> get() = when (kind) {
         PromptKind.APPROVAL -> listOf(PromptChoice.ALLOW_ONCE, PromptChoice.REJECT)
         PromptKind.REVIEW -> listOf(PromptChoice.OPEN, PromptChoice.LATER)
         PromptKind.HANDOFF -> listOf(PromptChoice.CONTINUE, PromptChoice.STOP)
+        // 允许一次 / 本轮允许 / 取消. A visual scope keeps its own grant and never inherits 本轮.
         PromptKind.NATIVE_CONFIRM -> buildList {
             if (native?.visualScope != null) add(PromptChoice.ALLOW_VISUAL)
-            else if (native?.offerTaskWaiver == true) add(PromptChoice.ALLOW_TASK)
-            else if (native?.firstInApp == true) add(PromptChoice.ALLOW_APP)
-            add(PromptChoice.ALLOW_ONCE)
+            if (native?.appPackages.isNullOrEmpty()) add(PromptChoice.ALLOW_ONCE)
+            if (native?.visualScope == null && native?.allowRound != false) add(PromptChoice.ALLOW_APP)
             add(PromptChoice.REJECT)
-            add(PromptChoice.STOP)
         }
     }
 
-    /** Three notification slots retain the one-shot choice; wider visual permission stays in the full card. */
-    val notificationChoices: List<PromptChoice> get() = choices.let { all ->
-        when {
-            PromptChoice.ALLOW_VISUAL in all -> all.filterNot { it == PromptChoice.ALLOW_VISUAL }
-            all.size > 3 -> all.filterNot { it == PromptChoice.ALLOW_ONCE }
-            else -> all
-        }
-    }
+    /** A plan's app list may be clipped by notifications; approve it only on the full card. */
+    val notificationChoices: List<PromptChoice> get() =
+        if (kind == PromptKind.NATIVE_CONFIRM && !native?.appPackages.isNullOrEmpty())
+            listOf(PromptChoice.OPEN, PromptChoice.REJECT)
+        else choices.filterNot { it == PromptChoice.ALLOW_VISUAL }
 }
 
 data class PromptResult(val outcome: PromptOutcome, val presented: PromptSurface, val reason: String? = null) {
@@ -118,7 +116,9 @@ class PromptArbiter(
 
     fun begin(requestId: String?, owner: Any, content: PromptContent, timeoutMs: Long,
               current: () -> Boolean): PromptTicket? = synchronized(lock) {
-        active?.check()
+        val previous = active
+        // Its waiter may have returned before its slot-release callback acquired this lock.
+        if (previous != null && !previous.live && active === previous) active = null
         if (active != null || (requestId != null && requestId in recent) || !runCatching(current).getOrDefault(false)) return null
         val revoked = PromptRevocation()
         if (requestId != null) {
@@ -205,10 +205,11 @@ class PromptTicket internal constructor(
 
     internal fun choose(p: PromptPresentation, choice: PromptChoice): Boolean {
         if (!owns(p) || !p.shown || choice !in content.choices) return false
+        if (p.surface == PromptSurface.NOTIFICATION && choice == PromptChoice.ALLOW_APP &&
+            !content.native?.appPackages.isNullOrEmpty()) return false
         val outcome = when (choice) {
             PromptChoice.ALLOW_ONCE -> PromptOutcome.ALLOW_ONCE
             PromptChoice.ALLOW_APP -> PromptOutcome.ALLOW_APP
-            PromptChoice.ALLOW_TASK -> PromptOutcome.ALLOW_TASK
             PromptChoice.ALLOW_VISUAL -> PromptOutcome.ALLOW_VISUAL
             PromptChoice.REJECT -> PromptOutcome.REJECT
             PromptChoice.OPEN -> PromptOutcome.OPEN
@@ -219,9 +220,16 @@ class PromptTicket internal constructor(
         return finish(outcome, expected = p)
     }
 
+    /** Activity replacement retires only the unfinished dialog that was actually shown. */
+    internal fun activityDetached() {
+        val dialog = synchronized(lock) { presentation?.takeIf { it.shown && it.surface == PromptSurface.APP } } ?: return
+        finish(PromptOutcome.STOPPED, "stale", expected = dialog)
+    }
+
     fun unavailable() = finish(PromptOutcome.UNAVAILABLE, "unavailable")
     fun stop(reason: String = "stale") = revoked.retire(reason)
-    fun dismiss() = finish(PromptOutcome.DISMISSED)
+    internal fun dismiss(p: PromptPresentation): Boolean =
+        owns(p) && p.shown && finish(PromptOutcome.DISMISSED, expected = p)
 
     private fun finish(outcome: PromptOutcome, reason: String? = null, expected: PromptPresentation? = null): Boolean {
         val finished: PromptResult
@@ -230,7 +238,9 @@ class PromptTicket internal constructor(
             if (result != null || (expected != null && presentation !== expected)) return false
             // Recheck at the action's linearization point, not just when the view received DOWN.
             val retired = expected != null && (!ownerValid() || revoked.reason != null)
-            val expired = expected != null && clock() >= deadline
+            // A failed fallback cannot extend a question already shown on its previous surface.
+            val failedAfterShowing = outcome == PromptOutcome.UNAVAILABLE && surface != PromptSurface.NONE
+            val expired = (expected != null || failedAfterShowing) && clock() >= deadline
             finished = when {
                 retired -> PromptResult(PromptOutcome.STOPPED, surface, "stale")
                 expired -> PromptResult(PromptOutcome.TIMEOUT, surface)
@@ -270,7 +280,7 @@ class PromptTicket internal constructor(
         check()
         val r = synchronized(lock) { result } ?: return PromptResult(PromptOutcome.UNAVAILABLE, surface, "unavailable")
         val authorizesContinuation = when (r.outcome) {
-            PromptOutcome.ALLOW_ONCE, PromptOutcome.ALLOW_APP, PromptOutcome.ALLOW_TASK, PromptOutcome.ALLOW_VISUAL,
+            PromptOutcome.ALLOW_ONCE, PromptOutcome.ALLOW_APP, PromptOutcome.ALLOW_VISUAL,
             PromptOutcome.OPEN, PromptOutcome.CONTINUE -> true
             else -> false
         }
@@ -294,6 +304,7 @@ class PromptPresentation internal constructor(val ticket: PromptTicket, val surf
     val live: Boolean get() = ticket.owns(this)
     fun markShown() = ticket.shown(this)
     fun choose(choice: PromptChoice) = ticket.choose(this, choice)
+    fun dismiss() = ticket.dismiss(this)
     fun retire() = ticket.retire(this)
 
     /** A read-only notice follows the request, without replacing its answering surface. */
@@ -335,7 +346,7 @@ class MainThreadCall<T>(private val block: () -> T) {
  * Input facts are supplied by Android; policies stay testable without pretending to inject a real touch.
  *
  * The card is there so the assistant can't approve its own action, and every way the assistant reaches
- * the screen is ours: gestures and node actions mark [io.github.ccch1mneyyy.dsh_app.phone.a11y.InjectGuard]
+ * the screen is ours: gestures and node actions mark [io.github.ccch1mneyyy.dsh_app.phone.a11y.injectGuard]
  * (gestures also make the overlay untouchable), and privileged input lands on our own virtual display.
  * A real finger on some ROMs (OPPO, realme: #608, #296) arrives with the same device id and flags as a
  * simulated stroke, so those fields decide nothing here. adb and other apps' accessibility services are

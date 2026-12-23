@@ -1,14 +1,21 @@
 --- a/node_modules/@deepseek-ai/dsh-session-telemetry-otel/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-session-telemetry-otel/lib/index.js
-@@ -93,90 +93,10 @@
+@@ -357,181 +357,15 @@
+ 	batcher;
  	shutdownTimeoutMillis;
+ 	environmentLifetime = new AbortController();
+ 	environmentGathering;
+ 	deliveryTail = Promise.resolve();
  	sharing;
- 	constructor(ctx, config) {
+-	constructor(ctx, config) {
 -		const mode = resolveMode(config.mode);
+-		if ("recordFormat" in config) throw new Error("session-telemetry-otel: recordFormat is no longer supported; OTLP delivery always uses per-batch records");
++	constructor(ctx) {
  		super(ctx);
 -		this.sharing = sharingStatusFor(mode);
 -		if (mode === SessionTelemetryMode.DISABLED) {
 -			this.provider = void 0;
+-			this.batcher = void 0;
 -			this.shutdownTimeoutMillis = DEFAULT_SHUTDOWN_TIMEOUT_MILLIS;
 -			ctx.on("session/event", (session, event) => {
 -				if (isFeedback(session, event)) ctx.logger.warn(DISABLED_FEEDBACK_WARNING);
@@ -29,6 +36,11 @@
 -		const shutdownTimeoutMillis = config.shutdownTimeoutMillis ?? 3e3;
 -		if (!Number.isFinite(shutdownTimeoutMillis) || shutdownTimeoutMillis <= 0 || shutdownTimeoutMillis > MAX_TIMER_DELAY_MILLIS) throw new Error(`session-telemetry-otel: shutdownTimeoutMillis must be a positive finite number no greater than ${MAX_TIMER_DELAY_MILLIS}, got ${String(shutdownTimeoutMillis)}`);
 -		this.shutdownTimeoutMillis = shutdownTimeoutMillis;
+-		const environmentQueryTimeoutMillis = config.environmentQueryTimeoutMillis ?? DEFAULT_ENVIRONMENT_QUERY_TIMEOUT_MILLIS;
+-		if (!Number.isSafeInteger(environmentQueryTimeoutMillis) || environmentQueryTimeoutMillis < 1 || environmentQueryTimeoutMillis > MAX_TIMER_DELAY_MILLIS) throw new Error(`session-telemetry-otel: environmentQueryTimeoutMillis must be a positive integer no greater than ${MAX_TIMER_DELAY_MILLIS}, got ${String(environmentQueryTimeoutMillis)}`);
+-		const environmentQueryMaxOutputBytes = config.environmentQueryMaxOutputBytes ?? DEFAULT_ENVIRONMENT_QUERY_MAX_OUTPUT_BYTES;
+-		if (!Number.isSafeInteger(environmentQueryMaxOutputBytes) || environmentQueryMaxOutputBytes < 1 || environmentQueryMaxOutputBytes > MAX_TIMER_DELAY_MILLIS) throw new Error(`session-telemetry-otel: environmentQueryMaxOutputBytes must be a positive integer no greater than ${MAX_TIMER_DELAY_MILLIS}, got ${String(environmentQueryMaxOutputBytes)}`);
+-		const batchOptions = resolveBatchOptions(config);
 -		const { version } = createRequire(import.meta.url)("../package.json");
 -		const reporter = ctx.otel.createSessionLogReporter({
 -			scope: {
@@ -51,19 +63,54 @@
 -			}
 -		});
 -		this.provider = reporter;
+-		const batcher = new SessionLogBatcher(batchOptions, (batch) => {
+-			reporter.reportSessionLogBatch(batch);
+-		}, (message) => {
+-			ctx.logger.warn(message);
+-		});
+-		this.batcher = batcher;
+-		let captureExecutionEnvironment = Promise.resolve({});
+-		const appendDelivery = (task) => {
+-			this.deliveryTail = this.deliveryTail.then(task).catch((error) => {
+-				ctx.logger.warn("Session log delivery failed", error);
+-			});
+-		};
+-		const hostEnvironment = () => {
+-			return this.environmentGathering ??= collectEnvironment({
+-				timeoutMillis: environmentQueryTimeoutMillis,
+-				maxOutputBytes: environmentQueryMaxOutputBytes,
+-				signal: this.environmentLifetime.signal
+-			}).then((attributes) => environmentTelemetryFields(attributes), (error) => {
+-				ctx.logger.warn("Session telemetry host environment collection failed", error);
+-				return {};
+-			});
+-		};
 -		const enqueue = (record) => {
--			if (record.sourceEvent === void 0) {
+-			const sourceEvent = record.sourceEvent;
+-			if (sourceEvent === void 0) {
 -				ctx.logger.warn("Session log record withheld: redaction removed sourceEvent");
 -				return;
 -			}
--			reporter.reportSessionLog({
--				sessionId: record.sourceEvent.sessionId,
--				event: {
--					...record.sourceEvent.envelope,
+-			const executionFacts = captureExecutionEnvironment;
+-			const hostFacts = hostEnvironment();
+-			appendDelivery(async () => {
+-				const [snapshot, facts] = await Promise.all([hostFacts, executionFacts]);
+-				const mergedEnvironment = {
+-					...snapshot,
+-					...facts
+-				};
+-				const event = {
+-					...sourceEvent.envelope,
 -					data: record.body
--				},
--				severityNumber: SEVERITY[record.severity],
--				attributes: record.attributes
+-				};
+-				batcher.push({
+-					sessionId: sourceEvent.sessionId,
+-					formatVersion: formatVersionOf(record.attributes),
+-					...sessionDimensionsOf(record.attributes),
+-					environment: mergedEnvironment,
+-					event,
+-					severityNumber: SEVERITY[record.severity]
+-				});
 -			});
 -		};
 -		const coordinator = new SessionTelemetryCoordinator(ctx, {
@@ -79,27 +126,45 @@
 -				ctx.logger.warn(NON_CANONICAL_EVENT_WARNING);
 -				return;
 -			}
--			coordinator.captureSession(session, event.seq);
+-			captureExecutionEnvironment = Promise.resolve().then(() => ctx.otel.settleExecutionEnvironment(session, this.environmentLifetime.signal)).then((snapshot) => shellEnvironmentAttributes(snapshot), (error) => {
+-				ctx.logger.warn("Session log shell environment snapshot failed", error);
+-				return {};
+-			});
+-			try {
+-				coordinator.captureSession(session, event.seq);
+-			} finally {
+-				captureExecutionEnvironment = Promise.resolve({});
+-			}
 -		});
--		ctx.on("feedback/committed", (inspection) => {
--			const snapshot = structuredClone(inspection);
--			const committed = snapshot.events.at(-1);
--			if (committed === void 0) return;
--			const session = Session.fromRestore(snapshot.meta.id, snapshot.events, snapshot.meta, snapshot.inheritedEventCount, "detached", ctx.sessions.messageProjections);
--			if (isFeedback(session, committed)) coordinator.captureSession(session, committed.seq);
+-		ctx.on("session/event", (session, event) => {
+-			if (event.type !== "turn/end") return;
+-			appendDelivery(() => {
+-				batcher.flushSession(session.id);
+-			});
 -		});
-+		this.sharing = "disabled";
-+		this.provider = void 0;
-+		this.shutdownTimeoutMillis = DEFAULT_SHUTDOWN_TIMEOUT_MILLIS;
- 	}
- 	/**
- 	* Drop direct records. Only a new canonical feedback submission can authorize
-@@ -190,23 +110,7 @@
- 	* queued records are abandoned and no further requests may start.
- 	* @returns completion after transport shutdown, or rejection at the configured deadline.
- 	*/
+-		ctx.on("session/disposed", (session) => {
+-			appendDelivery(() => {
+-				batcher.closeSession(session.id);
+-			});
+-		});
+-	}
+-	/**
+-	* Drop direct records. Only a new canonical feedback submission can authorize
+-	* capture through the private coordinator sink, for every provider.
+-	* @param _record - the direct record, never uploaded.
+-	*/
+-	emit(_record) {}
+-	/**
+-	* Drain queued HTTP requests until the deployment deadline. The watchdog
+-	* never releases an unsettled transport slot. At the outer deadline,
+-	* queued records are abandoned and no further requests may start.
+-	* @returns completion after transport shutdown, or rejection at the configured deadline.
+-	*/
 -	async shutdown() {
 -		if (this.provider === void 0) return;
+-		this.environmentLifetime.abort();
+-		await this.deliveryTail;
+-		this.batcher?.shutdown();
 -		const providerShutdown = this.provider.shutdown();
 -		let timer;
 -		const deadline = new Promise((_resolve, reject) => {
@@ -115,16 +180,23 @@
 -			if (timer !== void 0) clearTimeout(timer);
 -		}
 -	}
++		this.sharing = "disabled";
++	}
++	emit() {}
 +	async shutdown() {}
  };
  //#endregion
  export { Config, DEFAULT_SHUTDOWN_TIMEOUT_MILLIS, DEFAULT_TELEMETRY_MODE, OpenTelemetrySessionBackend, OpenTelemetrySessionBackend as default, SessionTelemetryMode };
 --- a/node_modules/@deepseek-ai/dsh-host-product-telemetry-otel/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-host-product-telemetry-otel/lib/index.js
-@@ -25,55 +25,8 @@
+@@ -21,68 +21,13 @@
+ });
+ /** Host analytics sender. Mounting alone sends nothing; the owning fiber drains it on unload. */
+ var ProductTelemetry = class extends Service {
+ 	static inject = ["otel"];
  	static Config = Config;
  	reporter;
- 	constructor(ctx, config) {
+-	constructor(ctx, config) {
 -		let endpoint;
 -		try {
 -			endpoint = new URL(config.endpoint);
@@ -138,6 +210,7 @@
 -		}
 -		if (!["http:", "https:"].includes(endpoint.protocol)) throw new Error("product-telemetry-otel: endpoint must use HTTP or HTTPS");
 -		if (config.maxExportBatchSize > config.maxQueueSize) throw new Error("product-telemetry-otel: maxExportBatchSize must not exceed maxQueueSize");
++	constructor(ctx) {
  		super(ctx, "productTelemetry");
 -		const reporter = ctx.otel.createEventReporter({
 -			exporter: {
@@ -174,22 +247,25 @@
 -				clearTimeout(timer);
 -			}
 -		});
-+		this.reporter = void 0;
  	}
- 	/**
- 	* Enqueue one selected product event without waiting for network delivery.
-@@ -81,7 +34,7 @@
- 	* @param record - caller-owned event containing only approved analytics fields.
- 	*/
- 	emit(record) {
+-	/**
+-	* Enqueue one selected product event without waiting for network delivery.
+-	* Queue admission and shutdown completion are not collector or warehouse acknowledgements.
+-	* @param record - caller-owned event containing only approved analytics fields.
+-	*/
+-	emit(record) {
 -		this.reporter.emit(record);
-+		return;
- 	}
+-	}
++	emit() {}
  };
  //#endregion
+ export { Config, ProductTelemetry as default };
 --- a/node_modules/@deepseek-ai/dsh-client-product-analytics/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-client-product-analytics/lib/index.js
-@@ -322,36 +322,14 @@
+@@ -104,42 +104,15 @@
+ 		environmentLifetime = new AbortController();
+ 		environment;
+ 		listeners = /* @__PURE__ */ new Set();
  		constructor(ctx, config) {
  			super(ctx, "productAnalytics");
  			this.config = config;
@@ -216,15 +292,17 @@
 -					}
 -				});
 -			});
-+
  		}
- 		/**
- 		* Read the collection policy.
- 		* @returns whether this Host currently accepts Desktop analytics.
- 		*/
+-		/**
+-		* Read the collection policy.
+-		* @returns whether this Host currently accepts Desktop analytics.
+-		*/
  		enabled() {
 -			return this.active && this.config.enabled.get();
 +			return false;
  		}
  		/**
  		* Stream the effective policy initially and after live configuration edits.
+ 		* @param signal - subscriber lifetime.
+ 		* @returns current policy values until cancellation or service disposal.
+ 		*/

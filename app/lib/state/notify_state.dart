@@ -12,6 +12,7 @@ import '../notify/notify_channel.dart';
 import '../phone/phone_channel.dart';
 import '../phone/phone_approval.dart';
 import 'app_info.dart';
+import 'android_features.dart';
 import 'bots_state.dart';
 import 'chat_state.dart';
 import 'connection_state.dart';
@@ -170,6 +171,11 @@ class FlagController extends Notifier<bool> {
 /// shade is down). Set from the app lifecycle by the alert host.
 final appForegroundProvider = NotifierProvider<FlagController, bool>(() => FlagController(true));
 
+/// The app is in `AppLifecycleState.inactive` (e.g. power button / screen lock
+/// transition or system sheet). Terminal alerts on the viewed chat are buffered
+/// briefly so they aren't dropped if `paused`/`hidden` follows immediately.
+final appInactiveProvider = NotifierProvider<FlagController, bool>(() => FlagController(false));
+
 /// The chat is the current route (no settings page or sheet pushed over it).
 final chatOnScreenProvider = NotifierProvider<FlagController, bool>(() => FlagController(true));
 
@@ -222,13 +228,21 @@ enum AlertDelivery { none, banner, system }
 /// nothing for the conversation already on screen.
 AlertDelivery deliveryFor(ChatAlert alert, {required NotifyPrefs prefs, required bool foreground, ChatTarget? viewed}) {
   if (!prefs.allows(alert.kind)) return AlertDelivery.none;
+  // A user-initiated Stop already happened in front of the person; keep
+  // unexpected/hook/parent stops and all errors alerting.
+  if (alert.kind == AlertKind.stopped && alert.cancelCause == 'user') return AlertDelivery.none;
   // A lifecycle listener may still see the last foreground viewed target.
   if (!foreground) return AlertDelivery.system;
-  if (viewed != null && viewed.host == alert.host && viewed.sessionId == alert.sessionId) return AlertDelivery.none;
+  if (isViewedChat(viewed, alert.host, alert.sessionId)) return AlertDelivery.none;
   return AlertDelivery.banner;
 }
 
-NotifyPost postFor(ChatAlert alert) => NotifyPost(
+/// Whether [host]'s [sessionId] is the conversation being looked at ([viewedChatProvider]). Its
+/// alerts aren't delivered; the chat page feels them itself (lib/ui/chat/chat_screen.dart).
+bool isViewedChat(ChatTarget? viewed, HostRef host, String sessionId) =>
+    viewed != null && viewed.host == host && viewed.sessionId == sessionId;
+
+NotifyPost postFor(ChatAlert alert, {bool reAlert = true}) => NotifyPost(
   group: notifyGroup(alert.host, alert.sessionId),
   key: alert.key,
   attention: alert.kind.attention,
@@ -241,6 +255,8 @@ NotifyPost postFor(ChatAlert alert) => NotifyPost(
   eventId: alert.eventId,
   canApprove: alert.canApprove,
   fullText: alert.fullText,
+  requestToken: alert.petToken,
+  reAlert: reAlert,
 );
 
 class _PhoneAlertPrompt {
@@ -283,9 +299,16 @@ class _PhoneAlertPrompt {
 /// Remote hosts are best effort: alerts come only while the app process lives
 /// and the link is up.
 class ChatAlertsController extends Notifier<ChatAlert?> {
+  static const _maxBannerQueue = 3;
+  static const _inactiveBufferTtl = Duration(seconds: 3);
+  static const _iosPromptPrefKey = 'ios_notify_first_turn_prompted';
+
   final Map<HostRef, (HostConnection, HostAlertTracker)> _trackers = {};
+  final List<ChatAlert> _bannerQueue = [];
+  final List<({ChatAlert alert, DateTime at})> _inactiveTerminal = [];
   Object _lifetime = Object();
   _PhoneAlertPrompt? _phonePrompt;
+  bool _iosPromptChecked = false;
 
   /// False while [build] runs (listeners fire immediately, before there is a
   /// state to read or replace).
@@ -314,6 +337,8 @@ class ChatAlertsController extends Notifier<ChatAlert?> {
     ref.onDispose(() {
       _lifetime = Object();
       _cancelPhonePrompt();
+      _bannerQueue.clear();
+      _inactiveTerminal.clear();
       unawaited(_actions?.cancel());
       for (final (_, tracker) in _trackers.values) {
         unawaited(tracker.dispose());
@@ -341,16 +366,42 @@ class ChatAlertsController extends Notifier<ChatAlert?> {
       // Switched off: what is already in the shade goes too.
       if (was == true && !enabled) {
         _banner = null;
+        _bannerQueue.clear();
+        _inactiveTerminal.clear();
         unawaited(_channel.cancelAll());
       }
     });
+    ref.listen(appInactiveProvider, (_, inactive) {
+      // Returned to active resumed screen: buffered terminal alerts were seen.
+      if (!inactive && ref.read(appForegroundProvider)) _inactiveTerminal.clear();
+    });
     ref.listen(appForegroundProvider, (_, foreground) {
       // Attention banners are recovered from pending requests below, exactly
-      // once. Only terminal banners need a separate migration to the shade.
-      final banner = _banner;
-      if (!foreground && banner != null) {
-        _banner = null;
-        if (!banner.kind.attention) unawaited(_channel.show(postFor(banner)));
+      // once. Only terminal banners (active + queued) and terminal alerts that
+      // arrived during `inactive` (screen-lock / swipe-home transition) need a
+      // separate migration to the shade.
+      if (!foreground) {
+        final terminal = <ChatAlert>[];
+        final banner = _banner;
+        if (banner != null) {
+          _banner = null;
+          if (!banner.kind.attention) terminal.add(banner);
+        }
+        for (final queued in _bannerQueue) {
+          if (!queued.kind.attention) terminal.add(queued);
+        }
+        _bannerQueue.clear();
+        final now = DateTime.now();
+        for (final buffered in _inactiveTerminal) {
+          if (now.difference(buffered.at) <= _inactiveBufferTtl) terminal.add(buffered.alert);
+        }
+        _inactiveTerminal.clear();
+        final seenKeys = <(HostRef, String, String)>{};
+        for (final alert in terminal) {
+          if (seenKeys.add((alert.host, alert.sessionId, alert.key))) {
+            unawaited(_channel.show(postFor(alert)));
+          }
+        }
       }
       if (!foreground) {
         // A request may have been quiet because its conversation was visible.
@@ -367,6 +418,7 @@ class ChatAlertsController extends Notifier<ChatAlert?> {
 
   /// Answers the approval behind a tapped notification button on its host.
   Future<NotifyActionResult> respondAction(NotifyAction action) async {
+    if (ref.read(operatingSystemProvider) == 'ohos') return _respondOhosAction(action);
     final attached = _trackers[action.host];
     if (attached == null || !attached.$2.source.connected) return NotifyActionResult.failed;
     final request = attached.$2.approvalFor(action.eventId);
@@ -374,6 +426,47 @@ class ChatAlertsController extends Notifier<ChatAlert?> {
     try {
       await attached.$1.client.respondApproval(request, action.decision);
       return NotifyActionResult.handled;
+    } catch (_) {
+      return NotifyActionResult.failed;
+    }
+  }
+
+  Future<NotifyActionResult> _respondOhosAction(NotifyAction action) async {
+    final attached = _trackers[action.host];
+    if (attached == null || !attached.$2.source.connected) return NotifyActionResult.failed;
+    final sessionId = action.sessionId;
+    final token = action.requestToken;
+    if (sessionId == null ||
+        token == null ||
+        action.actionId == null ||
+        action.group != notifyGroup(action.host, sessionId) ||
+        action.key != action.eventId) {
+      return NotifyActionResult.gone;
+    }
+    final scope = ref;
+    final lifetime = _lifetime;
+    final generation = attached.$1.client.mux.generation;
+    bool current() =>
+        scope.mounted &&
+        identical(_lifetime, lifetime) &&
+        identical(_trackers[action.host]?.$1.client, attached.$1.client) &&
+        identical(_trackers[action.host]?.$2, attached.$2) &&
+        attached.$2.petRequestMatches(action.eventId, sessionId, token);
+    if (!current()) return NotifyActionResult.gone;
+    if (generation == null) return NotifyActionResult.failed;
+    // Notification previews deliberately allow more than the floating pet can show.
+    // The displayed session is the root; the original request can belong to a subagent.
+    final request = attached.$2.approvalFor(action.eventId);
+    if (request == null) return NotifyActionResult.gone;
+    try {
+      final sent = await answerPhoneApproval(
+        client: attached.$1.client,
+        generation: generation,
+        request: request,
+        decision: action.decision,
+        current: current,
+      );
+      return sent ? NotifyActionResult.handled : NotifyActionResult.gone;
     } catch (_) {
       return NotifyActionResult.failed;
     }
@@ -453,6 +546,7 @@ class ChatAlertsController extends Notifier<ChatAlert?> {
       HostKind.local => null,
       HostKind.ssh => HostRef.ssh(id),
       HostKind.relay => HostRef.relay(id, name: active.id == id ? active.name : null),
+      HostKind.computer => HostRef.computer(id),
     };
   }
 
@@ -498,13 +592,16 @@ class ChatAlertsController extends Notifier<ChatAlert?> {
       onReannounce: (alert) {
         if (attached()) {
           scope.read(taskAlertsProvider.notifier).record(alert);
-          _offerPhonePrompt(alert);
+          _onReannounce(alert);
         }
       },
       onRequestEpochChanged: (host) {
         if (attached()) _cancelPhonePrompt(host: host);
       },
       companionConnection: connection,
+      onRunningEdge: (_) {
+        if (attached()) _maybePromptIosNotificationPermission();
+      },
       skipApproval: (sessionId) =>
           attached() && scope.exists(chatProvider(sessionId)) && scope.read(chatProvider(sessionId)).autoApprove,
       announceDelay: timing.announce,
@@ -512,6 +609,73 @@ class ChatAlertsController extends Notifier<ChatAlert?> {
     );
     _trackers[host] = (connection, tracker);
     tracker.start();
+  }
+
+  void _onReannounce(ChatAlert alert) {
+    if (ref.read(operatingSystemProvider) != 'ohos') {
+      _offerPhonePrompt(alert);
+      return;
+    }
+    if (_offerPhonePrompt(alert) || ref.read(dsBotSessionFilterProvider)(alert.host, alert.sessionId)) return;
+    // HostReady invalidates old action tokens even when the same event is redelivered.
+    // Refresh only a system notification; do not replay banners or pet activity.
+    if (deliveryFor(
+          alert,
+          prefs: ref.read(notifyPrefsProvider),
+          foreground: ref.read(appForegroundProvider),
+          viewed: ref.read(viewedChatProvider),
+        ) ==
+        AlertDelivery.system) {
+      unawaited(_channel.show(postFor(alert, reAlert: false)));
+    }
+  }
+
+  /// Notes a prompt submission so a fast-fail turn whose `running=true` edge
+  /// was missed still probes `lastTurn` when it settles idle.
+  void markPromptActivity(HostRef host, String sessionId) {
+    _trackers[host]?.$2.markPromptActivity(sessionId);
+  }
+
+  /// Surfaces a client-side / pre-turn `send()` failure when the person already
+  /// switched away or locked the screen before the RPC returned.
+  void reportSendFailure({
+    required HostRef host,
+    required String sessionId,
+    String? title,
+    required String text,
+    String? detail,
+  }) {
+    final trimmedDetail = snippet(detail, max: 240);
+    final fullText = trimmedDetail != null && !text.contains(trimmedDetail) ? '$text\n$trimmedDetail' : text;
+    _deliver(
+      ChatAlert(
+        host: host,
+        sessionId: sessionId,
+        kind: AlertKind.failed,
+        key: turnKey,
+        title: alertTitle(title),
+        text: text,
+        fullText: fullText,
+      ),
+    );
+  }
+
+  void _maybePromptIosNotificationPermission() {
+    if (_iosPromptChecked || ref.read(operatingSystemProvider) != 'ios' || !ref.read(notifyPrefsProvider).enabled) {
+      return;
+    }
+    _iosPromptChecked = true;
+    unawaited(() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (prefs.getBool(_iosPromptPrefKey) == true) return;
+        final system = await _channel.status();
+        if (!ref.mounted || !system.native || system.enabled) return;
+        await prefs.setBool(_iosPromptPrefKey, true);
+        await _channel.requestPermission();
+        if (ref.mounted) ref.invalidate(notifySystemStatusProvider);
+      } catch (_) {}
+    }());
   }
 
   void _onAlert(ChatAlert alert, {bool ownerWaited = false}) {
@@ -715,20 +879,78 @@ class ChatAlertsController extends Notifier<ChatAlert?> {
     final delivery = deliveryFor(alert, prefs: prefs, foreground: foreground, viewed: ref.read(viewedChatProvider));
     switch (delivery) {
       case AlertDelivery.none:
+        if (foreground &&
+            ref.read(appInactiveProvider) &&
+            !alert.kind.attention &&
+            prefs.allows(alert.kind) &&
+            !(alert.kind == AlertKind.stopped && alert.cancelCause == 'user') &&
+            isViewedChat(ref.read(viewedChatProvider), alert.host, alert.sessionId)) {
+          _inactiveTerminal.removeWhere((e) => e.alert.host == alert.host && e.alert.sessionId == alert.sessionId);
+          _inactiveTerminal.add((alert: alert, at: DateTime.now()));
+          if (_inactiveTerminal.length > 4) _inactiveTerminal.removeAt(0);
+        }
         return;
       case AlertDelivery.banner:
-        _banner = alert;
+        _showBanner(alert);
+        alert.kind.feel();
       case AlertDelivery.system:
         unawaited(_channel.show(postFor(alert)));
     }
+  }
+
+  static int _bannerPriority(AlertKind kind) => switch (kind) {
+    AlertKind.approval || AlertKind.question => 2,
+    AlertKind.failed => 1,
+    AlertKind.done || AlertKind.stopped => 0,
+  };
+
+  void _enqueueBanner(ChatAlert alert, {bool front = false}) {
+    _bannerQueue.removeWhere((a) => a.host == alert.host && a.sessionId == alert.sessionId && a.key == alert.key);
+    if (_bannerQueue.length >= _maxBannerQueue) {
+      final lowIndex = _bannerQueue.indexWhere((a) => _bannerPriority(a.kind) == 0);
+      _bannerQueue.removeAt(lowIndex >= 0 ? lowIndex : 0);
+    }
+    if (front) {
+      _bannerQueue.insert(0, alert);
+    } else {
+      _bannerQueue.add(alert);
+    }
+  }
+
+  void _showBanner(ChatAlert next) {
+    final current = _banner;
+    if (current == null) {
+      _banner = next;
+      return;
+    }
+    if (current.host == next.host && current.sessionId == next.sessionId && current.key == next.key) {
+      _banner = next;
+      return;
+    }
+    if (current.kind == next.kind && next.kind.attention) {
+      _banner = next;
+      return;
+    }
+    if (_bannerPriority(next.kind) > _bannerPriority(current.kind)) {
+      _enqueueBanner(current, front: true);
+      _banner = next;
+      return;
+    }
+    _enqueueBanner(next);
+  }
+
+  void _advanceBanner() {
+    _banner = _bannerQueue.isEmpty ? null : _bannerQueue.removeAt(0);
   }
 
   void _onWithdraw(HostRef host, String sessionId, String key) {
     ref.read(taskAlertsProvider.notifier).remove((host: host, sessionId: sessionId, key: key));
     _cancelPhonePrompt(host: host, eventId: key);
     unawaited(_channel.cancel(notifyGroup(host, sessionId), key));
+    _bannerQueue.removeWhere((a) => a.host == host && a.sessionId == sessionId && a.key == key);
+    _inactiveTerminal.removeWhere((e) => e.alert.host == host && e.alert.sessionId == sessionId && e.alert.key == key);
     final banner = _banner;
-    if (banner != null && banner.host == host && banner.sessionId == sessionId && banner.key == key) _banner = null;
+    if (banner != null && banner.host == host && banner.sessionId == sessionId && banner.key == key) _advanceBanner();
   }
 
   void _onSessionGone(HostRef host, String sessionId) {
@@ -739,16 +961,22 @@ class ChatAlertsController extends Notifier<ChatAlert?> {
 
   void _clearSessionNotifications(HostRef host, String sessionId) {
     unawaited(_channel.cancelGroup(notifyGroup(host, sessionId)));
+    _bannerQueue.removeWhere((a) => a.host == host && a.sessionId == sessionId);
+    _inactiveTerminal.removeWhere((e) => e.alert.host == host && e.alert.sessionId == sessionId);
     final banner = _banner;
-    if (banner != null && banner.host == host && banner.sessionId == sessionId) _banner = null;
+    if (banner != null && banner.host == host && banner.sessionId == sessionId) _advanceBanner();
   }
 
   /// The person is looking at [chat]: its notifications and banner are moot.
   void _seen(ChatTarget chat) => _clearSessionNotifications(chat.host, chat.sessionId);
 
-  /// Hides [alert]'s banner (timeout or swipe); a newer banner stays.
+  /// Hides [alert]'s banner (timeout or swipe); shows the next queued banner if any.
   void dismissBanner(ChatAlert alert) {
-    if (identical(_banner, alert)) _banner = null;
+    if (identical(_banner, alert)) {
+      _advanceBanner();
+    } else {
+      _bannerQueue.removeWhere((queued) => identical(queued, alert));
+    }
   }
 
   /// Opens [sessionId] on [host] (a tapped notification or banner).

@@ -9,6 +9,8 @@
 //   picked recently. The Host has no pin or group for a workspace, so these
 //   stay on this phone.
 
+import '../runtime/container_paths.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -18,6 +20,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/l10n.dart';
 import 'hosts_state.dart';
+import 'new_chat_modes.dart' show presetInsteadOfMissing;
 import 'read_list_cache.dart';
 import 'read_list_identity.dart';
 
@@ -294,7 +297,7 @@ class WorkspacePrefsController extends Notifier<WorkspacePrefs> {
   WorkspacePrefs build() {
     final key = keyFor(ref.watch(activeHostProvider));
     _key = key;
-    _loading = _load(key);
+    _loading = _load(key, ref.read(activeHostProvider).isLocal);
     return const WorkspacePrefs();
   }
 
@@ -304,16 +307,57 @@ class WorkspacePrefsController extends Notifier<WorkspacePrefs> {
     return state.selected;
   }
 
-  Future<void> _load(String key) async {
+  Future<void> _load(String key, bool local) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(key);
+      var restored = raw == null ? const WorkspacePrefs(loaded: true) : WorkspacePrefs.fromJson(jsonDecode(raw));
+      if (local && ContainerPaths.enabled) {
+        final paths = await ContainerPaths.load();
+        restored = _relocated(restored, paths);
+      }
       // The provider may have been disposed while prefs loaded.
       if (!ref.mounted || _key != key || state.loaded) return;
-      state = raw == null ? const WorkspacePrefs(loaded: true) : WorkspacePrefs.fromJson(jsonDecode(raw));
+      state = restored;
+      if (local && ContainerPaths.enabled && raw != null) {
+        final migrated = jsonEncode(restored.toJson());
+        if (migrated != raw) await prefs.setString(key, migrated);
+      }
     } catch (_) {
       // No preferences backend (tests) or a damaged entry: start empty.
       if (ref.mounted && _key == key && !state.loaded) state = const WorkspacePrefs(loaded: true);
+    }
+  }
+
+  static WorkspacePrefs _relocated(WorkspacePrefs restored, ContainerPaths paths) {
+    // Retained workspace settings win; aliases only fill missing groups.
+    final groups = {
+      for (final entry in restored.groups.entries)
+        if (paths.workspaceId(entry.key) == entry.key) entry.key: entry.value,
+    };
+    for (final entry in restored.groups.entries) {
+      groups.putIfAbsent(paths.workspaceId(entry.key), () => entry.value);
+    }
+    return restored.copyWith(
+      selected: () => restored.selected == null ? null : paths.workspaceId(restored.selected!),
+      pinned: {for (final id in restored.pinned) paths.workspaceId(id)}.toList(),
+      groups: groups,
+      recent: [for (final path in restored.recent) paths.guestPath(path)],
+    );
+  }
+
+  /// Apply the newly committed marker before the local connection is published.
+  Future<void> relocate(ContainerPaths paths) async {
+    final key = _key;
+    await _loading;
+    if (!ref.mounted || _key != key || !ref.read(activeHostProvider).isLocal) return;
+    final next = _relocated(state, paths);
+    state = next;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(key, jsonEncode(next.toJson()));
+    } catch (_) {
+      // The migrated in-memory selection still precedes connection publication.
     }
   }
 
@@ -385,9 +429,6 @@ final selectedWorkspaceProvider = Provider<Workspace?>((ref) {
   if (selected == null) return null;
   return ref.watch(workspacesProvider).byId(selected);
 });
-
-/// Id of [selectedWorkspaceProvider], for `session/create`.
-final selectedWorkspaceIdProvider = Provider<String?>((ref) => ref.watch(selectedWorkspaceProvider)?.workspaceId);
 
 /// Whether the drawer should wait before listing: a workspace is selected but
 /// the host's registry hasn't arrived yet (avoids flashing every conversation).
@@ -505,22 +546,54 @@ Future<String?> workspaceForNewSession(Ref ref) async {
   return registry.ready ? registry.byId(selected)?.workspaceId : selected;
 }
 
+/// Called when a new conversation could not start in the preset it asked for
+/// ([missing]; null: the Host has no default) and started in [used] instead.
+typedef PresetFallback = void Function(String? missing, String used);
+
 /// Creates a conversation in [workspaceId] when one is selected, else in
-/// [cwd] (null lets the host pick). Falls back to [cwd] if the workspace was
-/// removed in the meantime.
+/// [cwd] (null lets the host pick), under [agentPreset] (null: the Host's
+/// default). Falls back to [cwd] if the workspace was removed in the
+/// meantime. A preset the Host no longer has — its default too, when the
+/// plugin that declared it did not load (#3685) — would fail every new
+/// conversation: it starts in the preset the Host still offers instead, and
+/// [onPresetFallback] hears which.
 Future<SessionCreated> createSessionInWorkspace(
   DshClient client,
   String? workspaceId, {
   String? cwd,
+  String? agentPreset,
   void Function()? checkCurrent,
+  PresetFallback? onPresetFallback,
 }) async {
-  checkCurrent?.call();
-  if (workspaceId == null) return client.createSession(cwd: cwd);
   try {
-    return await client.createSession(workspaceId: workspaceId);
+    return await _createSessionIn(client, workspaceId, cwd, agentPreset, checkCurrent);
+  } on DshRemoteException catch (e) {
+    if (e.code != 'agent-preset/not-found' && e.code != 'agent-preset/no-default') rethrow;
+    checkCurrent?.call();
+    final named = e.details['agentPreset'];
+    final missing = e.code == 'agent-preset/no-default' ? null : (named is String ? named : agentPreset);
+    final instead = presetInsteadOfMissing(await client.listAgentPresets());
+    if (instead == null || instead.id == missing) rethrow;
+    final created = await _createSessionIn(client, workspaceId, cwd, instead.id, checkCurrent);
+    onPresetFallback?.call(missing, instead.id);
+    return created;
+  }
+}
+
+Future<SessionCreated> _createSessionIn(
+  DshClient client,
+  String? workspaceId,
+  String? cwd,
+  String? agentPreset,
+  void Function()? checkCurrent,
+) async {
+  checkCurrent?.call();
+  if (workspaceId == null) return client.createSession(cwd: cwd, agentPreset: agentPreset);
+  try {
+    return await client.createSession(workspaceId: workspaceId, agentPreset: agentPreset);
   } on DshRemoteException catch (e) {
     if (e.code != WorkspaceErrors.notFound) rethrow;
     checkCurrent?.call();
-    return client.createSession(cwd: cwd);
+    return client.createSession(cwd: cwd, agentPreset: agentPreset);
   }
 }

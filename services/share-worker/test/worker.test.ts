@@ -6,7 +6,7 @@ import worker from '../src/index';
 import { clientKey } from '../src/limits';
 import { makeEnv, serve, workerFirst } from './fakes';
 
-const ORIGIN = 'https://go.dshtui.com';
+const ORIGIN = 'https://go.chimneys.ai';
 
 const get = (path: string, headers: Record<string, string> = {}) =>
   new Request(ORIGIN + path, { headers: { 'CF-Connecting-IP': '198.51.100.1', ...headers } });
@@ -26,12 +26,25 @@ describe('pages', () => {
   // The site is files served without the Worker; the Worker runs first only
   // for its own routes and the files it hides.
   it('runs the Worker first only for its routes', () => {
-    for (const p of ['/api/v1/c', '/api/usage/v1', '/api/github/stars', '/c/Ab3dE5gH9k', '/market/index.json', '/market',
-      '/p/@scope/plugin', '/beta', '/beta/update.json', '/download', '/download/get', '/share', '/c.html', '/index.html']) {
+    for (const p of ['/api/v1/c', '/api/usage/v1', '/market/index.json', '/market',
+      '/p/@scope/plugin', '/download', '/download/', '/index.html']) {
       expect(workerFirst(p), p).toBe(true);
     }
     for (const p of ['/', '/app.js', '/assets/dsh-go.svg', '/share/', '/share/index.html', '/share/share.js', '/robots.txt', '/favicon.svg']) {
       expect(workerFirst(p), p).toBe(false);
+    }
+  });
+
+  it('directs downloads to Pure Releases and serves no beta feed, mirrors or star counter', async () => {
+    const { env } = makeEnv();
+    for (const method of ['GET', 'HEAD']) {
+      const res = await serve(new Request(`${ORIGIN}/download?via=cn`, { method }), env);
+      expect(res.status).toBe(302);
+      expect(res.headers.get('Location')).toBe('https://github.com/Zeknes/dsh-pure/releases');
+      for (const path of ['/beta', '/beta/update.json', '/update.json', '/api/github/stars',
+        '/download/get?via=global', '/download/2.3.2/dsh-go-2.3.2-arm64.apk', '/beta/2.3.2/dsh-go-2.3.2-arm64.apk']) {
+        expect((await serve(new Request(ORIGIN + path, { method }), env)).status, path).toBe(404);
+      }
     }
   });
 
@@ -76,8 +89,8 @@ describe('home page', () => {
       expect(res.headers.has('X-Robots-Tag')).toBe(false);
     }
     const body = await (await serve(get('/?from=qr'), ctx.env)).text();
-    expect(body).toContain('<title>DSH Go · 万物皆插件，随身而行</title>');
-    expect(body).toContain('<link rel="canonical" href="https://go.dshtui.com/">');
+    expect(body).toContain('<title>DSH Pure · 万物皆插件，随身而行</title>');
+    expect(body).toContain('<link rel="canonical" href="https://go.chimneys.ai/">');
     expect(body).toContain('<script src="app.js" defer></script>');
   });
 
@@ -85,7 +98,7 @@ describe('home page', () => {
     const ctx = makeEnv();
     for (const [path, type] of [
       ['/assets/features/01-local-engine.webp', 'image/webp'],
-      ['/assets/author/download-qr-v2.png', 'image/png'],
+      ['/assets/author/share.png', 'image/png'],
       ['/assets/dsh-go.svg', 'image/svg+xml'],
       ['/app.js', 'text/javascript'],
       ['/site-config.js', 'text/javascript'],
@@ -115,10 +128,10 @@ describe('home page', () => {
       ...[...page.matchAll(/<link\b[^>]*\srel="(?:stylesheet|icon|apple-touch-icon)"[^>]*\shref="([^"#][^"]*)"/gi)].map((m) => m[1]!),
     ];
     expect(refs.filter((u) => /^[a-z]+:|^\/\//i.test(u))).toEqual([]);
-    expect(page).toContain('href="https://dshtui.com/"');
+    expect(page).toContain('href="https://tui.chimneys.ai/"');
     expect(page).toContain('href="https://github.com/ccch1mneyyy/dsh-TUI"');
     const images = [...site('site-config.js').matchAll(/(?:avatar|qrImage):\s*"([^"]+)"/g)].map((m) => m[1]!);
-    expect(images).toEqual(['assets/dsh-go.svg', 'assets/author/download-qr-v2.png']);
+    expect(images).toEqual(['assets/dsh-go.svg']);
     const ctx = makeEnv();
     for (const ref of new Set([...refs, ...images])) {
       expect((await serve(get('/' + ref), ctx.env)).status, ref).toBe(200);

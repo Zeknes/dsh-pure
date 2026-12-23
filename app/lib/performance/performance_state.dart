@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../state/android_features.dart';
 import 'performance_policy.dart';
 
 export 'performance_policy.dart';
@@ -29,6 +30,17 @@ class PerformanceChannel {
       return map == null ? const PerformanceSnapshot(loaded: true) : PerformanceSnapshot.fromMap(map);
     } on MissingPluginException {
       return const PerformanceSnapshot(loaded: true);
+    }
+  }
+
+  /// HarmonyOS only; see [PerformancePrefs.frameCache].
+  Future<void> setFrameCache(bool enabled) async {
+    try {
+      await _methods.invokeMethod<void>('setFrameCache', {'enabled': enabled});
+    } on MissingPluginException {
+      // No handler, no cache to set.
+    } on PlatformException {
+      // The row still shows the choice, and the next launch tries again.
     }
   }
 
@@ -106,6 +118,11 @@ class PerformancePrefsController extends Notifier<PerformancePrefs> {
   static const blurKey = 'performance.blur';
   static const animationsKey = 'performance.animations';
   static const fluidKey = 'performance.fluid';
+  static const progressiveBlurKey = 'performance.progressive_blur';
+  static const textShimmerKey = 'performance.text_shimmer';
+  static const textScrambleKey = 'performance.text_scramble';
+  static const dynamicToolbarKey = 'performance.dynamic_toolbar';
+  static const frameCacheKey = 'performance.frame_cache';
   late Future<void> ready;
 
   @override
@@ -123,8 +140,15 @@ class PerformancePrefsController extends Notifier<PerformancePrefs> {
         blur: prefs.getBool(blurKey),
         animations: prefs.getBool(animationsKey),
         fluid: prefs.getBool(fluidKey),
+        progressiveBlur: prefs.getBool(progressiveBlurKey),
+        textShimmer: prefs.getBool(textShimmerKey),
+        textScramble: prefs.getBool(textScrambleKey),
+        dynamicToolbar: prefs.getBool(dynamicToolbarKey),
+        frameCache: prefs.getBool(frameCacheKey) ?? true,
         loaded: true,
       );
+      // The engine starts with it on, so only the other answer has anything to say.
+      if (!state.frameCache) _sendFrameCache(false);
     } catch (_) {
       if (ref.mounted) state = state.copyWith(loaded: true);
     }
@@ -150,10 +174,32 @@ class PerformancePrefsController extends Notifier<PerformancePrefs> {
   Future<void> setAnimations(bool value) =>
       _save((s) => s.copyWith(animations: value), (p) => p.setBool(animationsKey, value));
   Future<void> setFluid(bool value) => _save((s) => s.copyWith(fluid: value), (p) => p.setBool(fluidKey, value));
+  Future<void> setProgressiveBlur(bool value) =>
+      _save((s) => s.copyWith(progressiveBlur: value), (p) => p.setBool(progressiveBlurKey, value));
+  Future<void> setTextShimmer(bool value) =>
+      _save((s) => s.copyWith(textShimmer: value), (p) => p.setBool(textShimmerKey, value));
+  Future<void> setTextScramble(bool value) =>
+      _save((s) => s.copyWith(textScramble: value), (p) => p.setBool(textScrambleKey, value));
+  Future<void> setDynamicToolbar(bool value) =>
+      _save((s) => s.copyWith(dynamicToolbar: value), (p) => p.setBool(dynamicToolbarKey, value));
+  Future<void> setFrameCache(bool value) async {
+    await _save((s) => s.copyWith(frameCache: value), (p) => p.setBool(frameCacheKey, value));
+    if (ref.mounted) _sendFrameCache(value);
+  }
+
+  void _sendFrameCache(bool value) {
+    if (ref.read(operatingSystemProvider) != 'ohos') return;
+    unawaited(ref.read(performanceChannelProvider).setFrameCache(value));
+  }
+
   Future<void> resetEffects() => _save((s) => s.copyWith(resetEffects: true), (p) async {
     await p.remove(blurKey);
     await p.remove(animationsKey);
     await p.remove(fluidKey);
+    await p.remove(progressiveBlurKey);
+    await p.remove(textShimmerKey);
+    await p.remove(textScrambleKey);
+    await p.remove(dynamicToolbarKey);
   });
 }
 
@@ -181,7 +227,12 @@ Map<String, Object?> performanceDiagnostics(Ref ref) {
       'blurOverride': prefs.blur,
       'animationsOverride': prefs.animations,
       'fluidOverride': prefs.fluid,
+      'progressiveBlurOverride': prefs.progressiveBlur,
+      'textShimmerOverride': prefs.textShimmer,
+      'textScrambleOverride': prefs.textScramble,
+      'dynamicToolbarOverride': prefs.dynamicToolbar,
       'refreshRate': 'max',
+      if (ref.read(operatingSystemProvider) == 'ohos') 'frameCache': prefs.frameCache,
     },
     'defaults': ref.read(performanceDefaultsProvider).toMap(),
   };

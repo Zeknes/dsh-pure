@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds dsh-go APKs. Every APK that goes onto a phone or emulator comes from
+# Builds dsh-pure APKs. Every APK that goes onto a phone or emulator comes from
 # here, dev and release alike: each build gets a fresh versionCode (the build
 # minute, see tooling/build_number.py), so it installs over the previous one and
 # the system refreshes what it cached for the old build (icons included).
@@ -17,14 +17,12 @@
 #   -n, --build-number N             use 2..2100000000 instead of the build minute (never lower than installed)
 #   --build-name X.Y.Z               version name instead of app/pubspec.yaml's
 #   --keep-daemon                    leave the Gradle daemon running afterwards
-#   --beta                           embed the beta channel token (internal builds only)
+#   --side                           test build that installs next to the released app
+#                                    (package ...dsh_pure.test, named DSH Pure 测试, own data)
+#   --run                            local preview (package ...dsh_pure.run, named DSH Run)
 #   --dry-run                        print what would run
 #
 # The version name comes from app/pubspec.yaml; its `+N` is only a placeholder.
-# Public release builds ask GitHub only. `--beta` embeds the beta channel token
-# (lib/update/update_config.dart) for internal builds; the token file is
-# ~/keys/dshgo-beta-channel.token (mode 600), DSH_BETA_TOKEN_FILE points
-# elsewhere. Never printed, never part of a public release.
 # This script takes no machine locks; callers add their own.
 set -euo pipefail
 
@@ -32,10 +30,10 @@ ROOT=$(CDPATH= cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 APP="$ROOT/app"
 OUT="$APP/build/app/outputs/flutter-apk"
 
-usage() { sed -n '2,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 die() { echo "build-apk: $*" >&2; exit 1; }
 
-flavor=arm64 mode=release target='' code='' name='' dry=0 keep_daemon=0 want_beta=0
+flavor=arm64 mode=release target='' code='' name='' dry=0 keep_daemon=0 side=0 run=0
 extra=()
 while (($#)); do
   case "$1" in
@@ -49,7 +47,8 @@ while (($#)); do
     --build-name) name=${2:?--build-name needs a version}; shift 2 ;;
     --build-name=*) name=${1#*=}; shift ;;
     --keep-daemon) keep_daemon=1; shift ;;
-    --beta) want_beta=1; shift ;;
+    --side) side=1; shift ;;
+    --run) run=1; shift ;;
     --dry-run) dry=1; shift ;;
     -h | --help) usage; exit 0 ;;
     --) shift; extra=("$@"); break ;;
@@ -93,20 +92,8 @@ when=$(python3 "$ROOT/tooling/build_number.py" --decode "$code" 2>/dev/null || e
 
 platform_of() { case "$1" in arm64) echo android-arm64 ;; x64) echo android-x64 ;; esac; }
 
-# Beta channel token: handed to flutter in a JSON file (600, shredded on exit),
-# so it never shows up in the commands printed here.
-beta_file=${DSH_BETA_TOKEN_FILE-$HOME/keys/dshgo-beta-channel.token}
-beta_json="$APP/build/.beta-channel.json"
-beta=0
-# Public builds never carry the channel token: a stale beta feed would outrank
-# the GitHub release in the update checker (that is how 1.0.4 stayed "latest").
-if ((want_beta)) && [[ ! -s $beta_file ]]; then
-  die "--beta needs a token file ($beta_file)"
-fi
-if ((want_beta)) && [[ $mode == release && -n $beta_file && -s $beta_file ]]; then
-  bits=$(stat -c %a "$beta_file")
-  [[ $bits == 600 || $bits == 400 ]] || die "$beta_file is mode $bits; chmod 600 it"
-  beta=1
+if ((run && side)); then
+  die "--run cannot be combined with --side"
 fi
 
 commands=()
@@ -114,12 +101,23 @@ for f in "${flavors[@]}"; do
   cmd=(flutter build apk "--$mode" --flavor "$f" --target-platform "$(platform_of "$f")"
     --build-name "$name" --build-number "$code" "--dart-define=DSH_APP_VERSION=$name+$code")
   [[ -n $target ]] && cmd+=(-t "$target")
-  ((beta)) && cmd+=("--dart-define-from-file=$beta_json")
   cmd+=("${extra[@]}")
   commands+=("$(printf '%q ' "${cmd[@]}")")
 done
 
-echo "dsh-go $name ($code, $when) · $mode · ${flavors[*]}$( ((beta)) && echo ' · beta channel')"
+# Side/run builds: own package (app/android/app/build.gradle.kts).
+if ((run)); then
+  [[ $mode == release ]] || die "--run is for release builds"
+  export DSH_RUN_BUILD=1
+  unset DSH_SIDE_BUILD
+elif ((side)); then
+  [[ $mode == release ]] || die "--side is for release builds"
+  export DSH_SIDE_BUILD=1
+  unset DSH_RUN_BUILD
+else
+  unset DSH_SIDE_BUILD DSH_RUN_BUILD
+fi
+echo "dsh-pure $name ($code, $when) · $mode · ${flavors[*]}$( ((side)) && echo ' · side (dsh_pure.test)')$( ((run)) && echo ' · run (dsh_pure.run)')"
 if ((dry)); then
   for c in "${commands[@]}"; do echo "(cd app && ${c% })"; done
   ((keep_daemon)) || echo "(cd app/android && ./gradlew --stop)"
@@ -137,25 +135,29 @@ if ! command -v flutter >/dev/null 2>&1; then
   [[ -f $ROOT/tooling/env.sh ]] && source "$ROOT/tooling/env.sh"
   command -v flutter >/dev/null 2>&1 || die "flutter is not on PATH"
 fi
+# A HarmonyOS build's plugin overrides must never reach an APK.
+[[ ! -e "$ROOT/app/pubspec_overrides.yaml" ]] || die "app/pubspec_overrides.yaml is left over from a HarmonyOS build; remove it"
 
 stop_daemon() {
   ((keep_daemon)) && return 0
   (cd "$APP/android" && ./gradlew --stop -q >/dev/null 2>&1) || true
 }
-drop_beta() { [[ -f $beta_json ]] && shred -u "$beta_json" 2>/dev/null || rm -f "$beta_json"; }
-trap 'drop_beta; stop_daemon' EXIT
-if ((beta)); then
-  mkdir -p "$APP/build"
-  (umask 077; python3 -c 'import json, sys; print(json.dumps({"DSH_BETA_CHANNEL_TOKEN": open(sys.argv[1]).read().strip()}))' \
-    "$beta_file" >"$beta_json")
-fi
+trap stop_daemon EXIT
 
-# libtawcroot.so for the opt-in tawcroot launch method, from the pinned tawc commit.
+# libtawcroot.so for the tawcroot launch method (the default where available), from the pinned tawc commit.
 # Release builds must carry it; other builds go on without it (the option shows unavailable).
 if ! python3 -I "$ROOT/runtime/tawcroot/build.py"; then
   [[ $mode == release ]] && die "tawcroot: libtawcroot.so did not build"
   rm -rf "$ROOT/runtime/out-tawcroot" # never package an older build's library
   echo "build-apk: building without libtawcroot.so; the tawcroot launch option will be unavailable" >&2
+fi
+
+# libdsh-pty.so for interactive root PTY sessions (unlocked only by a host-root plugin).
+# Release builds must carry it; other builds go on without it (PTY reports ptyHelperNotBundled).
+if ! python3 -I "$ROOT/runtime/root-pty/build.py"; then
+  [[ $mode == release ]] && die "root-pty: libdsh-pty.so did not build"
+  rm -rf "$ROOT/runtime/out-root-pty"
+  echo "build-apk: building without libdsh-pty.so; interactive root PTY will be unavailable" >&2
 fi
 
 # aapt2 to read back what was built (optional).
@@ -174,9 +176,9 @@ for i in "${!flavors[@]}"; do
   (cd "$APP" && eval "${commands[$i]}")
   apk="$OUT/app-$f-$mode.apk"
   [[ -f $apk ]] || die "$f: no APK at $apk"
-  # R8 renaming what ONNX Runtime's JNI looks up by name aborts the app when a call starts.
+  # A missing Flutter registrant crashes startup; renamed ONNX JNI classes crash calls.
   if [[ $mode == release ]]; then
-    python3 -I "$ROOT/tooling/check_apk_jni.py" "$apk" || die "$f: see proguard-rules.pro"
+    python3 -I "$ROOT/tooling/check_apk_jni.py" "$apk" || die "$f: check flutter pub get and proguard-rules.pro"
   fi
   if [[ -n $aapt2 ]]; then
     badge=$("$aapt2" dump badging "$apk" 2>/dev/null | sed -n '/^package:/p' || true)
@@ -187,5 +189,5 @@ for i in "${!flavors[@]}"; do
 done
 
 echo
-echo "dsh-go $name ($code, $when)"
+echo "dsh-pure $name ($code, $when)"
 for apk in "${built[@]}"; do echo "  ${apk#"$ROOT/"}"; done

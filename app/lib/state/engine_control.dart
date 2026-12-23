@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../runtime/runtime_bridge.dart';
 import '../runtime/runtime_state.dart';
+import 'android_features.dart' show operatingSystemProvider;
 
 /// Multi-step engine actions built on [localRuntimeProvider].
 ///
@@ -18,8 +19,10 @@ abstract final class EngineControl {
   static Future<bool> restart(ProviderContainer container, {EngineMode? mode}) => _restart(container, mode: mode);
 
   static Future<bool> _restart(ProviderContainer container, {EngineMode? mode}) async {
+    final status = container.read(localRuntimeProvider).status;
+    if (status.rootMaintenanceEnabled) return false;
     final runtime = container.read(localRuntimeProvider.notifier);
-    final phase = container.read(localRuntimeProvider).status.phase;
+    final phase = status.phase;
     if (phase == RuntimePhase.running || phase == RuntimePhase.starting || phase == RuntimePhase.stopping) {
       if (!await _stopAndWait(container)) return false;
     }
@@ -31,9 +34,35 @@ abstract final class EngineControl {
     return true;
   }
 
+  /// Toggles SAF workspace sharing; allowed while the engine is running.
+  static Future<void> setWorkspaceShare(ProviderContainer container, {required bool enabled}) =>
+      container.read(runtimeBridgeProvider).setWorkspaceShare(enabled);
+
+  /// Toggles Ubuntu rootfs maintenance mode.
+  /// Enabling first stops the engine cleanly and waits for exit; disabling can
+  /// optionally request a fresh start right after the lock clears.
+  static Future<void> setRootMaintenance(
+    ProviderContainer container, {
+    required bool enabled,
+    bool restartAfterDisable = false,
+  }) async {
+    if (enabled) {
+      if (!await _stopAndWait(container)) throw PlatformException(code: 'runtime_not_stopped');
+      await container.read(runtimeBridgeProvider).setRootMaintenance(true);
+      return;
+    }
+    await container.read(runtimeBridgeProvider).setRootMaintenance(false);
+    if (restartAfterDisable) {
+      await container.read(localRuntimeProvider.notifier).start();
+    }
+  }
+
   /// Changes the local index mode only after stopping, then requests a start
   /// in the existing normal/safe profile. A rejected stop or write cannot start.
   static Future<void> setWorkspaceRecovery(ProviderContainer container, {required bool enabled}) async {
+    if (container.read(localRuntimeProvider).status.rootMaintenanceEnabled) {
+      throw PlatformException(code: 'root_maintenance_active');
+    }
     if (!await _stopAndWait(container)) throw PlatformException(code: 'runtime_not_stopped');
     await container.read(runtimeBridgeProvider).setWorkspaceRecovery(enabled);
     if (!await _restart(container)) {
@@ -41,9 +70,12 @@ abstract final class EngineControl {
     }
   }
 
-  /// Starts the engine unless it is already starting or running.
+  /// Starts the engine unless it is already starting, running, or locked by
+  /// rootfs maintenance mode.
   static Future<void> ensureStarted(ProviderContainer container) async {
-    final phase = container.read(localRuntimeProvider).status.phase;
+    final status = container.read(localRuntimeProvider).status;
+    if (status.rootMaintenanceEnabled) return;
+    final phase = status.phase;
     if (phase == RuntimePhase.installed || phase == RuntimePhase.error) {
       await container.read(localRuntimeProvider.notifier).start();
     }
@@ -51,10 +83,22 @@ abstract final class EngineControl {
 
   /// Whether the launch-time auto start should run. After two failures in a row with
   /// automatic safe mode turned off, the failure card waits for the user instead.
-  /// In every other case `start()` itself picks the right mode, so callers need
-  /// nothing else.
+  /// Rootfs maintenance mode also holds launch-time auto start until turned off.
   static bool shouldAutoStart(RuntimeStatus status) =>
+      !status.rootMaintenanceEnabled &&
       !(status.safeState == SafeModeState.off && !status.autoSafe && status.strikes >= 2);
+
+  /// What the launch-time start goes by. A run that merely didn't end cleanly
+  /// (HarmonyOS, [RuntimeFailure.causeUnknown]: the system reclaiming the app
+  /// reads the same) doesn't stop the next one until [shouldAutoStart] says so.
+  static bool startsAtLaunch(RuntimeStatus status) {
+    final unclean =
+        status.phase == RuntimePhase.error &&
+        status.error == null &&
+        status.failure?.kind == FailureKind.killed &&
+        status.failure!.causeUnknown;
+    return (status.phase == RuntimePhase.installed || unclean) && shouldAutoStart(status);
+  }
 
   /// Stops before renaming home-level files, then starts the safe profile.
   static Future<void> enterSafeMode(ProviderContainer container, {List<String> moveAside = const []}) async {
@@ -81,7 +125,9 @@ abstract final class EngineControl {
         status.phase == RuntimePhase.starting ||
         status.phase == RuntimePhase.stopping;
     // Only a currently running safe profile may keep running during this write.
-    final safeRunning = status.inSafeMode && status.phase == RuntimePhase.running;
+    // OH must observe the embedded Node's exit even when its safe profile runs.
+    final safeRunning =
+        status.inSafeMode && status.phase == RuntimePhase.running && container.read(operatingSystemProvider) != 'ohos';
     if (busy && !safeRunning && !await _stopAndWait(container)) {
       throw PlatformException(code: 'runtime_not_stopped');
     }
@@ -90,6 +136,25 @@ abstract final class EngineControl {
       throw PlatformException(code: 'runtime_not_stopped_after_recovery');
     }
     return changed;
+  }
+
+  /// Disables enabled third-party bundles in profile `web`, then starts in normal mode.
+  static Future<List<String>> disableThirdPartyPlugins(ProviderContainer container) async {
+    final status = container.read(localRuntimeProvider).status;
+    final busy =
+        status.phase == RuntimePhase.running ||
+        status.phase == RuntimePhase.starting ||
+        status.phase == RuntimePhase.stopping;
+    final safeRunning =
+        status.inSafeMode && status.phase == RuntimePhase.running && container.read(operatingSystemProvider) != 'ohos';
+    if (busy && !safeRunning && !await _stopAndWait(container)) {
+      throw PlatformException(code: 'runtime_not_stopped');
+    }
+    final disabled = await container.read(runtimeBridgeProvider).disableThirdPartyPlugins();
+    if (!await _restart(container, mode: EngineMode.normal)) {
+      throw PlatformException(code: 'runtime_not_stopped_after_recovery');
+    }
+    return disabled;
   }
 
   static Future<bool> _stopAndWait(ProviderContainer container) async {

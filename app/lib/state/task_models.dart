@@ -74,7 +74,7 @@ class TaskRun {
 /// Something waiting on the person: an approval or a question.
 @immutable
 class TaskPending {
-  const TaskPending({required this.host, required this.sessionId, required this.key, this.question = false});
+  const TaskPending({required this.host, required this.sessionId, required this.key, this.question = false, this.approvable = false, this.detail});
 
   final HostRef host;
 
@@ -84,6 +84,8 @@ class TaskPending {
   /// The request's identity (its eventId).
   final String key;
   final bool question;
+  final bool approvable;
+  final String? detail;
 
   String get id => '${host.kind.name}:${host.id}|$sessionId|$key';
 
@@ -95,10 +97,10 @@ class TaskPending {
       other.host == host &&
       other.sessionId == sessionId &&
       other.key == key &&
-      other.question == question;
+      other.question == question && other.approvable == approvable && other.detail == detail;
 
   @override
-  int get hashCode => Object.hash(host, sessionId, key, question);
+  int get hashCode => Object.hash(host, sessionId, key, question, approvable, detail);
 }
 
 /// The conversation the chat page shows.

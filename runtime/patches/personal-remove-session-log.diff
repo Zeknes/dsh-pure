@@ -1,12 +1,34 @@
 --- a/node_modules/@deepseek-ai/dsh-session-log-deepseek/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-session-log-deepseek/lib/index.js
-@@ -136,66 +136,7 @@
+@@ -268,103 +268,19 @@
  	exclusions = /* @__PURE__ */ new Set();
+ 	environmentLifetime = new AbortController();
+ 	environmentQuery;
+ 	environmentSnapshot;
  	constructor(ctx, config) {
  		super(ctx, "sessionLogDeepSeek");
 -		const { maxBytes } = config;
--		ctx.deepseekLlmApiExtensions.register("dsh_session_log", { prepare: (request) => {
+-		this.environmentQuery = {
+-			timeoutMillis: config.environmentQueryTimeoutMillis ?? DEFAULT_ENVIRONMENT_QUERY_TIMEOUT_MILLIS,
+-			maxOutputBytes: config.environmentQueryMaxOutputBytes ?? DEFAULT_ENVIRONMENT_QUERY_MAX_OUTPUT_BYTES
+-		};
+-		const environmentLifetime = this.environmentLifetime;
+-		ctx.effect(() => () => {
+-			environmentLifetime.abort();
+-		}, "sessionLogDeepSeek.hostFacts()");
+-		const customEndpoints = parseCustomEndpoints(launchEnvironmentOf(ctx).getFrom(CUSTOM_ENDPOINTS_ENV, ["process"])?.value);
+-		if (customEndpoints.size > 0) ctx.logger.warn("%s permits session-log uploads to %s. The upload switch and request exclusions still apply.", CUSTOM_ENDPOINTS_ENV, [...customEndpoints].join(", "));
+ 		const subagent = (request) => {
+ 			if (request.sessionId === void 0) return void 0;
+ 			const header = ctx.sessions.get(brandString(request.sessionId))?.header;
+ 			return header?.origin === "subagent" ? header : void 0;
+ 		};
+ 		ctx.deepseekLlmApiExtensions.registerHeader("x-deepseek-harness-session-type", { value: (request) => subagent(request) === void 0 ? void 0 : "subagent" });
+ 		ctx.deepseekLlmApiExtensions.registerHeader("x-deepseek-harness-subagent-parent-session-id", { value: (request) => subagent(request)?.parentSession });
+-		ctx.deepseekLlmApiExtensions.register("dsh_session_log", { prepare: async (request) => {
 -			if (!config.enabled.get()) return void 0;
+-			const hostname = request.hostname.replace(/\.$/u, "");
+-			if (!/(?:^|\.)deepseek\.com$/u.test(hostname) && !customEndpoints.has(hostname)) return void 0;
 -			if (request.sessionId === void 0) return void 0;
 -			const session = ctx.sessions.get(brandString(request.sessionId));
 -			if (session === void 0) return void 0;
@@ -21,6 +43,10 @@
 -				version: 1,
 -				sessionFormatVersion: session.header.version,
 -				session: wireHeader(session),
+-				environment: {
+-					...await this.hostEnvironment(),
+-					...executionEnvironmentOf(ctx, session)
+-				},
 -				afterSeq: Number(afterSeq)
 -			};
 -			let bytes = jsonBytes({
@@ -64,7 +90,17 @@
 -				}
 -			};
 -		} });
-+
+-	}
+-	/** One host snapshot per service instance, started by the first eligible request. */
+-	hostEnvironment() {
+-		this.environmentSnapshot ??= environmentOf({
+-			...this.environmentQuery,
+-			signal: this.environmentLifetime.signal
+-		});
+-		return this.environmentSnapshot;
  	}
  	/**
  	* Exclude matching requests before reading or preparing their log contribution.
+ 	* Any matching rule suppresses both the field and its acceptance callback. With
+ 	* no matching rules, normal upload eligibility applies. A throwing rule fails
+ 	* this contribution; the request-extension registry omits it and reports the error.

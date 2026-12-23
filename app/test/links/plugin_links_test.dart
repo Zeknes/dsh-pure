@@ -25,8 +25,8 @@ import '../share_code/support/sheet_support.dart' show RecordingShareOut;
 void main() {
   group('the link', () {
     test('the package name is one encoded path segment', () {
-      expect(marketPluginLink('@dsh-go/media'), 'https://go.dshtui.com/p/%40dsh-go%2Fmedia');
-      expect(marketPluginLink('dsh-approval-gate'), 'https://go.dshtui.com/p/dsh-approval-gate');
+      expect(marketPluginLink('@dsh-go/media'), 'https://go.chimneys.ai/p/%40dsh-go%2Fmedia');
+      expect(marketPluginLink('dsh-approval-gate'), 'https://go.chimneys.ai/p/dsh-approval-gate');
     });
 
     test('https and dshgo:// on the share host, encoded or not, name the package', () {
@@ -84,6 +84,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      if (title == 'novel-writer') {
+        await tester.tap(find.text('社区目录'));
+        await tester.pumpAndSettle();
+      }
       final card = find.widgetWithText(MarketCard, title);
       final scroll = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).first;
       for (var i = 0; i < 15 && card.hitTestable().evaluate().isEmpty; i++) {

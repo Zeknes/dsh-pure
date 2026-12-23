@@ -24,6 +24,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../media/gallery.dart';
 import '../../../media/video.dart';
@@ -425,7 +426,7 @@ class _MediaCellState extends ConsumerState<MediaCell> {
 
   Future<void> _menu(BuildContext context, ImageProvider provider) async {
     final l10n = context.l10n;
-    HapticFeedback.mediumImpact();
+    Feel.press();
     final item = _item;
     final prompt = widget.meta.promptToCopy;
     final picked = await showAppSheetMenu(
@@ -761,7 +762,7 @@ class _MediaActionRowState extends ConsumerState<MediaActionRow> {
       onPressed: onPressed == null || busy
           ? null
           : () {
-              HapticFeedback.lightImpact();
+              Feel.tap();
               onPressed();
             },
       style: style,
@@ -865,18 +866,23 @@ Future<void> saveMediaItems(BuildContext context, WidgetRef ref, String sessionI
   final media = ref.read(mediaChannelProvider);
   final files = ref.read(artifactFilesProvider);
   var saved = 0;
+  var backedOut = false;
   String? failure;
   for (final item in pictures) {
     try {
       await saveToGallery(media, await mediaItemBytes(ref, sessionId, item), name: item.name);
       saved++;
     } on GallerySaveException catch (e) {
+      // Backed out of the system's window: stop asking, and nothing to report for it.
+      backedOut = e.code == 'cancelled';
+      if (backedOut) break;
       failure ??= e.code;
     } catch (_) {
       failure ??= 'failed';
     }
   }
   for (final item in videos) {
+    if (backedOut) break;
     try {
       final file = await files.materialize(
         sessionId,
@@ -885,13 +891,15 @@ Future<void> saveMediaItems(BuildContext context, WidgetRef ref, String sessionI
       await media.saveVideoFile(file.path, name: item.name);
       saved++;
     } on PlatformException catch (error) {
+      // Backed out of HarmonyOS's album window: stop asking, nothing to report.
+      if (saveWindowDismissed(error)) break;
       failure ??= error.code;
     } catch (_) {
       failure ??= 'failed';
     }
   }
   if (saved > 0) {
-    HapticFeedback.lightImpact();
+    Feel.tap();
     messenger?.showBriefNotice(videos.isEmpty ? l10n.mediaSavedCount(saved) : l10n.mediaSavedFilesCount(saved));
   }
   if (failure != null) {

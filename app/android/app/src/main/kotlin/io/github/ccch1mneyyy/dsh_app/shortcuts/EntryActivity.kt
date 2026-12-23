@@ -29,6 +29,7 @@ class EntryActivity : Activity() {
                     action = ShortcutsPlugin.ACTION_ENTRY
                     putExtra(ShortcutsPlugin.EXTRA_KIND, kind)
                     screenshot?.let { putExtra(ShortcutsPlugin.EXTRA_PATH, it.path) }
+                    intent.getStringExtra(ShortcutsPlugin.EXTRA_DRAFT)?.let { putExtra(ShortcutsPlugin.EXTRA_DRAFT, it) }
                     intent.getStringExtra(EXTRA_SESSION)?.let { putExtra(ShortcutsPlugin.EXTRA_SESSION, it) }
                     intent.getStringExtra(EXTRA_HOST)?.let { putExtra(ShortcutsPlugin.EXTRA_HOST, it) }
                     putExtra(ShortcutsPlugin.EXTRA_TOKEN, ShortcutsPlugin.token)
@@ -68,16 +69,16 @@ class EntryActivity : Activity() {
         fun newChat(context: Context): Intent = Intent(context, EntryActivity::class.java).setAction(ACTION_NEW_CHAT)
 
         fun voice(context: Context): Intent = Intent(context, EntryActivity::class.java).setAction(ACTION_VOICE)
-
         fun openApp(context: Context): Intent = Intent(context, EntryActivity::class.java).setAction(ACTION_OPEN_APP)
 
         fun screenshot(context: Context, path: String): Intent =
             Intent(context, EntryActivity::class.java).setAction(ACTION_SCREENSHOT).putExtra(EXTRA_PATH, path)
 
-        fun openChat(context: Context, sessionId: String, host: String?): Intent =
+        fun openChat(context: Context, sessionId: String, host: String?, draftId: String? = null): Intent =
             Intent(context, EntryActivity::class.java).setAction(ACTION_OPEN_CHAT).apply {
                 putExtra(EXTRA_SESSION, sessionId)
                 if (host != null) putExtra(EXTRA_HOST, host)
+                if (draftId != null) putExtra(ShortcutsPlugin.EXTRA_DRAFT, draftId)
             }
     }
 }

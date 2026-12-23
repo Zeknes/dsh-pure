@@ -4,8 +4,12 @@
 // `flutter test --update-goldens test/features/features_pages_test.dart`.
 
 import 'package:dsh_app/runtime/runtime_state.dart';
+import 'package:dsh_app/l10n/l10n.dart';
+import 'package:dsh_app/state/android_features.dart';
 import 'package:dsh_app/state/connection_state.dart';
+import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/features_state.dart';
+import 'package:dsh_app/state/schedule_editor_state.dart' show deviceTimeZoneProvider;
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_app/ui/remote/remote_screen.dart';
@@ -26,6 +30,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../chat/support/harness.dart';
+import '../phone/support.dart' show FixedActiveHost;
 import '../plugins/support/fake_plugin_host.dart';
 import '../shell/golden_harness.dart' show FakeRuntime, runningStatus;
 
@@ -204,6 +209,35 @@ Future<void> _pump(
 
 void main() {
   setUpAll(loadTestFonts);
+
+  group('自动化任务 on HarmonyOS', () {
+    final note = lookupL10n(AppLocale.zhCN).harmonySchedulesLocal;
+
+    Future<void> schedules(WidgetTester tester, {required String os, HostRef host = HostRef.local}) => _pump(
+      tester,
+      SchedulesPage(now: _now),
+      overrides: [
+        ..._fixed(),
+        operatingSystemProvider.overrideWithValue(os),
+        activeHostProvider.overrideWith(() => FixedActiveHost(host)),
+      ],
+    );
+
+    testWidgets('on-device tasks only fire while the app runs, and it says so', (tester) async {
+      await schedules(tester, os: 'ohos');
+      expect(find.text(note), findsOneWidget);
+    });
+
+    testWidgets('a remote host\'s tasks run regardless', (tester) async {
+      await schedules(tester, os: 'ohos', host: const HostRef.relay('r1'));
+      expect(find.text(note), findsNothing);
+    });
+
+    testWidgets('Android has nothing to add', (tester) async {
+      await schedules(tester, os: 'android');
+      expect(find.text(note), findsNothing);
+    });
+  });
 
   group('全部功能', () {
     testWidgets('native items push their page; web items deep-link', (tester) async {
@@ -400,6 +434,37 @@ void main() {
       expect(find.text('任务已删除'), findsOneWidget);
     });
 
+    testWidgets('立即运行 uses schedule/run for a target-based task, never a second prompt', (tester) async {
+      final task = ScheduleTask.fromJson({
+        'id': 'target',
+        'kind': 'daily',
+        'title': '日报提醒',
+        'prompt': '写日报',
+        'target': {'kind': 'session', 'sessionId': 's1'},
+        'time': '09:00',
+        'timeZone': 'Asia/Shanghai',
+        'status': 'active',
+      })!;
+      carrier.handlers['schedule/run'] = (_) => {'id': task.id};
+      await _pump(
+        tester,
+        ScheduleDetailPage(task: task, now: _now),
+        overrides: [
+          ...live(),
+          schedulesProvider.overrideWith((ref) async => [task]),
+          scheduleHistoryProvider.overrideWith((ref, _) async => ScheduleHistory(runs: [])),
+          deviceTimeZoneProvider.overrideWith((ref) async => 'Asia/Shanghai'),
+        ],
+      );
+      await _reveal(tester, find.text('立即运行'));
+      await tester.tap(find.text('立即运行'));
+      await pumpFrames(tester);
+      expect(carrier.argsOf('schedule/run').single, {
+        'request': {'id': 'target'},
+      });
+      expect(carrier.argsOf('session/prompt'), isEmpty);
+    });
+
     testWidgets('权限: current via /permission, default via settings', (tester) async {
       carrier.handlers['permissionPresets/catalog'] = (_) => {
         'options': [
@@ -497,26 +562,29 @@ void main() {
       });
     });
 
-    testWidgets('后台任务: stop asks, then kills', (tester) async {
-      carrier.handlers['job/kill'] = (_) => {'outcome': 'requested'};
-      await _pump(
-        tester,
-        JobsPage(sessionId: 's1', now: _now),
-        overrides: [...live(), jobsProvider.overrideWith((ref, id) => Stream.value(_jobs))],
-      );
-      expect(find.text('进行中'), findsOneWidget);
-      expect(find.text('已结束 · 2'), findsOneWidget);
-      await tester.tap(find.text('npm run dev -- --host 0.0.0.0'));
-      await tester.pumpAndSettle();
-      expect(find.byType(JobOutputPage), findsOneWidget);
-      await tester.tap(find.byTooltip('停止'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, '停止'));
-      await tester.pumpAndSettle();
-      expect(carrier.argsOf('job/kill').single, {
-        'request': {'sessionId': 's1', 'jobId': 'job-1'},
+    for (final outcome in ['requested', 'already-finished']) {
+      testWidgets('后台任务: confirms stop and reports $outcome', (tester) async {
+        carrier.handlers['job/kill'] = (_) => {'outcome': outcome};
+        await _pump(
+          tester,
+          JobsPage(sessionId: 's1', now: _now),
+          overrides: [...live(), jobsProvider.overrideWith((ref, id) => Stream.value(_jobs))],
+        );
+        expect(find.text('进行中'), findsOneWidget);
+        expect(find.text('已结束 · 2'), findsOneWidget);
+        await tester.tap(find.text('npm run dev -- --host 0.0.0.0'));
+        await tester.pumpAndSettle();
+        expect(find.byType(JobOutputPage), findsOneWidget);
+        await tester.tap(find.byTooltip('停止'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, '停止'));
+        await tester.pumpAndSettle();
+        expect(find.text('任务已经结束了'), outcome == 'already-finished' ? findsOneWidget : findsNothing);
+        expect(carrier.argsOf('job/kill').single, {
+          'request': {'sessionId': 's1', 'jobId': 'job-1'},
+        });
       });
-    });
+    }
   });
 
   for (final brightness in Brightness.values) {

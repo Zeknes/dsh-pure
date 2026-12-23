@@ -3,6 +3,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../feel/feel.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'pressable.dart';
@@ -31,7 +32,7 @@ import 'status_chip.dart';
 ///   leading: OverviewGlyph(AppIcons.phoneControl, tint: 6),
 ///   title: const Text('手机操控'),
 ///   subtitle: const Text('可以操作手机'),
-///   trailing: Switch(value: on, onChanged: ...),   // 不传且有 onTap 时画箭头
+///   trailing: Switch.adaptive(value: on, onChanged: ...),   // 不传且有 onTap 时画箭头
 ///   onTap: ...,
 ///   footer: OverviewFooter(tone: StatusTone.ok, text: '无障碍已开启'),
 ///   onFooterTap: ...,
@@ -113,7 +114,7 @@ class _OverviewCardState extends State<OverviewCard> {
 
     Widget tappable(Widget child, VoidCallback? onTap) => onTap == null
         ? child
-        : InkWell(onTap: onTap, splashFactory: rowSplash(context), highlightColor: highlight, child: child);
+        : InkWell(onTap: feelTap(onTap), splashFactory: rowSplash(context), highlightColor: highlight, child: child);
 
     Widget chevron() => const OverviewChevron();
 

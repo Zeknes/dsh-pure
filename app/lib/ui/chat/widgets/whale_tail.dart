@@ -9,6 +9,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+
 /// DeepSeek 官方蓝。浅色玻璃上约 3.9–4.3:1(图形的 3:1 线以上)。
 const deepSeekBlue = Color(0xFF4D6BFE);
 
@@ -77,6 +78,13 @@ abstract final class WhaleSprites {
       rethrow;
     }
   }();
+
+  /// 测试用:回到还没加载的样子。
+  @visibleForTesting
+  static void reset() {
+    _atlas = null;
+    _loading = null;
+  }
 
   static Future<WhaleAtlas> _load(AssetBundle bundle) async {
     final json = jsonDecode(await bundle.loadString(manifest)) as Map<String, Object?>;
@@ -226,6 +234,7 @@ class WhaleTailState extends State<WhaleTail> with SingleTickerProviderStateMixi
       _repaint.value++;
     }
   }
+
 
   void _onTick(Duration elapsed) {
     final atlas = _atlas;

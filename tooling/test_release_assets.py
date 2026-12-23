@@ -193,7 +193,7 @@ class DeltaTest(unittest.TestCase):
         old, new = apk(self.dir / "old.apk", 1), apk(self.dir / "new.apk", 2, libapp_seed=1)
         with contextlib.redirect_stdout(io.StringIO()):
             patch = patch_from(old, "1.0.7+10311844", new, "1.0.8", self.dir / "out")
-        name = "dsh-go-1.0.8-from-1.0.7-arm64.dshdelta"
+        name = "dsh-pure-1.0.8-from-1.0.7-arm64.dshdelta"
         path = self.dir / "out" / name
         self.assertEqual(patch, {"from": sha(old), "fromVersion": "1.0.7+10311844", "name": name, "size": path.stat().st_size, "sha256": sha(path)})
         self.assertLess(patch["size"], 0.1 * new.stat().st_size)

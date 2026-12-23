@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../state/agent_backend_state.dart' show activeAgentBackendProvider;
 import '../../state/bots_state.dart';
 import '../../state/sessions_state.dart';
 import '../common/app_sheet.dart' show groupTitleStyle;
@@ -38,7 +39,10 @@ class AllFeaturesPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final sessionId = ref.watch(currentSessionProvider);
+    final dshAvailable = ref.watch(dshFeaturesAvailableProvider);
+    final sessionId = !dshAvailable || ref.watch(activeAgentBackendProvider) != null
+        ? null
+        : ref.watch(currentSessionProvider);
     final title = sessionId == null
         ? null
         : ref.watch(sessionsProvider).value?.where((s) => s.sessionId == sessionId).firstOrNull?.projections.title;
@@ -56,7 +60,8 @@ class AllFeaturesPage extends ConsumerWidget {
       title: l10n.catalogAllFeatures,
       subtitle: Text(l10n.catalogAllFeaturesSubtitle),
       children: [
-        _ConversationCard(sessionId: sessionId, title: (title?.trim().isNotEmpty ?? false) ? title!.trim() : null),
+        if (dshAvailable)
+          _ConversationCard(sessionId: sessionId, title: (title?.trim().isNotEmpty ?? false) ? title!.trim() : null),
         for (final section in all) ...[
           FeatureGroupLabel(section.title),
           TileGrid(
@@ -97,7 +102,7 @@ class AllFeaturesPage extends ConsumerWidget {
       fit: StackFit.expand,
       children: [
         page,
-        const Positioned(left: 0, top: 0, child: SeatProbe()),
+        if (dshAvailable) const Positioned(left: 0, top: 0, child: SeatProbe()),
       ],
     );
   }

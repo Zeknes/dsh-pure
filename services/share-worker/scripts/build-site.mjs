@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 // Builds public/, the Worker's static assets, from the site pages: the files
 // and the headers each is served with (public/_headers). Cloudflare serves
-// them without running the Worker (wrangler.jsonc assets); the Worker only
-// serves the viewer, with the headers this writes to src/generated/pages.ts.
+// them without running the Worker (wrangler.jsonc assets); the Worker handles the plugin market and release redirect.
 // A page's CSP is its own <meta> policy plus frame-ancestors (which a <meta>
 // policy can't carry). Runs before every `wrangler dev` / `wrangler deploy`.
 //
 // Input (made by app/tool/make_replay_viewer.py):
-//   site/build/share/c.html       the hosted viewer → public/c.html (the Worker serves it at /c/<id>)
-//   site/build/share/*            the landing page  → public/share/* (at /share/)
+//   site/build/share/             shared site icons
 // Input (static, in the repo):
 //   site/home/dist/*              the home page     → public/* (index.html at /, its
 //                                 files at their own paths: /app.js, /assets/…)

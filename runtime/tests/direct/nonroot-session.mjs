@@ -37,10 +37,13 @@ export function apply(ctx) {
       const id = randomUUID();
       const filename = `/root/workspace/nonroot-${id}.txt`;
       const content = `Direct non-root tool round trip: ${id}\n`;
-      const write = await tools.execute({ callId: `${id}:write`, name: 'write', agent,
-        arguments: { file_path: filename, content }, signal: AbortSignal.timeout(5000) });
-      const read = await tools.execute({ callId: `${id}:read`, name: 'read', agent,
-        arguments: { file_path: filename }, signal: AbortSignal.timeout(5000) });
+      async function call(name, args) {
+        const batch = await tools.execute({ agent, signal: AbortSignal.timeout(5000),
+          calls: [{ id: `${id}:${name}`, name, arguments: JSON.stringify(args) }] });
+        return batch.results[0].result;
+      }
+      const write = await call('write', { file_path: filename, content });
+      const read = await call('read', { file_path: filename });
       return { sessionId: agent.id, headerCwd: agent.session.header.cwd, effectiveCwd: cwd,
         uid: process.getuid(), euid: process.geteuid(), filename,
         physicalFilename: `${root}${filename}`, content, write, read };

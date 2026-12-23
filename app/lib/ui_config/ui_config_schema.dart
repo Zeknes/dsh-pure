@@ -153,6 +153,7 @@ abstract final class UiSchema {
     'account',
     'remote',
     'phone',
+    'system-actions',
     'engine',
     'diagnostics',
     'new-chat',

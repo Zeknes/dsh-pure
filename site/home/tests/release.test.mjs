@@ -32,10 +32,12 @@ test('交付模板阻止正式发布，并明确指出未填字段', async () =>
   const report = await validateConfig(template(), dist);
   for (const field of ['author.id', 'repository.url', 'repository.label', 'download']) assert(report.errors.some(item => item.startsWith(field)));
 });
-test('当前配置可以正式发布，二维码文件存在', async () => {
+test('个人版仅从 GitHub Releases 获取安装包', async () => {
   const report = await validateConfig(original, dist);
   assert.deepEqual(report.errors, []);
-  assert.equal(original.download.qrImage, 'assets/author/download-qr-v2.png');
+  assert.equal(original.download.url, 'https://github.com/Zeknes/dsh-pure/releases');
+  assert.equal(original.download.altUrl, '');
+  assert.equal(original.download.qrImage, '');
 });
 test('只填下载直链、品牌头像和空贡献者都合法，不要求二维码', async () => {
   const report = await validateConfig(filled(), dist);
@@ -109,11 +111,13 @@ test('生成静态分享标签并转义内容，删除封面不会遗留旧图�
   assert(updated.endsWith('<body>不改正文</body>'));
   assert.equal(applyMetadata(updated, { ...metadata, shareImage: '' }), updated);
 });
-test('交付首页元信息与默认配置一致，Star 气泡是指向仓库的链接', async () => {
+test('首页使用 Pure 元信息和仓库，去掉求 Star 气泡', async () => {
   const html = await readFile(resolve(dist, 'index.html'), 'utf8');
   assert.equal(applyMetadata(html, original.metadata), html);
-  assert(html.includes('<a class="star-callout" aria-disabled="true">'));
-  assert(html.includes('<span class="callout-count" id="star-count" hidden></span>'));
+  assert(html.includes('DSH <span>Pure</span>'));
+  assert.equal(original.repository.url, 'https://github.com/Zeknes/dsh-pure');
+  assert(!html.includes('star-callout'));
+  assert(!html.includes('star-count'));
 });
 
 async function fixture(t) {

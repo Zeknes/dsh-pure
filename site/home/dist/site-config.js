@@ -6,34 +6,32 @@ window.DSH_GO_CONFIG = {
   // 分享元信息：填写后执行 npm run prepare:publish，写入静态 HTML。
   // 不更换品牌时保留标题、描述；siteUrl 填最终完整网址，目录网址以 / 结尾。
   metadata: {
-    title: "DSH Go · 万物皆插件，随身而行",
-    description: "DSH Go，由 DSH-TUI 作者 ccchimneyyy 精心打造的非官方 DeepSeek Harness 移动应用。万物皆插件，现在随身而行。",
-    siteUrl: "https://go.dshtui.com/",
+    title: "DSH Pure · 万物皆插件，随身而行",
+    description: "DSH Pure 是基于 DSH Go 的独立个人分支，在手机上使用 DeepSeek Harness、本机终端和远程主机。",
+    siteUrl: "https://go.chimneys.ai/",
     shareImage: "assets/author/share.png", // 可选：本站图片或完整 HTTPS 图片地址，推荐 1200×630 PNG/JPEG
-    shareImageAlt: "DSH Go 的手机和平板界面：把 DeepSeek Harness 装进口袋"
+    shareImageAlt: "DSH Pure 的手机和平板界面：把 DeepSeek Harness 装进口袋"
   },
   author: {
     avatar: "assets/dsh-go.svg", // 换成 assets/author/avatar.png
-    id: "ccch1mneyyy",
-    message: "DSH Go 是由 DSH-TUI 作者 ccchimneyyy 精心打造的非官方 DeepSeek Harness 手机客户端。我们希望把「万物皆插件」的体验带到手机上，让灵感不受地点限制。"
+    id: "Zeknes",
+    message: "DSH Pure 是基于 ccch1mneyyy 的 DSH Go 的个人分支，保留本机引擎、远程主机和插件市场。"
   },
   download: {
-    label: "下载 DSH Go",
+    label: "下载 DSH Pure",
     platform: "Android 8.0+",
-    title: "获取 DSH Go",
-    description: "DSH Go 1.0 已发布，支持 Android 8.0 及以上的手机。下载页列出了当前可用的下载线路。",
-    qrImage: "assets/author/download-qr-v2.png", // 内容是下面的 url；改 url 时要重新生成并换文件名
-    qrNote: "扫码打开下载页",
-    url: "https://go.dshtui.com/download", // 下载入口：下载页，在微信、QQ 里会提示换浏览器
-    urlLabel: "打开下载页",
-    altUrl: "https://github.com/ccch1mneyyy/dsh-go/releases/latest", // 第二个入口：GitHub Releases 最新版本，空值隐藏
-    altLabel: "从 GitHub 下载"
+    title: "获取 DSH Pure",
+    description: "DSH Pure 是独立个人分支，安装包和更新仅在 GitHub Releases 发布。",
+    qrImage: "",
+    qrNote: "",
+    url: "https://github.com/Zeknes/dsh-pure/releases",
+    urlLabel: "打开 GitHub Releases",
+    altUrl: "",
+    altLabel: ""
   },
-  // 代码框和 Star 气泡都链接到这里；气泡上的 Star 数由本站的 /api/github/stars
-  // 提供（services/share-worker/src/github.ts，固定查 ccch1mneyyy/dsh-go）。
   repository: {
-    label: "github / ccch1mneyyy / dsh-Go", // 整行文字均可修改
-    url: "https://github.com/ccch1mneyyy/dsh-Go"
+    label: "github / Zeknes / dsh-pure",
+    url: "https://github.com/Zeknes/dsh-pure"
   },
   // 三行从右向左滚动。每项可指定 row: 1、2 或 3；省略则轮流分配。
   // name 只用于无平台链接的姓名。平台对象的 label 是对应平台显示名。

@@ -3,13 +3,15 @@
 //
 //   share sheet        a lone `.dshgo` file or a share link → the share-code
 //                      importer (as if opened); a hosted conversation link →
-//                      its replay; anything
+//                      its replay; a lone character card → 酒馆; anything
 //                      else → 新对话 with the text and attachments in the
 //                      composer, not sent
 //   launcher shortcut  新对话 / 语音输入 → 新对话 (listening) · a recent
 //                      conversation → that conversation, on its host
 //   Quick Settings     新对话
 //   pet screenshot     新对话 with the image attached, focused and unsent
+//   companion phone    back to her room when the task was asked for there;
+//   task               otherwise the app as it was
 //   a file opened with the app that no feature claims → 新对话 with it attached
 //
 // and keeps the launcher's recent conversations current. Bridges:
@@ -28,10 +30,12 @@ import '../../l10n/l10n.dart';
 import '../../links/app_links.dart';
 import '../../links/launcher_entries.dart';
 import '../../links/share_intake.dart';
+import '../../state/android_features.dart';
 import '../../state/attachments.dart';
 import '../../state/compose_inbox.dart';
 import '../../state/draft_store.dart';
 import '../../state/hosts_state.dart';
+import '../../state/phone_skill_draft_target.dart';
 import '../../state/sessions_state.dart';
 import '../common/discard_guard.dart';
 
@@ -50,6 +54,8 @@ class _SystemEntryHostState extends ConsumerState<SystemEntryHost> {
   StreamSubscription<IncomingShare>? _shares;
   StreamSubscription<LauncherEntry>? _entries;
   VoidCallback? _offFiles;
+  int _entryGeneration = 0;
+  int _lastDraftEntry = 0;
 
   @override
   void initState() {
@@ -78,18 +84,42 @@ class _SystemEntryHostState extends ConsumerState<SystemEntryHost> {
       ref.read(appLinksProvider).add(Uri.file(file.path));
       return;
     }
+    // Android's native side keeps only a few unread shares, dropping the oldest
+    // as the next arrives, with no way to say one is still wanted: read it now.
+    final os = ref.read(operatingSystemProvider);
+    if (os != 'ohos' && os != 'ios') {
+      final request = await ComposeRequest.fromShare(share, heldBytes: _heldDraftBytes);
+      if (mounted) await _compose(request);
+      return;
+    }
+    // HarmonyOS's and iOS's inboxes hold a batch until it is used. Read after
+    // the answer: shares arriving behind an unanswered 「放弃修改？」 wait in the
+    // cache, not in memory.
+    await _showChat();
+    if (!mounted) return ComposeRequest.discardShare(share);
     final request = await ComposeRequest.fromShare(share, heldBytes: _heldDraftBytes);
-    if (mounted) await _compose(request);
+    if (mounted) ref.read(composeInboxProvider.notifier).push(request);
   }
 
   /// Bytes the draft this arrival lands in already holds; share loading checks
   /// the message's whole budget before buffering anything.
   int get _heldDraftBytes {
-    final draft = ref.read(draftStoreProvider).drafts[ref.read(currentSessionProvider) ?? 'new'];
+    // iOS shares always merge into the new-chat draft, even when another
+    // conversation is selected. Its attachments own the pre-read budget.
+    final key = ref.read(operatingSystemProvider) == 'ios' ? 'new' : ref.read(currentSessionProvider) ?? 'new';
+    final draft = ref.read(draftStoreProvider).drafts[key];
     return totalAttachmentBytes(draft?.attachments ?? const []);
   }
 
   Future<void> _onEntry(LauncherEntry entry) async {
+    final generation = ++_entryGeneration;
+    var selection = entry is OpenChatEntry && entry.draftId != null
+        ? ref.read(currentSessionProvider.notifier).selectionRevision
+        : null;
+    if (selection != null) _lastDraftEntry = generation;
+    bool current() => mounted && generation >= _lastDraftEntry &&
+        (selection == null ||
+            (generation == _entryGeneration && ref.read(currentSessionProvider.notifier).selectionRevision == selection));
     switch (entry) {
       case NewChatEntry(:final voice, :final text):
         // The microphone opens only for an app on screen; the shortcut's
@@ -108,18 +138,35 @@ class _SystemEntryHostState extends ConsumerState<SystemEntryHost> {
         );
         await _untilResumed();
         if (mounted) await _compose(request);
-      case OpenChatEntry(:final host, :final sessionId):
-        if (!await _showChat() || !mounted) return;
-        final hosts = ref.read(hostsProvider);
-        if (host.kind == HostKind.ssh && hosts.loaded && hosts.sshById(host.id) == null) {
-          // Its host was removed since the shortcut was made.
-          ref.read(composeInboxProvider.notifier).push(ComposeRequest(problems: [appL10n.shellChatGone]));
-          return;
+      case OpenChatEntry(:final host, :final sessionId, :final draftId):
+        if (!await _showChat(current: current) || !current()) return;
+        if (host.kind == HostKind.ssh) {
+          final selection = ref.read(currentSessionProvider.notifier).selectionRevision;
+          await ref.read(hostsProvider.notifier).ready;
+          if (!mounted || generation != _entryGeneration) return;
+          if (ref.read(currentSessionProvider.notifier).selectionRevision != selection) return;
+          final hosts = ref.read(hostsProvider);
+          if (hosts.sshById(host.id) == null) {
+            final problem = hosts.loaded ? appL10n.shellChatGone : appL10n.commonFailedTryAgain;
+            ref.read(composeInboxProvider.notifier).push(ComposeRequest(problems: [problem]));
+            return;
+          }
         }
         // Always select the host: it also stops a pending restore of the last
         // one from switching away on a cold start (as notification taps do).
+        if (draftId != null && !ref.read(activeHostProvider).isLocal && ref.read(currentSessionProvider) != null) {
+          final previousHost = ref.read(activeHostProvider);
+          final session = ref.read(currentSessionProvider.notifier)..select(null);
+          selection = session.selectionRevision;
+          await WidgetsBinding.instance.endOfFrame;
+          if (!mounted) return;
+          if (!current() || ModalRoute.isCurrentOf(context) == false || ref.read(activeHostProvider) != previousHost) return;
+        }
         ref.read(activeHostProvider.notifier).select(host);
         ref.read(currentSessionProvider.notifier).select(sessionId);
+        if (draftId != null || ref.exists(phoneSkillDraftTargetProvider)) {
+          ref.read(phoneSkillDraftTargetProvider.notifier).open(sessionId, draftId);
+        }
     }
   }
 
@@ -152,15 +199,19 @@ class _SystemEntryHostState extends ConsumerState<SystemEntryHost> {
   /// with unsaved edits open, it still lands there, ready for when they're
   /// back.
   Future<void> _compose(ComposeRequest request) async {
-    await _showChat();
-    if (mounted) ref.read(composeInboxProvider.notifier).push(request);
+    final revealed = await _showChat();
+    if (!mounted) return;
+    // Siri dictation needs the visible composer. Keeping an edit page open
+    // cancels this voice request; text and files may still wait in its draft.
+    if (!revealed && request.voice && ref.read(operatingSystemProvider) == 'ios') return;
+    ref.read(composeInboxProvider.notifier).push(request);
   }
 
   /// Back to the chat: pages and sheets above it closed (unsaved edits only
   /// with the person's say-so), the drawer pushed away. False when they chose
   /// to stay.
-  Future<bool> _showChat() async {
-    if (!mounted || !await DiscardGuard.confirmLeave(context) || !mounted) {
+  Future<bool> _showChat({bool Function()? current}) async {
+    if (!mounted || !await DiscardGuard.confirmLeave(context) || !mounted || current?.call() == false) {
       return false;
     }
     widget.onReveal?.call(false);

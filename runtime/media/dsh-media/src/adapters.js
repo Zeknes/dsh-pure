@@ -1,7 +1,7 @@
 // Provider wire protocols. Every endpoint and model whitelist lives in the catalog.
 // No retry of creation: a lost response can already be a charged operation.
-import { CATALOG } from './config.js';
-import { requestBytes, parseMediaUrl } from './http.js';
+import { CATALOG, modelAllowedOnUrl } from './config.js';
+import { prepareHttpRequest, parseMediaUrl } from './http.js';
 import { checkAbort, fail } from './errors.js';
 
 const taskId = value => {
@@ -26,9 +26,11 @@ export function providerEndpoint(service, suffix) {
 export function createDescriptor(request, refs = []) {
   const { service, model, prompt, n = 1, aspect, quality, seconds, resolution } = request;
   const profile = service.profile;
+  if (!modelAllowedOnUrl(model, service.baseUrl)) fail('invalid_request');
   const size = request.size ?? model.aspectSizes?.[aspect];
   const spec = CATALOG.profiles[profile];
-  const path = spec?.path ?? (refs.length ? '/images/edits' : '/images/generations');
+  const path = (refs.length && spec?.editPath) ? spec.editPath
+    : spec?.path ?? (refs.length ? '/images/edits' : '/images/generations');
   let body;
   const headers = {};
   if (profile.startsWith('openai-')) {
@@ -41,8 +43,22 @@ export function createDescriptor(request, refs = []) {
   } else if (profile === 'ark-image') {
     body = { model: model.id, prompt, size: size ?? model.sizes[0], response_format: 'url', ...(refs.length ? { image: refs[0] } : {}) };
   } else if (profile === 'ali-wan-image') {
+    const parameters = { n, size: (size ?? model.sizes[0]).replace('x', '*') };
+    if (/^wan/iu.test(model.id)) parameters.enable_sequential = false;
     body = { model: model.id, input: { messages: [{ role: 'user', content: [...refs.map(image => ({ image })), { text: prompt }] }] },
-      parameters: { n, size: (size ?? model.sizes[0]).replace('x', '*'), enable_sequential: false } };
+      parameters };
+  } else if (profile === 'zhipu-image') {
+    body = { model: model.id, prompt, size: size ?? model.sizes[0], ...(quality ? { quality } : {}) };
+  } else if (profile === 'minimax-image') {
+    body = { model: model.id, prompt, n, response_format: 'url',
+      ...(aspect ? { aspect_ratio: aspect } : {}),
+      ...(quality ? { area: quality.toUpperCase() } : {}),
+      ...(refs.length ? { images: refs.map(image_url => ({ image_url })) } : {}) };
+  } else if (profile === 'xai-image') {
+    body = { model: model.id, prompt, n, response_format: 'url',
+      ...(aspect ? { aspect_ratio: aspect } : {}),
+      ...(quality ? { resolution: quality } : {}),
+      ...(refs.length ? { image: { url: refs[0], type: 'image_url' } } : {}) };
   } else if (profile === 'silicon-image') {
     body = { model: model.id, prompt, ...(size ? { image_size: size } : model.sizes[0] ? { image_size: model.sizes[0] } : {}), ...(refs.length ? { image: refs[0] } : {}) };
   } else if (profile === 'ark-video') {
@@ -50,9 +66,31 @@ export function createDescriptor(request, refs = []) {
       duration: seconds ?? model.durations[0], resolution: resolution ?? model.resolutions[0], ratio: refs.length ? 'adaptive' : aspect ?? '16:9' };
   } else if (profile === 'ali-video') {
     headers['X-DashScope-Async'] = 'enable';
-    body = { model: model.id, input: { prompt, ...(refs.length ? { media: [{ type: 'first_frame', url: refs[0] }] } : {}) },
-      parameters: { duration: seconds ?? model.durations[0], resolution: (resolution ?? model.resolutions[0]).toUpperCase(),
-        ...(!refs.length ? { ratio: aspect ?? '16:9' } : {}), prompt_extend: false } };
+    const isHappyHorse = model.id.startsWith('happyhorse-');
+    const isHappyHorseR2v = isHappyHorse && model.id.endsWith('-r2v');
+    const isHappyWan = model.id === 'happywan' || model.id.startsWith('happywan-');
+    const isWan3 = model.id.startsWith('wan3.');
+    const mediaType = isHappyHorseR2v ? 'reference_image' : 'first_frame';
+    const parameters = {
+      duration: seconds ?? model.durations[0],
+      resolution: (resolution ?? model.resolutions[0]).toUpperCase(),
+    };
+    if (isHappyWan) {
+      parameters.reference_task_type = 'auto';
+      parameters.ratio = aspect ?? (refs.length ? 'adaptive' : '16:9');
+      parameters.watermark = false;
+    } else if (isWan3) {
+      parameters.ratio = aspect ?? (refs.length ? 'adaptive' : '16:9');
+      parameters.prompt_extend = false;
+    } else if (isHappyHorse) {
+      if (isHappyHorseR2v || !refs.length) parameters.ratio = aspect ?? '16:9';
+      parameters.watermark = false;
+    } else {
+      if (!refs.length) parameters.ratio = aspect ?? '16:9';
+      parameters.prompt_extend = false;
+    }
+    body = { model: model.id, input: { prompt, ...(refs.length ? { media: [{ type: mediaType, url: refs[0] }] } : {}) },
+      parameters };
   } else if (profile === 'silicon-video') {
     body = { model: model.id, prompt, image_size: model.videoSizes[aspect] ?? model.defaultSize, ...(refs.length ? { image: refs[0] } : {}) };
   } else fail('invalid_request');
@@ -62,7 +100,8 @@ export function createDescriptor(request, refs = []) {
 function errorStatus(status, value, failedTaskReceipt = false) {
   if (status === 401 || status === 403) fail('authentication');
   if (status === 429) fail('rate_limit');
-  if (['DataInspectionFailed', 'InputTextSensitiveContentDetected', 'InputImageSensitiveContentDetected', 'OutputImageSensitiveContentDetected', 'OutputVideoSensitiveContentDetected', 'content_policy_violation', 'moderation_blocked'].includes(value?.code ?? value?.error?.code)) fail('policy');
+  const code = String(value?.code ?? value?.error?.code ?? '');
+  if (['DataInspectionFailed', 'InputTextSensitiveContentDetected', 'InputImageSensitiveContentDetected', 'OutputImageSensitiveContentDetected', 'OutputVideoSensitiveContentDetected', 'content_policy_violation', 'moderation_blocked', '1026', '1027', '1301'].includes(code)) fail('policy');
   if (status < 200 || status >= 300 || (value?.error && !failedTaskReceipt) || value?.code) fail('provider');
 }
 export function normalizeImages(profile, value, n) {
@@ -71,7 +110,7 @@ export function normalizeImages(profile, value, n) {
   if (profile === 'silicon-image') rows = value?.images;
   if (!Array.isArray(rows) || rows.length !== n || rows.some(row => !row || row.error || row.is_image_safe === false
     || (typeof row.url === 'string') === (typeof row.b64_json === 'string'))) fail('response');
-  return rows.map(({ url, b64_json }) => url !== undefined ? { url } : { b64_json });
+  return rows.map(({ url, b64_json }) => typeof url === 'string' ? { url } : { b64_json });
 }
 export function normalizeTask(profile, value, expectedId) {
   let id, state, url;
@@ -89,41 +128,61 @@ export function normalizeTask(profile, value, expectedId) {
   return { taskId: id, state, ...(state === 'succeeded' ? { url } : {}) };
 }
 
-export function createMediaClient({ transport = requestBytes, queryTimeoutMs = 30_000 } = {}) {
+export function createMediaClient({ transport, queryTimeoutMs = 30_000 } = {}) {
   if (!Number.isSafeInteger(queryTimeoutMs) || queryTimeoutMs < 1 || queryTimeoutMs > 30_000) fail('invalid_request');
-  async function send(service, descriptor, secret, { signal, maxResponseBytes = 32 * 1024 * 1024, timeoutMs = 180_000 } = {}, queryId) {
+  async function prepareSend(service, descriptor, secret, { signal, maxResponseBytes = 32 * 1024 * 1024, timeoutMs = 180_000 } = {}, queryId) {
     checkAbort(signal);
     const url = providerEndpoint(service, descriptor.path);
     parseMediaUrl(url); // Test transports rewrite a validated production URL internally.
     const timer = AbortSignal.timeout(timeoutMs);
     const active = signal ? AbortSignal.any([signal, timer]) : timer;
     const body = descriptor.body === undefined ? undefined : Buffer.from(JSON.stringify(descriptor.body));
-    let response;
-    try { response = await transport(url, { method: descriptor.method, headers: { authorization: 'Bearer ' + secret,
-      'content-type': 'application/json', accept: 'application/json', 'accept-encoding': 'identity', ...descriptor.headers }, body, signal: active, maxBytes: maxResponseBytes }); } catch (error) {
+    const options = { method: descriptor.method, headers: { authorization: 'Bearer ' + secret,
+      'content-type': 'application/json', accept: 'application/json', 'accept-encoding': 'identity', ...descriptor.headers }, body, signal: active, maxBytes: maxResponseBytes };
+    const rethrow = error => {
       if (timer.aborted && !signal?.aborted) fail('timeout');
       throw error;
-    }
-    checkAbort(active);
-    let value;
-    try { value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(response.body)); } catch { errorStatus(response.status); fail('response'); }
-    errorStatus(response.status, value, service.profile === 'ark-video' && queryId !== undefined
-      && value?.id === queryId && value?.status === 'failed');
-    return value;
-  }
-  return {
-    async create(request, refs, secret, options) {
+    };
+    const perform = transport === undefined
+      ? await prepareHttpRequest(url, options).catch(rethrow)
+      : () => transport(url, options);
+    return async () => {
+      let response;
+      try { response = await perform(); } catch (error) { rethrow(error); }
+      checkAbort(active);
       let value;
-      try { value = await send(request.service, createDescriptor(request, refs), secret, options); }
-      catch (error) {
-        if (['authentication', 'rate_limit', 'policy', 'invalid_request', 'unsafe_url'].includes(error?.code)) throw error;
-        fail('submission_unknown');
-      }
-      try {
+      try { value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(response.body)); } catch { errorStatus(response.status); fail('response'); }
+      errorStatus(response.status, value, service.profile === 'ark-video' && queryId !== undefined
+        && value?.id === queryId && value?.status === 'failed');
+      return value;
+    };
+  }
+  async function send(...args) {
+    return (await prepareSend(...args))();
+  }
+  async function createFrom(request, perform) {
+    let value;
+    try { value = await perform(); }
+    catch (error) {
+      if (['authentication', 'rate_limit', 'policy', 'invalid_request', 'unsafe_url'].includes(error?.code)) throw error;
+      fail('submission_unknown');
+    }
+    try {
       if (request.model.kind === 'image') return { images: normalizeImages(request.service.profile, value, request.n) };
       const profile = request.service.profile;
       return { taskId: taskId(profile === 'ark-video' ? value?.id : profile === 'ali-video' ? value?.output?.task_id : value?.requestId) };
-      } catch { fail('submission_unknown'); }
+    } catch { fail('submission_unknown'); }
+  }
+  return {
+    async create(request, refs, secret, options) {
+      return createFrom(request, () => send(request.service, createDescriptor(request, refs), secret, options));
+    },
+    async prepareCreate(request, refs, secret, options) {
+      // Custom transports remain behind the caller's submission gate.
+      const perform = transport === undefined
+        ? await prepareSend(request.service, createDescriptor(request, refs), secret, options)
+        : () => send(request.service, createDescriptor(request, refs), secret, options);
+      return () => createFrom(request, perform);
     },
     async query(request, id, secret, options) {
       taskId(id);

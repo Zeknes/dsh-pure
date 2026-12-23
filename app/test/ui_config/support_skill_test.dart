@@ -23,6 +23,7 @@ void main() {
     final skill = bundle.skillMd;
     // Where the facts are, for both launch modes.
     expect(skill, contains('dsh-app/diagnostics.md'));
+    expect(skill, contains('https://github.com/Zeknes/dsh-pure/releases'));
     // Symptoms the person actually reports.
     for (final topic in ['卡顿', '发热', '连不上', '安全模式', '更新装不上', '插件', '手机操控']) {
       expect(skill, contains(topic), reason: topic);

@@ -2,7 +2,7 @@
 // person may look for, in one table. A row takes its title from here (the
 // `spot:` of SettingsTile and friends), so the page and the index can't drift
 // apart; search, page links (`dshgo://open/<id>`) and the guide's paths all
-// read the same entries. docs/design/settings-ia.md §4.5.
+// read the same entries.
 //
 // Pure data: no page widgets here (they are in settings_pages.dart), so any
 // row can import it.
@@ -33,7 +33,7 @@ enum SpotCondition {
   /// Only while 手机操控 is on.
   phoneControlOn,
 
-  /// The native chat takes the question.
+  /// Not in 网页模式 (the native chat takes the question).
   nativeUi,
 
   /// Only when the host's engine has the setting.
@@ -59,15 +59,20 @@ enum SpotCondition {
 enum SettingsPageId {
   hub,
   models,
+  agentChannels,
   permission,
   personalization,
   replyPrefs,
   agentPresets,
   phone,
   phoneAppRules,
+  phoneAlwaysAllow,
   phoneAndroidShell,
   phoneDnd,
+  phoneSkills,
   phoneUnlocks,
+  systemActions,
+  linuxEnvironment,
   webSearch,
   media,
   plugins,
@@ -80,7 +85,6 @@ enum SettingsPageId {
   background,
   systemAccess,
   privacy,
-  sharedLinks,
   engine,
   remote,
   engineParams,
@@ -112,10 +116,14 @@ class SettingsPageMeta {
     this.parent = SettingsPageId.hub,
     this.group,
     this.keywords,
+    this.ohosKeywords,
     this.freq = Freq.low,
     this.links = const [],
     this.condition,
     this.row = true,
+    this.androidOnly = false,
+    this.ohosOnly = false,
+    this.iosToo = false,
   });
 
   final SettingsPageId id;
@@ -129,6 +137,9 @@ class SettingsPageMeta {
 
   /// Comma-separated synonyms and old names (search_{zh,en}.arb).
   final Label? keywords;
+
+  /// In place of [keywords] where they name what HarmonyOS doesn't have.
+  final Label? ohosKeywords;
   final Freq freq;
 
   /// `dshgo://open/<id>` names, old ones included.
@@ -139,6 +150,14 @@ class SettingsPageMeta {
   /// it, and search still finds it.
   final bool row;
 
+  /// Android's own (androidSystemFeaturesProvider), and so is all that is on
+  /// or under it ([SettingsIndex.androidOnly]).
+  final bool androidOnly;
+
+  /// HarmonyOS's own, where Android has a page of its own for the same idea.
+  final bool ohosOnly;
+  final bool iosToo;
+
   /// The row on [parent] that opens this page.
   late final SettingSpot entry = SettingSpot(
     'page:${id.name}',
@@ -146,9 +165,13 @@ class SettingsPageMeta {
     title: title,
     group: group,
     keywords: keywords,
+    ohosKeywords: ohosKeywords,
     freq: freq,
     opens: id,
     condition: condition,
+    androidOnly: androidOnly,
+    ohosOnly: ohosOnly,
+    iosToo: iosToo,
   );
 }
 
@@ -160,12 +183,18 @@ class SettingSpot {
     required this.title,
     this.group,
     this.keywords,
+    this.ohosKeywords,
     this.freq = Freq.low,
     this.link,
     this.condition,
     this.opens,
     this.field,
     this.altTitle,
+    this.ohosTitle,
+    this.androidOnly = false,
+    this.ohosOnly = false,
+    this.iosToo = false,
+    this.iosLacks = false,
   });
 
   /// Stable, unique: `phone-confirm`, `page:phone`.
@@ -180,6 +209,9 @@ class SettingSpot {
 
   /// Comma-separated synonyms and old names (search_{zh,en}.arb).
   final Label? keywords;
+
+  /// In place of [keywords] where they name what HarmonyOS doesn't have.
+  final Label? ohosKeywords;
   final Freq freq;
 
   /// `dshgo://open/<link>` opens [page] at this row.
@@ -196,6 +228,25 @@ class SettingSpot {
   /// 恢复正常模式).
   final Label? altTitle;
 
+  /// In place of [title] where the row has another name on HarmonyOS.
+  final Label? ohosTitle;
+
+  /// The title on this OS, for what lists the spot away from its row.
+  Label titleOn({required bool harmony}) => harmony ? ohosTitle ?? title : title;
+
+  /// Android's own, on a page that isn't ([SettingsIndex.androidOnly]).
+  final bool androidOnly;
+
+  /// HarmonyOS's own ([SettingsPageMeta.ohosOnly]).
+  final bool ohosOnly;
+
+  /// One of [androidOnly]'s that iOS has as well: only HarmonyOS goes without.
+  final bool iosToo;
+
+  /// What Android and HarmonyOS have and iOS doesn't (a picture shortcut, the
+  /// refresh rate, the rescue profile).
+  final bool iosLacks;
+
   bool get isEntry => opens != null;
 }
 
@@ -209,7 +260,7 @@ abstract final class SettingsIndex {
   /// Every spot: the rows and each page's entry.
   static final List<SettingSpot> spots = [
     for (final p in _pages)
-      if (p.parent != null && p.id != SettingsPageId.sharedLinks) p.entry,
+      if (p.parent != null) p.entry,
     ..._rows,
   ];
 
@@ -236,6 +287,31 @@ abstract final class SettingsIndex {
 
   /// Every link id the index answers.
   static Set<String> get linkIds => {for (final p in _pages) ...p.links, for (final s in _rows) ?s.link};
+
+  /// Whether [spot] is Android's own: it says so, or a page on its way does.
+  /// Search leaves these out on HarmonyOS (androidSystemFeaturesProvider).
+  static bool androidOnly(SettingSpot spot) => spot.androidOnly || chain(spot.page).any((p) => page(p).androidOnly);
+
+  /// Whether the `dshgo://open/<id>` link [id] leads to something [androidOnly]
+  /// (on [ios], also to what it lacks: [SettingSpot.iosLacks]).
+  static bool androidOnlyLink(String id, {bool ios = false}) {
+    final spot = pageForLink(id)?.entry ?? spotForLink(id);
+    return spot != null && (androidOnly(spot) && !(ios && spot.iosToo) || ios && spot.iosLacks);
+  }
+
+  /// Whether the `dshgo://open/<id>` link [id] leads to what only HarmonyOS has.
+  static bool ohosOnlyLink(String id) => pageForLink(id)?.ohosOnly ?? false;
+
+  /// The link to follow on HarmonyOS for [id]: 系统操作 stands in for 手机操控
+  /// and its 解除限制, whose hard rules it hasn't got, and the permission page
+  /// for 确认方式, which follows it there. Anything else is itself.
+  static String ohosLink(String id) => _ohosLinks[id] ?? id;
+
+  static const _ohosLinks = {
+    'phone': 'system-actions',
+    'phone-unlocks': 'system-actions',
+    'phone-confirm': 'permission',
+  };
 
   /// Pages from the hub down to [id], both included.
   static List<SettingsPageId> chain(SettingsPageId id) {
@@ -288,7 +364,7 @@ const pluginFormPrefix = 'plugin:';
 
 // ── Pages ────────────────────────────────────────────────────────────────────
 
-// The hub's groups, by intent (docs/design/settings-ia.md §4.2).
+// The hub's groups, by intent.
 String _ai(L10n l) => l.hubGroupAi;
 String _abilities(L10n l) => l.hubGroupCapabilities;
 String _look(L10n l) => l.hubSettingsAppearance;
@@ -306,6 +382,15 @@ final _pages = <SettingsPageMeta>[
     keywords: (l) => l.searchKwModels,
     freq: Freq.medium,
     links: const ['models'],
+  ),
+  // Agents' official sign-in or a channel (ModelChannelsPage); reached from
+  // the Agents row and search, no row of its own on the hub.
+  SettingsPageMeta(
+    SettingsPageId.agentChannels,
+    title: (l) => l.modelChannelsTitle,
+    keywords: (l) => l.searchKwAgentChannels,
+    links: const ['agent-channels'],
+    row: false,
   ),
   SettingsPageMeta(
     SettingsPageId.permission,
@@ -344,12 +429,38 @@ final _pages = <SettingsPageMeta>[
     keywords: (l) => l.searchKwPhone,
     freq: Freq.medium,
     links: const ['phone'],
+    androidOnly: true,
+    iosToo: true,
+  ),
+  SettingsPageMeta(
+    SettingsPageId.systemActions,
+    title: (l) => l.systemActionsTitle,
+    group: _abilities,
+    keywords: (l) => l.searchKwSystemActions,
+    freq: Freq.medium,
+    links: const ['system-actions'],
+    ohosOnly: true,
+  ),
+  SettingsPageMeta(
+    SettingsPageId.linuxEnvironment,
+    title: (l) => l.linuxTitle,
+    group: _abilities,
+    keywords: (l) => l.searchKwLinux,
+    freq: Freq.low,
+    links: const ['linux'],
+    ohosOnly: true,
   ),
   SettingsPageMeta(
     SettingsPageId.phoneAppRules,
     title: (l) => l.phoneAppRulesTitle,
     parent: SettingsPageId.phone,
     keywords: (l) => l.searchKwAppRules,
+  ),
+  SettingsPageMeta(
+    SettingsPageId.phoneAlwaysAllow,
+    title: (l) => l.phoneAlwaysAllowTitle,
+    parent: SettingsPageId.phone,
+    keywords: (l) => l.phoneAlwaysAllowSwitchHint,
   ),
   SettingsPageMeta(
     SettingsPageId.phoneAndroidShell,
@@ -362,6 +473,13 @@ final _pages = <SettingsPageMeta>[
     title: (l) => l.phoneDndTitle,
     parent: SettingsPageId.phone,
     keywords: (l) => l.searchKwDnd,
+    condition: SpotCondition.phoneControlOn,
+  ),
+  SettingsPageMeta(
+    SettingsPageId.phoneSkills,
+    title: (l) => l.phoneSkillsTitle,
+    parent: SettingsPageId.phone,
+    keywords: (l) => l.searchKwPhoneSkills,
     condition: SpotCondition.phoneControlOn,
   ),
   SettingsPageMeta(
@@ -426,6 +544,7 @@ final _pages = <SettingsPageMeta>[
     title: (l) => l.voiceSettingsTitle,
     group: _general,
     keywords: (l) => l.searchKwVoice,
+    ohosKeywords: (l) => l.harmonyKwVoice,
     links: const ['voice'],
   ),
   SettingsPageMeta(
@@ -447,6 +566,7 @@ final _pages = <SettingsPageMeta>[
     title: (l) => l.phoneEngineKeepAlive,
     group: _general,
     keywords: (l) => l.searchKwBackground,
+    ohosKeywords: (l) => l.harmonyKwBackground,
     freq: Freq.medium,
     links: const ['background'],
   ),
@@ -455,6 +575,7 @@ final _pages = <SettingsPageMeta>[
     title: (l) => l.accessPageTitle,
     group: _general,
     keywords: (l) => l.searchKwSystemAccess,
+    ohosKeywords: (l) => l.harmonyKwSystemAccess,
     freq: Freq.medium,
     links: const ['system-permissions'],
   ),
@@ -464,13 +585,6 @@ final _pages = <SettingsPageMeta>[
     group: _general,
     keywords: (l) => l.searchKwPrivacy,
     links: const ['privacy'],
-  ),
-  SettingsPageMeta(
-    SettingsPageId.sharedLinks,
-    title: (l) => l.remoteHostedMyLinks,
-    parent: SettingsPageId.privacy,
-    keywords: (l) => l.searchKwSharedLinks,
-    links: const ['shared-links'],
   ),
   // 主机
   SettingsPageMeta(
@@ -577,6 +691,18 @@ abstract final class Spots {
     title: (l) => l.localeTitle,
     keywords: (l) => l.searchKwLanguage,
   );
+
+  // The agents the Host can run (AgentsPage); a row of the hub, not an
+  // indexed page: its rows are whatever the Host has.
+  static final agents = SettingSpot(
+    'agents',
+    page: SettingsPageId.hub,
+    group: _ai,
+    title: (l) => l.agentsTitle,
+    keywords: (l) => l.searchKwAgents,
+  );
+
+  // 模型.
   static final addProvider = SettingSpot(
     'add-provider',
     page: SettingsPageId.models,
@@ -607,12 +733,14 @@ abstract final class Spots {
     keywords: (l) => l.searchKwPhoneFiles,
     link: 'phone-files',
     condition: SpotCondition.localHost,
+    androidOnly: true,
   );
   static final permissionPhoneConfirm = SettingSpot(
     'permission-phone-confirm',
     page: SettingsPageId.permission,
     title: (l) => l.hubPermissionPhoneConfirm,
     keywords: (l) => l.searchKwPhoneConfirmEntry,
+    androidOnly: true,
   );
 
   // 个性化.
@@ -647,12 +775,27 @@ abstract final class Spots {
     keywords: (l) => l.searchKwPhoneAutoCollapse,
     condition: SpotCondition.phoneControlOn,
   );
+  static final phoneEdgeGlow = SettingSpot(
+    'phone-edge-glow',
+    page: SettingsPageId.phone,
+    title: (l) => l.phoneEdgeGlow,
+    keywords: (l) => l.searchKwPhoneEdgeGlow,
+    condition: SpotCondition.phoneControlOn,
+  );
+  static final phoneSystemIsland = SettingSpot(
+    'phone-system-island',
+    page: SettingsPageId.phone,
+    title: (l) => l.phoneSystemIsland,
+    keywords: (l) => l.searchKwPhoneSystemIsland,
+    condition: SpotCondition.phoneControlOn,
+  );
   static final phoneReturn = SettingSpot(
     'phone-return',
     page: SettingsPageId.phone,
     title: (l) => l.phoneReturnAfterDone,
     keywords: (l) => l.searchKwPhoneReturn,
     condition: SpotCondition.phoneControlOn,
+    iosToo: true,
   );
   static final phoneBackgroundGuide = SettingSpot(
     'phone-background-guide',
@@ -694,6 +837,7 @@ abstract final class Spots {
     page: SettingsPageId.appearance,
     title: (l) => l.pluginsColors,
     keywords: (l) => l.searchKwAccent,
+    ohosKeywords: (l) => l.harmonyKwAccent,
   );
   static final tileStyle = SettingSpot(
     'tile-style',
@@ -712,6 +856,7 @@ abstract final class Spots {
     page: SettingsPageId.appearance,
     title: (l) => l.iconShortcutRow,
     keywords: (l) => l.searchKwIconShortcut,
+    iosLacks: true,
   );
   static final launchScreen = SettingSpot(
     'launch-screen',
@@ -726,12 +871,43 @@ abstract final class Spots {
     keywords: (l) => l.searchKwWallpaper,
   );
 
+  // 宠物.
+
   // 界面.
   static final hardwareEnterSends = SettingSpot(
     'hardware-enter-sends',
     page: SettingsPageId.interface,
     title: (l) => l.hubHardwareEnterSends,
     keywords: (l) => l.hubHardwareEnterSendsHint,
+  );
+  static final feelHaptics = SettingSpot(
+    'feel-haptics',
+    page: SettingsPageId.interface,
+    title: (l) => l.feelHaptics,
+    keywords: (l) => l.searchKwFeelHaptics,
+  );
+  static final feelStreamHaptics = SettingSpot(
+    'feel-stream-haptics',
+    page: SettingsPageId.interface,
+    title: (l) => l.feelStreamHaptics,
+    keywords: (l) => l.searchKwFeelHaptics,
+  );
+  // HarmonyOS has no player for them yet (lib/feel/feel.dart).
+  static final feelSounds = SettingSpot(
+    'feel-sounds',
+    page: SettingsPageId.interface,
+    title: (l) => l.feelSounds,
+    keywords: (l) => l.searchKwFeelSounds,
+    androidOnly: true,
+    iosToo: true,
+  );
+  static final feelLaunchSound = SettingSpot(
+    'feel-launch-sound',
+    page: SettingsPageId.interface,
+    title: (l) => l.feelLaunchSound,
+    keywords: (l) => l.searchKwFeelLaunchSound,
+    androidOnly: true,
+    iosToo: true,
   );
   static final quickPanel = SettingSpot(
     'quick-panel',
@@ -745,6 +921,7 @@ abstract final class Spots {
     title: (l) => l.hubTableTint,
     keywords: (l) => l.searchKwTableTint,
   );
+
   // 性能.
   static final blur = SettingSpot(
     'blur',
@@ -763,6 +940,34 @@ abstract final class Spots {
     page: SettingsPageId.performance,
     title: (l) => l.performanceFluid,
     keywords: (l) => l.searchKwFluidMotion,
+    condition: SpotCondition.animationsOn,
+  );
+  static final progressiveBlur = SettingSpot(
+    'progressive-blur',
+    page: SettingsPageId.performance,
+    title: (l) => l.performanceProgressiveBlur,
+    keywords: (l) => l.searchKwMotionDetails,
+    condition: SpotCondition.animationsOn,
+  );
+  static final textShimmer = SettingSpot(
+    'text-shimmer',
+    page: SettingsPageId.performance,
+    title: (l) => l.performanceTextShimmer,
+    keywords: (l) => l.searchKwMotionDetails,
+    condition: SpotCondition.animationsOn,
+  );
+  static final textScramble = SettingSpot(
+    'text-scramble',
+    page: SettingsPageId.performance,
+    title: (l) => l.performanceTextScramble,
+    keywords: (l) => l.searchKwMotionDetails,
+    condition: SpotCondition.animationsOn,
+  );
+  static final dynamicToolbar = SettingSpot(
+    'dynamic-toolbar',
+    page: SettingsPageId.performance,
+    title: (l) => l.performanceDynamicToolbar,
+    keywords: (l) => l.searchKwMotionDetails,
     condition: SpotCondition.animationsOn,
   );
 
@@ -801,7 +1006,9 @@ abstract final class Spots {
     'notify-live',
     page: SettingsPageId.notifications,
     title: (l) => l.liveSettingsSwitch,
+    ohosTitle: (l) => l.harmonyLiveSwitch,
     keywords: (l) => l.searchKwNotifyLive,
+    ohosKeywords: (l) => l.harmonyKwNotifyLive,
   );
   static final notifySystem = SettingSpot(
     'notify-system',
@@ -817,6 +1024,7 @@ abstract final class Spots {
     title: (l) => l.hubSettingsShareConfig,
     keywords: (l) => l.searchKwShareConfig,
   );
+
   // 本机引擎.
   static final autoStart = SettingSpot(
     'auto-start',
@@ -829,6 +1037,7 @@ abstract final class Spots {
     page: SettingsPageId.engine,
     title: (l) => l.phoneSafeAutoSettings,
     keywords: (l) => l.searchKwAutoSafe,
+    androidOnly: true,
   );
   static final safeMode = SettingSpot(
     'safe-mode',
@@ -836,6 +1045,7 @@ abstract final class Spots {
     title: (l) => l.phoneSafeStartSettings,
     altTitle: (l) => l.phoneSafeLeave,
     keywords: (l) => l.searchKwSafeMode,
+    iosLacks: true,
   );
   static final workspaceRecovery = SettingSpot(
     'workspace-recovery',
@@ -843,6 +1053,27 @@ abstract final class Spots {
     title: (l) => l.workspaceRecoveryEnable,
     altTitle: (l) => l.workspaceRecoveryDisable,
     keywords: (l) => l.searchKwWorkspaceRecovery,
+  );
+  static final workspaceShare = SettingSpot(
+    'saf-workspace-share',
+    page: SettingsPageId.engine,
+    title: (l) => l.fileSharingWorkspaceTitle,
+    keywords: (l) => l.searchKwWorkspaceShare,
+    androidOnly: true,
+  );
+  static final rootMaintenance = SettingSpot(
+    'saf-root-maintenance',
+    page: SettingsPageId.engine,
+    title: (l) => l.fileSharingRootMaintenanceTitle,
+    keywords: (l) => l.searchKwRootMaintenance,
+    androidOnly: true,
+  );
+  static final openDocumentsUi = SettingSpot(
+    'saf-open-documents-ui',
+    page: SettingsPageId.engine,
+    title: (l) => l.fileSharingOpenFilesTitle,
+    keywords: (l) => l.searchKwOpenDocumentsUi,
+    androidOnly: true,
   );
   static final engineReset = SettingSpot(
     'engine-reset',
@@ -855,9 +1086,16 @@ abstract final class Spots {
     page: SettingsPageId.engine,
     title: (l) => l.localEnvUninstall,
     keywords: (l) => l.searchKwEngineUninstall,
+    ohosKeywords: (l) => l.harmonyKwEngineUninstall,
   );
 
   // 远程主机.
+  static final pairComputer = SettingSpot(
+    'pair-computer',
+    page: SettingsPageId.remote,
+    title: (l) => l.computerPairEntry,
+    keywords: (l) => l.searchKwPairComputer,
+  );
   static final addSshHost = SettingSpot(
     'add-ssh-host',
     page: SettingsPageId.remote,
@@ -869,6 +1107,13 @@ abstract final class Spots {
     page: SettingsPageId.remote,
     title: (l) => l.remoteAutoConnectOnStartup,
     keywords: (l) => l.searchKwRemoteAutoConnect,
+  );
+
+  static final remoteSessionBackup = SettingSpot(
+    'remote-session-backup',
+    page: SettingsPageId.remote,
+    title: (l) => l.backupTitle,
+    keywords: (l) => l.backupSearchKeywords,
   );
 
   static final remoteCompactHistory = SettingSpot(
@@ -904,6 +1149,7 @@ abstract final class Spots {
     condition: SpotCondition.engineField,
   );
 
+  // 关于 dsh-go.
   static final licenses = SettingSpot(
     'licenses',
     page: SettingsPageId.hub,
@@ -916,6 +1162,7 @@ final _rows = <SettingSpot>[
   Spots.chatTextSize,
   Spots.foldTurns,
   Spots.language,
+  Spots.agents,
   Spots.addProvider,
   Spots.permissionCurrent,
   Spots.permissionDefault,
@@ -925,6 +1172,8 @@ final _rows = <SettingSpot>[
   Spots.phoneA11yRestore,
   Spots.phoneConfirm,
   Spots.phoneAutoCollapse,
+  Spots.phoneEdgeGlow,
+  Spots.phoneSystemIsland,
   Spots.phoneReturn,
   Spots.phoneBackgroundGuide,
   Spots.pluginsMarket,
@@ -937,11 +1186,19 @@ final _rows = <SettingSpot>[
   Spots.launchScreen,
   Spots.wallpaper,
   Spots.hardwareEnterSends,
+  Spots.feelHaptics,
+  Spots.feelStreamHaptics,
+  Spots.feelSounds,
+  Spots.feelLaunchSound,
   Spots.quickPanel,
   Spots.tableTint,
   Spots.blur,
   Spots.animations,
   Spots.fluidMotion,
+  Spots.progressiveBlur,
+  Spots.textShimmer,
+  Spots.textScramble,
+  Spots.dynamicToolbar,
   Spots.notifyEnabled,
   Spots.notifyDone,
   Spots.notifyFailed,
@@ -954,11 +1211,16 @@ final _rows = <SettingSpot>[
   Spots.autoSafe,
   Spots.safeMode,
   Spots.workspaceRecovery,
+  Spots.workspaceShare,
+  Spots.rootMaintenance,
+  Spots.openDocumentsUi,
   Spots.engineReset,
   Spots.engineUninstall,
+  Spots.pairComputer,
   Spots.addSshHost,
   Spots.remoteAutoConnect,
   Spots.remoteCompactHistory,
+  Spots.remoteSessionBackup,
   Spots.subagentDepth,
   Spots.parallelCalls,
   Spots.commandTimeout,

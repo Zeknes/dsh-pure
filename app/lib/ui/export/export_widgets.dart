@@ -105,7 +105,7 @@ class ShareStatusBar extends StatelessWidget {
   final Widget child;
   final String? error;
 
-  /// A quiet line when there is no [error] (a size, a link).
+  /// A quiet line when there is no [error], such as a file size.
   final String? status;
 
   @override
@@ -196,8 +196,6 @@ class ShareToggle extends StatelessWidget {
   }
 }
 
-/// The card at the page's width (the export keeps the card's own size), in a
-/// (「保存图片」); a label too wide shrinks rather than being cut.
 enum ShareActionBusy { saving, sharing }
 
 class ShareActionBar extends StatelessWidget {

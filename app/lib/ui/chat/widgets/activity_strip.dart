@@ -9,6 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/chat_state.dart';
 import '../../../state/run_pulse.dart';
+import '../../../ui_config/ui_config.dart' show UiHideItem, uiHiddenProvider;
+import '../../common/text_shimmer.dart';
 import '../../theme/theme.dart';
 import '../run_info.dart';
 import 'live_clock.dart';
@@ -25,7 +27,7 @@ import 'whale_tail.dart';
 ///
 /// 只订阅 [runActivityOf] 的结果(值相等不重建)和 [RunPulse](换档、压缩
 /// 开始结束时才通知);走秒只重建文字那一段。
-class ActivityStripSlot extends ConsumerStatefulWidget {
+class ActivityStripSlot extends ConsumerWidget {
   const ActivityStripSlot({super.key, required this.sessionId, this.onTap, this.todoProgress = true});
 
   final String sessionId;
@@ -35,14 +37,74 @@ class ActivityStripSlot extends ConsumerStatefulWidget {
   final bool todoProgress;
 
   @override
-  ConsumerState<ActivityStripSlot> createState() => _ActivityStripSlotState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hideStrip = ref.watch(uiHiddenProvider(UiHideItem.activityStrip));
+    final showTokens = !ref.watch(uiHiddenProvider(UiHideItem.tokenCount));
+    final showWhale = !ref.watch(uiHiddenProvider(UiHideItem.whaleTail));
+    final activity = ref.watch(runActivityProvider(sessionId));
+    final pulse = ref.watch(runPulseProvider(sessionId));
+    return ListenableBuilder(
+      listenable: pulse,
+      builder: (context, _) {
+        final compacting = pulse.compactingSince;
+        final shown = hideStrip
+            ? null
+            : (compacting != null ? compactionActivity(ref.read(chatProvider(sessionId)), compacting) : activity);
+        return ActivityStripRise(
+          activity: shown,
+          // 等你时最慢的一档(0),不停下。
+          speedLevel: shown == null || shown.waiting || shown.kind == ActivityKind.stopping ? 0 : pulse.level,
+          tokensPerSecond: () => pulse.tokensPerSecond,
+          onTap: onTap,
+          todoProgress: todoProgress,
+          showTokens: showTokens,
+          showWhale: showWhale,
+        );
+      },
+    );
+  }
 }
 
+/// The activity strip in its place above the composer, for any conversation
+/// (DSH's, an external agent's): [activity] null sinks it, a new one raises it.
+///
 /// 出现时胶囊从输入条背后升起,收起时沉回去:插槽高度跟着动画走(列表的
 /// 底边距随之变化),胶囊本身始终整颗画出、不裁不淡。露在插槽外的下半截
 /// 被后画的输入条盖住,隔着它的毛玻璃只看得到一团模糊,不会和后面的消息
 /// 文字叠在一起,也没有被裁出来的硬边。
-class _ActivityStripSlotState extends ConsumerState<ActivityStripSlot> with SingleTickerProviderStateMixin {
+class ActivityStripRise extends StatefulWidget {
+  const ActivityStripRise({
+    super.key,
+    required this.activity,
+    this.speedLevel = 1,
+    this.tokensPerSecond,
+    this.onTap,
+    this.todoProgress = true,
+    this.showTokens = true,
+    this.showWhale = true,
+  });
+
+  /// Null: nothing runs.
+  final RunActivity? activity;
+
+  /// See [ActivityStrip.speedLevel]; kept from the last activity while it sinks.
+  final int speedLevel;
+  final double Function()? tokensPerSecond;
+  final VoidCallback? onTap;
+
+  /// See [ActivityStrip.todoProgress].
+  final bool todoProgress;
+
+  /// See [ActivityStrip.showTokens].
+  final bool showTokens;
+
+  final bool showWhale;
+
+  @override
+  State<ActivityStripRise> createState() => _ActivityStripRiseState();
+}
+
+class _ActivityStripRiseState extends State<ActivityStripRise> with SingleTickerProviderStateMixin {
   late final AnimationController _rise = AnimationController(vsync: this, duration: AppMotion.standard)
     ..addStatusListener(_onStatus);
   // Sinking decelerates too (not the rise played backwards), in step with
@@ -92,40 +154,32 @@ class _ActivityStripSlotState extends ConsumerState<ActivityStripSlot> with Sing
 
   @override
   Widget build(BuildContext context) {
-    final sessionId = widget.sessionId;
-    final activity = ref.watch(chatProvider(sessionId).select(runActivityOf));
-    final pulse = ref.watch(runPulseProvider(sessionId));
-    return ListenableBuilder(
-      listenable: pulse,
-      builder: (context, _) {
-        final compacting = pulse.compactingSince;
-        final shown = compacting != null ? compactionActivity(ref.read(chatProvider(sessionId)), compacting) : activity;
-        if (shown != null) {
-          _last = shown;
-          // 等你时最慢的一档(0),不停下。
-          _lastLevel = shown.waiting || shown.kind == ActivityKind.stopping ? 0 : pulse.level;
-        }
-        _drive(shown != null);
-        final strip = _last;
-        if (strip == null) return const SizedBox(width: double.infinity);
-        return AnimatedBuilder(
-          animation: _height,
-          builder: (context, child) => Align(alignment: Alignment.topCenter, heightFactor: _height.value, child: child),
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: ActivityStrip(
-                activity: strip,
-                speedLevel: _lastLevel,
-                tokensPerSecond: () => pulse.tokensPerSecond,
-                onTap: shown == null ? null : widget.onTap,
-                todoProgress: widget.todoProgress,
-              ),
-            ),
+    final shown = widget.activity;
+    if (shown != null) {
+      _last = shown;
+      _lastLevel = widget.speedLevel;
+    }
+    _drive(shown != null);
+    final strip = _last;
+    if (strip == null) return const SizedBox(width: double.infinity);
+    return AnimatedBuilder(
+      animation: _height,
+      builder: (context, child) => Align(alignment: Alignment.topCenter, heightFactor: _height.value, child: child),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: ActivityStrip(
+            activity: strip,
+            speedLevel: _lastLevel,
+            tokensPerSecond: widget.tokensPerSecond,
+            onTap: shown == null ? null : widget.onTap,
+            todoProgress: widget.todoProgress,
+            whale: widget.showWhale,
+            showTokens: widget.showTokens,
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
@@ -140,6 +194,7 @@ class ActivityStrip extends StatefulWidget {
     this.whaleColor,
     this.todoProgress = true,
     this.whale = true,
+    this.showTokens = true,
   });
 
   final RunActivity activity;
@@ -159,6 +214,7 @@ class ActivityStrip extends StatefulWidget {
 
   /// 左端的鲸尾。宠物站在胶囊上时收起(位置一起收掉,左右内边距相等)。
   final bool whale;
+  final bool showTokens;
 
   /// 长按后统计显示多久。
   static const statsFor = Duration(seconds: 4);
@@ -250,7 +306,7 @@ class _ActivityStripState extends State<ActivityStrip> {
                         builder: (context, elapsed) => _Line(
                           activity: a,
                           elapsed: elapsed,
-                          stats: _statsTimer == null ? null : _stats(a, widget.tokensPerSecond?.call() ?? 0),
+                          stats: _statsTimer == null ? null : _stats(a, widget.tokensPerSecond?.call() ?? 0, showTokens: widget.showTokens),
                         ),
                       ),
                     ),
@@ -274,11 +330,14 @@ class _ActivityStripState extends State<ActivityStrip> {
   }
 
   /// 长按的那几秒:这一步多久了 + 估算的出字速度。
-  static String _stats(RunActivity a, double tps) {
+  static String? _stats(RunActivity a, double tps, {bool showTokens = true}) {
     final since = a.since;
     final step = since == null ? null : formatClock(LiveElapsed.elapsedSince(since, a.skew));
-    final speed = tps >= 1 ? appL10n.chatTokensPerSecond(tps.round()) : appL10n.chatNoTokensStreaming;
-    return [if (step != null) appL10n.chatCurrentStep(step), speed].join(' · ');
+    final speed = showTokens
+        ? (tps >= 1 ? appL10n.chatTokensPerSecond(tps.round()) : appL10n.chatNoTokensStreaming)
+        : null;
+    final parts = [if (step != null) appL10n.chatCurrentStep(step), ?speed];
+    return parts.isEmpty ? null : parts.join(' · ');
   }
 }
 
@@ -289,6 +348,9 @@ class _Line extends StatelessWidget {
   final RunActivity activity;
   final Duration? elapsed;
   final String? stats;
+
+  // The same activity can return before an older fade finishes.
+  static Widget _fade(Widget child, Animation<double> animation) => FadeTransition(opacity: animation, child: child);
 
   @override
   Widget build(BuildContext context) {
@@ -332,6 +394,7 @@ class _Line extends StatelessWidget {
         Flexible(
           fit: second.isNotEmpty ? FlexFit.tight : FlexFit.loose,
           child: AnimatedSwitcher(
+            transitionBuilder: _fade,
             duration: AppMotion.of(context, AppMotion.quick),
             layoutBuilder: (current, previous) =>
                 Stack(alignment: Alignment.centerLeft, fit: StackFit.passthrough, children: [...previous, ?current]),
@@ -339,7 +402,7 @@ class _Line extends StatelessWidget {
               key: ValueKey('${a.title}\u0000$second'),
               mainAxisSize: second.isNotEmpty ? MainAxisSize.max : MainAxisSize.min,
               children: [
-                Text(a.title, style: titleStyle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                TextShimmer(a.title, style: titleStyle, active: !a.waiting, maxLines: 1, overflow: TextOverflow.ellipsis),
                 if (second.isNotEmpty) ...[
                   const SizedBox(width: 6),
                   Expanded(

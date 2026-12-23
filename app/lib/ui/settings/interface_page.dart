@@ -1,15 +1,12 @@
-// 界面: which home the app opens to (原生 / 网页), the native start page,
-// then everything about the
-// web app — opening it once, its phone layout, and the display and sending
-// preferences the official General settings keep on the host's engine (only
-// the web app reads them; they were 通用设置).
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../desktop/platform.dart';
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
+import '../../state/android_features.dart';
 import '../../state/quick_panel_state.dart';
 import '../../state/settings_state.dart';
 import '../../state/table_tint_state.dart';
@@ -29,6 +26,10 @@ class InterfacePage extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final tableTint = ref.watch(tableTintProvider);
     final quickPanel = ref.watch(quickPanelProvider);
+    final os = ref.watch(operatingSystemProvider);
+    final desktop = isDesktop;
+    // HarmonyOS and Linux desktop have no cue-sound player; keep mobile Linux tests unaffected.
+    final sounds = os != 'ohos' && !(desktop && os == 'linux');
     return AppPage.list(
       title: l10n.hubSettingsInterface,
       children: [
@@ -37,33 +38,92 @@ class InterfacePage extends ConsumerWidget {
           children: [
             SettingsSwitchTile(
               spot: Spots.hardwareEnterSends,
-              subtitle: l10n.hubHardwareEnterSendsHint,
+              title: desktop ? l10n.desktopEnterSends : null,
+              subtitle: desktop ? l10n.desktopEnterSendsHint : l10n.hubHardwareEnterSendsHint,
               value: settings.hardwareEnterSends,
               onChanged: (v) => unawaited(ref.read(settingsProvider.notifier).setHardwareEnterSends(v)),
             ),
           ],
         ),
-        SettingsSection(
-          title: l10n.hubQuickPanel,
-          spot: Spots.quickPanel,
-          children: [
-            SettingsSwitchTile(
-              key: const ValueKey('quick-panel-swipe'),
-              title: l10n.hubQuickPanelSwipe,
-              subtitle: l10n.hubQuickPanelSwipeHint,
-              value: quickPanel.swipe,
-              onChanged: (v) => unawaited(ref.read(quickPanelProvider.notifier).setSwipe(v)),
+        if (!desktop || sounds)
+          ValueListenableBuilder(
+            valueListenable: Feel.prefs,
+            builder: (context, feel, _) => SettingsSection(
+              title: desktop ? l10n.desktopSoundsSection : l10n.feelSection,
+              children: [
+                if (!desktop) ...[
+                  SettingsSwitchTile(
+                    spot: Spots.feelHaptics,
+                    subtitle: l10n.feelHapticsHint,
+                    value: feel.haptics,
+                    onChanged: (v) {
+                      unawaited(Feel.set(feel.copyWith(haptics: v)));
+                      // The tile's own tick came while they were still off (its sound was heard).
+                      if (v) Feel.haptic(Haptic.on);
+                    },
+                  ),
+                  // A rotor motor plays none of the faint, quick beats: say why the row is off.
+                  ValueListenableBuilder<bool>(
+                    valueListenable: Feel.fineMotor,
+                    builder: (context, fine, _) => SettingsSwitchTile(
+                      spot: Spots.feelStreamHaptics,
+                      subtitle: fine ? l10n.feelStreamHapticsHint : l10n.feelStreamHapticsCoarse,
+                      value: feel.haptics && feel.streamHaptics && fine,
+                      onChanged: feel.haptics && fine
+                          ? (v) => unawaited(Feel.set(feel.copyWith(streamHaptics: v)))
+                          : null,
+                    ),
+                  ),
+                ],
+                // HarmonyOS and Linux desktop have no player for them yet.
+                if (sounds) ...[
+                  SettingsSwitchTile(
+                    spot: Spots.feelSounds,
+                    // Android's play on the media stream, iOS's are system sounds (lib/feel/feel.dart).
+                    subtitle: desktop
+                        ? l10n.desktopFeelSoundsHint
+                        : os == 'ios'
+                        ? l10n.feelSoundsHintIos
+                        : l10n.feelSoundsHint,
+                    value: feel.sounds,
+                    onChanged: (v) {
+                      unawaited(Feel.set(feel.copyWith(sounds: v)));
+                      // The tile's own sound came while they were still off (heard if they are loaded).
+                      if (v) Feel.cue(Cue.on);
+                    },
+                  ),
+                  SettingsSwitchTile(
+                    spot: Spots.feelLaunchSound,
+                    subtitle: l10n.feelLaunchSoundHint,
+                    value: feel.sounds && feel.launchSound,
+                    onChanged: feel.sounds ? (v) => unawaited(Feel.set(feel.copyWith(launchSound: v))) : null,
+                  ),
+                ],
+              ],
             ),
-            SettingsTile(
-              key: const ValueKey('quick-panel-items'),
-              title: l10n.hubQuickPanelItems,
-              subtitle: quickPanel.items.isEmpty
-                  ? l10n.hubQuickPanelItemsNone
-                  : quickPanel.items.map((d) => d.label(l10n)).join(l10n.shellListSeparator),
-              onTap: () => unawaited(showQuickPanelItems(context)),
-            ),
-          ],
-        ),
+          ),
+        if (!desktop)
+          SettingsSection(
+            title: l10n.hubQuickPanel,
+            spot: Spots.quickPanel,
+            children: [
+              SettingsSwitchTile(
+                key: const ValueKey('quick-panel-swipe'),
+                title: l10n.hubQuickPanelSwipe,
+                subtitle: l10n.hubQuickPanelSwipeHint,
+                value: quickPanel.swipe,
+                onChanged: (v) => unawaited(ref.read(quickPanelProvider.notifier).setSwipe(v)),
+              ),
+              SettingsTile(
+                key: const ValueKey('quick-panel-items'),
+                title: l10n.hubQuickPanelItems,
+                subtitle: quickPanel.items.isEmpty
+                    ? l10n.hubQuickPanelItemsNone
+                    : quickPanel.items.map((d) => d.label(l10n)).join(l10n.shellListSeparator),
+                onTap: () => unawaited(showQuickPanelItems(context)),
+              ),
+            ],
+          ),
         SettingsSection(
           title: l10n.hubTableTint,
           spot: Spots.tableTint,

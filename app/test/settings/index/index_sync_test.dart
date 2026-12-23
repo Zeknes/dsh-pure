@@ -6,6 +6,7 @@
 // or drop one and leave it in the index, and this fails.
 
 import 'package:dsh_app/l10n/l10n.dart';
+import 'package:dsh_app/runtime/runtime_bridge.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/account_state.dart';
 import 'package:dsh_app/state/balance_state.dart';
@@ -73,6 +74,7 @@ const _sections = {
   'wallpaper',
   'permission-current',
   'permission-default',
+  'slim-mode',
   'ui-mode',
   'quick-panel',
   'table-tint',
@@ -212,6 +214,8 @@ void main() {
           ),
         ],
       ),
+      // HarmonyOS's own pages: 系统操作 stands in for 手机操控, Linux 环境 is extra.
+      absent: {'page:systemActions', 'page:linuxEnvironment'},
     );
   });
 
@@ -225,9 +229,11 @@ void main() {
     );
   });
 
+
   testWidgets('主题', (tester) async {
     await _check(tester, SettingsPageId.appearance, () => _app(tester, const AppearancePage(), _running()));
   });
+
 
   testWidgets('性能', (tester) async {
     await _check(
@@ -235,7 +241,7 @@ void main() {
       SettingsPageId.performance,
       () => _app(tester, const PerformancePage(), _running()),
       // Only with animations on, which tests run without.
-      absent: {'fluid-motion'},
+      absent: {'fluid-motion', 'progressive-blur', 'text-shimmer', 'text-scramble', 'dynamic-toolbar'},
     );
   });
 
@@ -252,7 +258,25 @@ void main() {
   });
 
   testWidgets('本机引擎', (tester) async {
-    await _check(tester, SettingsPageId.engine, () => _app(tester, const EngineScreen(), _running()));
+    final androidRunning = RuntimeStatus(
+      phase: runningStatus.phase,
+      abi: runningStatus.abi,
+      bundledVersion: runningStatus.bundledVersion,
+      installedVersion: runningStatus.installedVersion,
+      dshVersion: runningStatus.dshVersion,
+      nodeVersion: runningStatus.nodeVersion,
+      baseUrl: runningStatus.baseUrl,
+      token: runningStatus.token,
+      safShareAvailable: true,
+    );
+    await _check(
+      tester,
+      SettingsPageId.engine,
+      () => _app(tester, const EngineScreen(), [
+        localRuntimeProvider.overrideWith(() => FakeRuntime(LocalRuntimeState(loaded: true, status: androidRunning))),
+        settingsProvider.overrideWith(() => FakeSettings(const AppSettings(loaded: true))),
+      ]),
+    );
   });
 
   testWidgets('手机操控', (tester) async {

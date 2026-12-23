@@ -314,13 +314,13 @@ os.replace(sys.argv[1], sys.argv[2])
     def test_pinned_distributions_do_not_require_live_checksum_lists(self):
         cases = []
         for arch in ("arm64", "amd64"):
-            name = f"ubuntu-base-24.04.5-base-{arch}.tar.gz"
+            name = f"ubuntu-base-26.04.1-base-{arch}.tar.gz"
             cases.append((f"ubuntu_base {arch}", name,
-                          f"https://mirrors.tuna.tsinghua.edu.cn/ubuntu-cdimage/ubuntu-base/releases/24.04/release/{name}", None))
+                          f"https://mirrors.tuna.tsinghua.edu.cn/ubuntu-cdimage/ubuntu-base/releases/26.04/release/{name}", None))
         for arch in ("arm64", "x64"):
-            name = f"node-v24.22.1-linux-{arch}.tar.xz"
+            name = f"node-v24.22.3-linux-{arch}.tar.xz"
             cases.append((f"node_dist {arch}", name,
-                          f"https://npmmirror.com/mirrors/node/v24.22.1/{name}", None))
+                          f"https://npmmirror.com/mirrors/node/v24.22.3/{name}", None))
         for arch in ("aarch64", "x86_64"):
             name = f"cpython-3.12.15+20261021-{arch}-unknown-linux-gnu-install_only_stripped.tar.gz"
             cases.append((f"python_dist {arch}", name,
@@ -335,22 +335,25 @@ os.replace(sys.argv[1], sys.argv[2])
                 before = len(self.calls())
                 entry = f'PIN["$TEST_NAME"]="$EXPECTED"\nvalue="$({call})"\nprintf "%s" "$value"'
                 result = self.run_shell(entry, dict(TEST_NAME=name, EXPECTED=self.sha,
-                    UBUNTU_VERSION="24.04.5", NODE_VERSION="24.22.1", PYTHON_VERSION="3.12.15",
+                    UBUNTU_VERSION="26.04.1", NODE_VERSION="24.22.3", PYTHON_VERSION="3.12.15",
                     PBS_RELEASE="20261021", RUNTIME_INPUT_STORE_URL=self.store))
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(Path(result.stdout).read_text(), self.payload)
                 self.assertEqual(self.calls()[before:], [primary] + ([backup] if backup else []) + [cas])
 
     def test_pinned_termux_inputs_do_not_require_live_package_index(self):
-        for pkg, version, pool in (("proot", "5.1.107.98", "p"),
+        for pkg, version, pool in (("proot", "5.1.107.102", "p"),
                                    ("libtalloc", "2.5.0", "libt"),
                                    ("libandroid-shmem", "0.7", "liba")):
             for arch in ("aarch64", "x86_64"):
                 with self.subTest(pkg=pkg, arch=arch):
                     name = f"{pkg}_{version}_{arch}.deb"
-                    primary = f"https://packages.termux.dev/apt/termux-main/pool/main/{pool}/{pkg}/{name}"
+                    path = f"/pool/main/{pool}/{pkg}/{name}"
+                    primary = "https://packages.termux.dev/apt/termux-main" + path
+                    mirror = "https://mirror.nyist.edu.cn/termux/apt/termux-main" + path
                     cas = f"{self.store}/sha256-{self.sha}"
-                    self.routes = {primary: [22, "404"], cas: [0, self.payload]}
+                    self.routes = {primary: [22, "404"], mirror: [0, self.payload] if arch == "aarch64" else [22, "404"],
+                                   cas: [0, self.payload]}
                     before = len(self.calls())
                     entry = ('PIN["$TEST_NAME"]="$EXPECTED"\n'
                              f'value="$(termux_deb {pkg} {version} {arch})"\nprintf "%s" "$value"')
@@ -358,10 +361,10 @@ os.replace(sys.argv[1], sys.argv[2])
                                                        RUNTIME_INPUT_STORE_URL=self.store))
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(Path(result.stdout).read_text(), self.payload)
-                    self.assertEqual(self.calls()[before:], [primary, cas])
+                    self.assertEqual(self.calls()[before:], [primary, mirror] + ([] if arch == "aarch64" else [cas]))
 
     def test_unknown_overrides_still_resolve_original_metadata(self):
-        mirror = "https://mirrors.tuna.tsinghua.edu.cn/ubuntu-cdimage/ubuntu-base/releases/24.04/release"
+        mirror = "https://mirrors.tuna.tsinghua.edu.cn/ubuntu-cdimage/ubuntu-base/releases/26.04/release"
         name = "ubuntu-base-fixture-base-amd64.tar.gz"
         self.routes = {mirror + "/SHA256SUMS": [0, f"{self.sha}  {name}\n"],
                        mirror + "/" + name: [0, self.payload]}
@@ -521,7 +524,7 @@ os.execv(os.environ["LOCK_TEST_MV"], ["mv", *sys.argv[1:]])
                     self.routes.update({primary: [22, "404"], backup: [0, body]})
                     expected_calls.extend([primary, backup])
                     expected_paths.append(str(self.cache / "ubuntu" / "debs" / name))
-                lock = self.locks / f"ubuntu-noble-{arch}.json"
+                lock = self.locks / f"ubuntu-resolute-{arch}.json"
                 original = json.dumps(dict(want=["tzdata", "ca-certificates", "git"], packages=packages))
                 lock.write_text(original)
                 before = self.calls()
@@ -537,7 +540,7 @@ os.execv(os.environ["LOCK_TEST_MV"], ["mv", *sys.argv[1:]])
         cached.write_text(self.payload)
         packages = [dict(filename="pool/main/f/fixture/first_1_all.deb", sha256=self.sha),
                     dict(filename="pool/main/f/fixture/missing-hash_1_all.deb")]
-        lock = self.locks / "ubuntu-noble-amd64.json"
+        lock = self.locks / "ubuntu-resolute-amd64.json"
         original = json.dumps(dict(want=["tzdata", "ca-certificates", "git"], packages=packages))
         lock.write_text(original)
         result = self.run_shell(self.deb_inputs_entry(), {"TEST_ARCH": "amd64"})
@@ -556,7 +559,7 @@ os.execv(os.environ["LOCK_TEST_MV"], ["mv", *sys.argv[1:]])
             urls.append(f"https://mirrors.tuna.tsinghua.edu.cn/ubuntu/{filename}")
         backup = "https://launchpad.net/ubuntu/+archive/primary/+files/second_1_all.deb"
         self.routes = {urls[0]: [0, self.payload], urls[1]: [22, "partial"], backup: [22, "partial"]}
-        lock = self.locks / "ubuntu-noble-amd64.json"
+        lock = self.locks / "ubuntu-resolute-amd64.json"
         original = json.dumps(dict(want=["tzdata", "ca-certificates", "git"], packages=packages))
         lock.write_text(original)
         result = self.run_shell(self.deb_inputs_entry(), {"TEST_ARCH": "amd64"})

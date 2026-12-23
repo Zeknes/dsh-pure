@@ -10,7 +10,7 @@ TurnTrace? turnOf(List<TurnTrace> turns, int? seq) {
   return null;
 }
 
-/// A prompt worth putting on a card: text or pictures, not the tap that
+/// A prompt to export: text or pictures, not the tap that
 /// answered a visual reply.
 bool _isPrompt(ChatItem item) =>
     item is UserChatItem &&

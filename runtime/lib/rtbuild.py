@@ -32,6 +32,8 @@ DSH_GO_BRIDGE = "/opt/dsh-go/dsh-go-bridge"
 # runtime/boot/boot-cache.mjs: path cache for `dsh web` while it boots, preloaded by the dsh shim.
 BOOT_CACHE = "/opt/dsh-go/boot-cache.mjs"
 BOOT_CACHE_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "boot", "boot-cache.mjs")
+LOCAL_WEB = "/opt/dsh-go/local-web.mjs"
+LOCAL_WEB_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "boot", "local-web.mjs")
 DIRECT_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "direct")
 PNPM_BINS = {"pnpm": "pnpm.mjs", "pnpx": "pnpx.mjs", "pn": "pnpm.mjs", "pnx": "pnpx.mjs"}
 # Only these app-owned paths may change during an engine upgrade. Python (including
@@ -53,6 +55,9 @@ ABI = {
     "arm64-v8a": {"machine": 183, "npm_cpu": "arm64", "node": "arm64", "ubuntu": "arm64", "termux": "aarch64"},
     "x86_64": {"machine": 62, "npm_cpu": "x64", "node": "x64", "ubuntu": "amd64", "termux": "x86_64"},
 }
+# Engine ELFs that ship with DWARF (x64 ORT has none). The packaged copy is blanked by
+# blank_debug_sections; the original goes to <report dir>/debug/ for symbolication.
+DEBUG_BLANKED = {"opt/node/bin/node", "opt/dsh/node_modules/sherpa-onnx-linux-arm64/libonnxruntime.so"}
 
 
 # ---------------------------------------------------------------------------
@@ -151,13 +156,13 @@ class Elf:
         for i in range(self.shnum):
             off = self.shoff + i * self.shentsize
             if self.bits == 64:
-                name, typ, _, addr, offset, size, link, info, _, entsize = struct.unpack_from(
+                name, typ, flags, addr, offset, size, link, info, _, entsize = struct.unpack_from(
                     "<IIQQQQIIQQ", self.data, off)
             else:
-                name, typ, _, addr, offset, size, link, info, _, entsize = struct.unpack_from(
+                name, typ, flags, addr, offset, size, link, info, _, entsize = struct.unpack_from(
                     "<IIIIIIIIII", self.data, off)
-            out.append(dict(type=typ, addr=addr, offset=offset, size=size, link=link, info=info,
-                            entsize=entsize))
+            out.append(dict(name=name, type=typ, flags=flags, addr=addr, offset=offset, size=size, link=link,
+                            info=info, entsize=entsize))
         return out
 
     def dynstr_references(self):
@@ -212,6 +217,28 @@ def elf_summary(data):
     # musl's libc is plain "libc.so" (glibc: libc.so.6); Android/bionic objects never reach this audit
     info["musl"] = bool("ld-musl" in (info["interp"] or "") or any("musl" in n or n == "libc.so" for n in needed))
     return info
+
+
+def blank_debug_sections(data):
+    """Zero every .debug_* section of a 64-bit ELF and set its sh_size to 0.
+
+    Nothing moves (strip tools rewrite program headers or loaded offsets): the file
+    length, ELF and program headers, every PT_LOAD byte and all other sections stay
+    identical; the zeros compress away."""
+    elf = Elf(data)
+    sections = elf.sections()
+    names = sections[elf.shstrndx]["offset"]
+    loads = [(p["offset"], p["offset"] + p["filesz"]) for p in elf.phdrs if p["type"] == 1]
+    out = bytearray(data)
+    for i, sec in enumerate(sections):
+        if not elf.string_at(names, sec["name"]).startswith(".debug_"):
+            continue
+        start, end = sec["offset"], sec["offset"] + sec["size"]
+        if sec["flags"] & 2 or any(start < b and a < end for a, b in loads):  # SHF_ALLOC
+            raise SystemExit("debug section %d is loaded; refusing to blank it" % i)
+        out[start:end] = bytes(end - start)
+        struct.pack_into("<Q", out, elf.shoff + i * elf.shentsize + 32, 0)
+    return bytes(out)
 
 
 def cmd_hoist_candidates(args):
@@ -273,9 +300,11 @@ def cmd_patch_dynstr(args):
 # ---------------------------------------------------------------------------
 # DSH source patches (runtime/patches): strict unified diffs, pinned per DSH version
 # ---------------------------------------------------------------------------
-def parse_unified_diff(text):
+def parse_unified_diff(text, created=None):
     """[(relpath, [(old_lines, new_lines)])] for a plain unified diff (a/ b/ prefixes, no fuzz)."""
-    files, cur, lines = [], None, text.splitlines(keepends=True)
+    files, by_path, cur = [], {}, None
+    lines = text.split("\n")
+    lines = [line + "\n" for line in lines[:-1]] + ([lines[-1]] if lines[-1] else [])
     i = 0
     while i < len(lines):
         line = lines[i]
@@ -287,8 +316,12 @@ def parse_unified_diff(text):
             path = path[2:] if path.startswith("b/") else path
             if path.startswith("/") or ".." in path.split("/"):
                 raise ValueError("unsafe path in diff: " + path)
-            cur = (path, [])
-            files.append(cur)
+            if created is not None and line[4:].strip() == "/dev/null":
+                created.add(path)
+            if path not in by_path:
+                by_path[path] = (path, [])
+                files.append(by_path[path])
+            cur = by_path[path]
             i += 2
             continue
         if line.startswith("@@"):
@@ -304,8 +337,6 @@ def parse_unified_diff(text):
                     raise ValueError("truncated hunk in %s" % cur[0])
                 body = lines[i]
                 i += 1
-                if body.startswith("\\"):        # "\ No newline at end of file"
-                    continue
                 tag, rest = body[:1], body[1:]
                 if body in ("\n", "\r\n"):        # context line whose leading space was stripped
                     tag, rest = " ", body
@@ -322,6 +353,13 @@ def parse_unified_diff(text):
                     left_new -= 1
                 else:
                     raise ValueError("bad hunk line %d in %s: %r" % (i, cur[0], body[:40]))
+                if i < len(lines) and lines[i].rstrip("\r\n") == "\\ No newline at end of file":
+                    # The marker describes the preceding source line, including a final context line.
+                    if tag in (" ", "-"):
+                        old[-1] = old[-1].removesuffix("\n")
+                    if tag in (" ", "+"):
+                        new[-1] = new[-1].removesuffix("\n")
+                    i += 1
             if left_old or left_new:
                 raise ValueError("hunk line counts do not match its header in %s" % cur[0])
             cur[1].append(("".join(old), "".join(new)))
@@ -348,7 +386,9 @@ def patch_names(patches):
         names = [line.strip() for line in source if line.strip() and not line.lstrip().startswith("#")]
     if not names or len(names) != len(set(names)):
         sys.exit("%s: empty or duplicate patch order" % series)
-    available = {name for name in os.listdir(patches) if name.endswith(".diff")}
+    available = {os.path.relpath(os.path.join(root, name), patches).replace(os.sep, "/")
+                 for root, _, files in os.walk(patches)
+                 for name in files if name.endswith(".diff")}
     listed = set(names)
     if listed != available:
         sys.exit("%s: unlisted patches %s; unknown entries %s"
@@ -356,46 +396,122 @@ def patch_names(patches):
     return names
 
 
+def select_dsh_patches(pins, directory, target):
+    """Directories select the target; series orders common, companion, then platform patches."""
+    order = patch_names(directory)
+    phases = {"": 0, "companion": 1, "ohos": 2}
+    directories = [posixpath.dirname(name) for name in order]
+    if any(parent not in phases for parent in directories):
+        sys.exit("patches must be at top level, companion/, or ohos/")
+    ranks = [phases[parent] for parent in directories]
+    if ranks != sorted(ranks):
+        sys.exit("series must order top level, companion/, then ohos/")
+    names = [name for name, parent in zip(order, directories) if target == "ohos" or parent != "ohos"]
+    return names, sorted(order)
+
+
+def dsh_patch_inputs(pins, directory, names, target, version):
+    inputs = {"schema": 1, "target": target, "dshVersion": version, "patches": []}
+    for name in names:
+        inputs["patches"].append({"name": name,
+            "sha256": hashlib.sha256(open(os.path.join(directory, name), "rb").read()).hexdigest(),
+            "pins": pins["patches"][name][version]})
+    if any(name in names for name in ("dsh-session-persistence-jsonl.diff",
+                                      "companion/dsh-session-persistence-jsonl.diff")):
+        source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "session-deletion", "core.mjs")
+        inputs["companionSha256"] = hashlib.sha256(open(source, "rb").read()).hexdigest()
+    encoded = json.dumps(inputs, sort_keys=True, separators=(",", ":")).encode()
+    return inputs, hashlib.sha256(encoded).hexdigest()
+
+
 def cmd_patch_dsh(args):
-    """Apply runtime/patches/*.diff to a DSH npm prefix, refusing anything not pinned for this DSH version.
+    """Apply the explicitly selected target set, refusing unpinned inputs.
 
     pins.json maps patch -> DSH version -> file -> {before, after} sha256. Without --record the
     original must match `before` and the result `after`; files are replaced (write + rename), so a
     hard-linked tree is never modified in place. --record applies the hunks strictly and writes the
     observed hashes for this DSH version (use after reviewing the upstream file and the patch)."""
     pins_path = os.path.join(args.patches, "pins.json")
-    pins = json.load(open(pins_path)) if os.path.isfile(pins_path) else {"schema": 1, "patches": {}}
-    names = patch_names(args.patches)
+    pins = json.load(open(pins_path)) if os.path.isfile(pins_path) else {}
+    names, all_names = select_dsh_patches(pins, args.patches, args.target)
+    print("DSH patch target: %s; selected %d of %d declared patches" % (args.target, len(names), len(all_names)))
+    created = set()
+    parsed = {name: parse_unified_diff(open(os.path.join(args.patches, name), encoding="utf-8", newline="").read(), created) for name in names}
+
+    def read_input(rel):
+        try:
+            return open(os.path.join(args.prefix, rel), "rb").read()
+        except FileNotFoundError:
+            if rel not in created:
+                raise
+            return b""
     # Several independently reviewed patches may touch the same file. Their
     # pins must form one ordered chain, and a fully patched tree is a valid
     # idempotent input. Never accept an arbitrary intermediate/custom hash.
-    terminal = {}
-    after_positions = {}
+    chain = {}
+    later = {}
     if not args.record:
-        for position, name in enumerate(names):
-            for rel, pin in pins["patches"].get(name, {}).get(args.dsh_version, {}).items():
-                if rel in terminal and terminal[rel] != pin["before"]:
+        for name in names:
+            want = pins["patches"].get(name, {}).get(args.dsh_version)
+            if want is None:
+                sys.exit("patch %s has no pin for DSH %s and target %s: review the upstream files, then record the declared target set" %
+                         (name, args.dsh_version, args.target))
+            if sorted(want) != sorted(rel for rel, _ in parsed[name]):
+                sys.exit("%s: diff file paths do not match its version pins" % name)
+            for rel, pin in want.items():
+                if rel in chain and chain[rel][-1] != pin["before"]:
                     sys.exit("%s: broken patch hash chain for %s" % (name, rel))
-                terminal[rel] = pin["after"]
-                after_positions.setdefault(rel, {})[pin["after"]] = position
+                chain.setdefault(rel, [pin["before"]]).append(pin["after"])
+        seen = {}
+        for name in reversed(names):
+            later[name] = {}
+            for rel, pin in pins["patches"][name][args.dsh_version].items():
+                seen.setdefault(rel, set()).add(pin["after"])
+                later[name][rel] = set(seen[rel])
+        # Inspect all selected inputs before writing any. An OHOS-final hash is
+        # not an Android state merely because the runtime branch would be inert.
+        for rel, states in chain.items():
+            actual = hashlib.sha256(read_input(rel)).hexdigest()
+            if actual not in states:
+                sys.exit("target %s: %s sha256 %s differs from the vetted DSH %s patch chain" %
+                         (args.target, rel, actual, args.dsh_version))
+    # A reused prefix may already contain an excluded OHOS-only patch on a file
+    # untouched by the Android set. Refuse that contamination instead of leaving
+    # it silently installed. Common-chain files were checked above.
+    excluded_original = {}
+    selected_paths = {rel for diff in parsed.values() for rel, _ in diff}
+    # The first excluded pin on a path is its original only in that target's
+    # application order, which need not be lexicographic for OH overlays.
+    excluded_names, _ = select_dsh_patches(pins, args.patches, "ohos" if args.target == "android" else "android")
+    for name in excluded_names:
+        if name in names:
+            continue
+        for rel, pin in pins["patches"].get(name, {}).get(args.dsh_version, {}).items():
+            if rel not in selected_paths:
+                excluded_original.setdefault(rel, pin["before"])
+    for rel, expected in excluded_original.items():
+        actual = hashlib.sha256(open(os.path.join(args.prefix, rel), "rb").read()).hexdigest()
+        if actual != expected:
+            sys.exit("target %s excludes changes to %s, but its sha256 %s is not the vetted original %s; use a fresh prefix" %
+                     (args.target, rel, actual, expected))
     applied = []
-    for position, name in enumerate(names):
-        diff = parse_unified_diff(open(os.path.join(args.patches, name)).read())
+    for name in names:
+        diff = parsed[name]
         want = pins["patches"].get(name, {}).get(args.dsh_version)
         if want is None and not args.record:
             sys.exit("patch %s has no pin for DSH %s: review the upstream files it touches, then run\n"
-                     "  python3 -I runtime/lib/rtbuild.py patch-dsh --prefix <dsh-prefix> --dsh-version %s --record"
-                     % (name, args.dsh_version, args.dsh_version))
+                     "  python3 -I runtime/lib/rtbuild.py patch-dsh --prefix <dsh-prefix> --dsh-version %s --target %s --record"
+                     % (name, args.dsh_version, args.dsh_version, args.target))
         observed = {}
         for rel, hunks in diff:
             path = os.path.join(args.prefix, rel)
-            raw = open(path, "rb").read()
+            raw = read_input(rel)
             before = hashlib.sha256(raw).hexdigest()
             pin = (want or {}).get(rel)
             if not args.record:
                 if pin is None:
                     sys.exit("%s: no pin for %s" % (name, rel))
-                if after_positions[rel].get(before, -1) >= position:
+                if before in later[name][rel]:
                     print("%s: %s already patched" % (name, rel))
                     observed[rel] = pin
                     continue
@@ -406,7 +522,9 @@ def cmd_patch_dsh(args):
             after = hashlib.sha256(out).hexdigest()
             if not args.record and after != pin["after"]:
                 sys.exit("%s: %s patched sha256 %s != pinned %s" % (name, rel, after, pin["after"]))
-            mode = os.stat(path).st_mode & 0o777
+            mode = os.stat(path).st_mode & 0o777 if os.path.exists(path) else 0o644
+            if rel in created:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
             tmp = path + ".dsh-app-patch"
             with open(tmp, "wb") as f:
                 f.write(out)
@@ -418,13 +536,17 @@ def cmd_patch_dsh(args):
             pins["patches"].setdefault(name, {})[args.dsh_version] = observed
         applied.append(name)
     if args.record:
+        pins["schema"] = 2
+        pins["targetSets"] = {target: select_dsh_patches(pins, args.patches, target)[0]
+                              for target in ("android", "ohos")}
         with open(pins_path + ".tmp", "w") as f:
             json.dump(pins, f, indent=2, sort_keys=True)
             f.write("\n")
         os.replace(pins_path + ".tmp", pins_path)
         print("recorded pins for DSH %s in %s" % (args.dsh_version, pins_path))
-    if "zzzzzz-session-deletion.diff" in applied:
-        # Source-owned session deletion module, installed alongside the vetted patch.
+    if any(name in applied for name in ("dsh-session-persistence-jsonl.diff",
+                                        "companion/dsh-session-persistence-jsonl.diff")):
+        # Install the source-owned module with the package that imports its deletion seam.
         source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "session-deletion", "core.mjs")
         target = os.path.join(args.prefix, "node_modules", "@deepseek-ai", "dsh-session-persistence-jsonl", "lib", "dsh-go-deletion.mjs")
         tmp = target + ".dsh-app-patch"
@@ -435,6 +557,13 @@ def cmd_patch_dsh(args):
     if args.out:
         with open(args.out, "w") as f:
             json.dump(applied, f)
+    if args.target_report:
+        inputs, input_hash = dsh_patch_inputs(pins, args.patches, names, args.target, args.dsh_version)
+        with open(args.target_report, "w") as f:
+            json.dump({"schema": 1, "target": args.target, "dshVersion": args.dsh_version,
+                       "selected": names, "excluded": sorted(set(all_names) - set(names)),
+                       "inputSha256": input_hash, "inputs": inputs}, f, indent=2)
+            f.write("\n")
 
 
 # ---------------------------------------------------------------------------
@@ -756,8 +885,33 @@ def base_drop(path):
     return False
 
 
+# Packages whose runtime entry points all resolve outside these directories;
+# their .ts sources are build-only and safe to prune from packaged runtimes.
+TS_SOURCE_DIRS = ("node_modules/openai/src/", "node_modules/@anthropic-ai/sdk/src/",
+                  "node_modules/@js-temporal/polyfill/lib/", "node_modules/minisearch/src/")
+# These desktop CUA helper/overlay packages only apply on macOS/Windows; phone
+# control uses its own MCP bridge. `@deepseek-ai/dsh-cua` stays bundled because
+# `dsh-web-app`'s `cua.patch.yml` mounts its runtime-group on every platform
+# (with zero children while `ui-cua` is disabled on Linux).
+ANDROID_DESKTOP_PACKAGES = {
+    "@deepseek-ai/dsh-cua-animations", "@deepseek-ai/dsh-cua-macos",
+    "@deepseek-ai/dsh-cua-mcp", "@deepseek-ai/dsh-cua-windows",
+}
+
+
 def dsh_drop_reason(rel, abi, prune_dev):
     parts = rel.split("/")
+    if parts[:2] == ["node_modules", "@deepseek-ai"] and len(parts) > 2:
+        package, path = "/".join(parts[1:3]), "/".join(parts[3:])
+        cpu = ABI[abi]["npm_cpu"]
+        if package in ANDROID_DESKTOP_PACKAGES:
+            return "desktop-package"
+        if package.startswith("@deepseek-ai/libreoffice-kit-") and package != f"@deepseek-ai/libreoffice-kit-linux-{cpu}-glibc":
+            return "foreign-platform-package"
+        if package.startswith("@deepseek-ai/node-addon-system-"):
+            # JSONL and SQLite persistence both load this ABI's glibc flock addon.
+            if package != f"@deepseek-ai/node-addon-system-linux-{cpu}" or path.startswith("bin/musl/"):
+                return "foreign-platform-package"
     if "prebuilds" in parts:
         i = parts.index("prebuilds")
         if i + 1 < len(parts) and not parts[i + 1].startswith("linux-" + ABI[abi]["npm_cpu"]):
@@ -770,10 +924,27 @@ def dsh_drop_reason(rel, abi, prune_dev):
     if "node-pty/third_party/conpty" in rel:
         return "foreign-binary"
     if prune_dev:
+        if rel.startswith("node_modules/@agentclientprotocol/sdk/dist/") and rel.endswith(".test.js"):
+            return "package-tests"
+        if rel.startswith((
+                "node_modules/@mixmark-io/domino/test/",
+                "node_modules/gaxios/build/esm/test/",
+                "node_modules/gaxios/build/cjs/test/",
+                "node_modules/zod/src/v3/tests/",
+                "node_modules/zod/src/v4/classic/tests/",
+                "node_modules/zod/src/v4/core/tests/",
+                "node_modules/zod/src/v4/mini/tests/")):
+            return "package-tests"
         if "/typescript/" not in "/" + rel and low.endswith((".d.ts", ".d.mts", ".d.cts", ".tsbuildinfo")):
             return "dev-metadata"
-        if low.endswith((".js.map", ".mjs.map", ".cjs.map", ".ts.map", ".css.map")):
+        if low.endswith((".js.map", ".mjs.map", ".cjs.map", ".ts.map", ".css.map", ".d.mts.map", ".d.cts.map")):
             return "dev-metadata"
+        if rel.startswith(TS_SOURCE_DIRS) and low.endswith(".ts"):
+            return "package-typescript-source"
+        if rel.startswith("node_modules/koffi/") and low.endswith((".cc", ".h", ".hh")):
+            return "package-build-source"
+        if rel == "node_modules/@mixmark-io/domino/.yarn/plugins/@yarnpkg/plugin-version.cjs":
+            return "package-build-tool"
     return None
 
 
@@ -898,6 +1069,8 @@ def overlay_entries(runtime_info, with_python=False, with_pnpm=False, with_bridg
     # and DSH resolves the read-only /opt tree thousands of times while it boots.
     with open(BOOT_CACHE_SRC, "rb") as src:
         E[BOOT_CACHE.lstrip("/")] = Entry("file", 0o644, data=src.read(), origin="overlay")
+    with open(LOCAL_WEB_SRC, "rb") as src:
+        E[LOCAL_WEB.lstrip("/")] = Entry("file", 0o644, data=src.read(), origin="overlay")
     # Immutable direct-engine input; Android's per-install path config and
     # wrappers live separately under opt/dsh-app/direct.
     for name in sorted(os.listdir(DIRECT_SRC)):
@@ -907,9 +1080,10 @@ def overlay_entries(runtime_info, with_python=False, with_pnpm=False, with_bridg
     f("usr/local/bin/dsh",
       "#!/bin/sh\n"
       "# dsh-app shim: run the bundled DeepSeek Harness CLI with the bundled Node.\n"
-      "# `dsh web` (the app's launch) preloads the boot cache, " + BOOT_CACHE + ".\n"
-      "if [ \"$1\" = web ]; then\n"
-      "  exec /opt/node/bin/node --import=" + BOOT_CACHE + " /opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js \"$@\"\n"
+      "# `dsh web` prepares the local profile and preloads the boot cache.\n"
+      "if [ \"$1\" = web ] || { [ \"$1\" = --profile ] && [ \"$2\" = dsh-app-safe ] &&\n"
+      "    [ \"$3\" = --from-default-profile ] && [ \"$4\" = web ]; }; then\n"
+      "  exec /opt/node/bin/node --import=" + LOCAL_WEB + " /opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js \"$@\"\n"
       "fi\n"
       "exec /opt/node/bin/node /opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js \"$@\"\n", 0o755)
     if with_pnpm:
@@ -943,7 +1117,9 @@ def overlay_entries(runtime_info, with_python=False, with_pnpm=False, with_bridg
                       "# fail the client composition.\n"
                       "- insert:\n"
                       "    - id: dsh-go-bridge\n"
-                      "      name: %s/lib/index.js\n" % DSH_GO_BRIDGE)
+                      "      name: %s/lib/index.js\n"
+                      "      config:\n"
+                      "        appExecHosts: true\n" % DSH_GO_BRIDGE)
             patch += bridge_shared_rows()
         f(DSH_WEB_PATCH.lstrip("/"), patch)
     d("root/.dsh", 0o700)
@@ -1407,7 +1583,8 @@ def cmd_assemble(args):
             rel_dir = os.path.relpath(dirpath, src)
             rel_dir = "" if rel_dir == "." else rel_dir.replace(os.sep, "/")
             dest_dir = dest_root + ("/" + rel_dir if rel_dir else "")
-            entries[dest_dir] = Entry("dir", 0o755, origin=origin)
+            if drop_reason(rel_dir + "/", abi, args.prune_dev_metadata) not in ("desktop-package", "foreign-platform-package"):
+                entries[dest_dir] = Entry("dir", 0o755, origin=origin)
             for name in list(dirnames):
                 full = os.path.join(dirpath, name)
                 if os.path.islink(full):  # symlinked dirs are recorded as symlinks, not walked
@@ -1417,24 +1594,30 @@ def cmd_assemble(args):
                 full = os.path.join(dirpath, name)
                 rel = (rel_dir + "/" if rel_dir else "") + name
                 dest = dest_root + "/" + rel
+                st = os.lstat(full)
+                reason = drop_reason(rel, abi, args.prune_dev_metadata)
+                if reason:
+                    drop(reason, rel, st.st_size if stat.S_ISREG(st.st_mode) else 0)
+                    continue
                 if os.path.islink(full):
                     target = os.readlink(full)
                     if os.path.isabs(target):
                         target = os.path.relpath(target, os.path.dirname(full))
                     entries[dest] = Entry("symlink", 0o777, link=target, origin=origin)
                     continue
-                st = os.lstat(full)
                 if not stat.S_ISREG(st.st_mode):
                     drop("special-file", rel, 0)
                     continue
-                reason = drop_reason(rel, abi, args.prune_dev_metadata)
-                if reason:
-                    drop(reason, rel, st.st_size)
-                    continue
+                data = None
                 if name == "package.json":
                     try:
                         with open(full, "rb") as fh:
                             meta = json.loads(fh.read())
+                        if rel == "node_modules/@deepseek-ai/dsh/package.json":
+                            # The installation inventory must not advertise bundles removed from its payload.
+                            meta["dependencies"] = {key: value for key, value in meta["dependencies"].items()
+                                                    if key not in ANDROID_DESKTOP_PACKAGES}
+                            data = (json.dumps(meta, indent=2, ensure_ascii=False) + "\n").encode()
                         scripts = meta.get("scripts") or {}
                         hooks = {k: scripts[k] for k in ("preinstall", "install", "postinstall") if k in scripts}
                         if hooks and "/node_modules/" in "/" + rel:
@@ -1443,7 +1626,7 @@ def cmd_assemble(args):
                     except (ValueError, UnicodeDecodeError):
                         pass
                 mode = 0o755 if st.st_mode & 0o111 else 0o644
-                entries[dest] = Entry("file", mode, path=full, origin=origin)
+                entries[dest] = Entry("file", mode, path=full, data=data, origin=origin)
 
     add_tree(args.dsh_prefix, "opt/dsh", "dsh", dsh_drop_reason)
     if args.pnpm_prefix:
@@ -1488,6 +1671,14 @@ def cmd_assemble(args):
             report["warnings"].append("musl-linked ELF kept: " + p)
         if p.endswith("/spawn-helper"):
             e.mode = 0o755
+        if p in DEBUG_BLANKED:
+            original = os.path.join(os.path.dirname(args.report), "debug", runtime_info["runtimeVersion"], p)
+            os.makedirs(os.path.dirname(original), exist_ok=True)
+            with open(original, "wb") as saved:
+                saved.write(data)
+            info["originalSha256"] = hashlib.sha256(data).hexdigest()
+            data = e.data = blank_debug_sections(data)
+            info["sha256"] = hashlib.sha256(data).hexdigest()
         info["path"] = p
         info["bytes"] = len(data)
         report["elf"].append(info)
@@ -1758,9 +1949,12 @@ def main():
     p = sub.add_parser("patch-dsh")
     p.add_argument("--prefix", required=True, help="npm --prefix tree holding node_modules/@deepseek-ai/...")
     p.add_argument("--dsh-version", required=True)
+    p.add_argument("--target", choices=["android", "ohos"], required=True,
+                   help="required target patch set; no default (also required with --record)")
     p.add_argument("--patches", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "patches"))
     p.add_argument("--record", action="store_true", help="write the observed hashes as this version's pins")
     p.add_argument("--out", help="write the applied patch names (JSON list) here")
+    p.add_argument("--target-report", help="write target, selected, and excluded patch sets as JSON")
     p.set_defaults(fn=cmd_patch_dsh)
 
     p = sub.add_parser("resolve-debs")

@@ -1,5 +1,4 @@
-// Picking which messages of a conversation go on one share card — one by one,
-// or a whole stretch at once for a chat-style long image.
+// Pick individual messages or a range to export.
 
 import 'dart:async';
 

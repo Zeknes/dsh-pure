@@ -1,5 +1,7 @@
 package io.github.ccch1mneyyy.dsh_app.phone.background
 
+import io.github.ccch1mneyyy.dsh_app.BuildConfig
+
 import android.app.Activity
 import android.graphics.Canvas
 import android.graphics.Color
@@ -140,7 +142,7 @@ class BackgroundProbeActivity : Activity() {
 
 /** Private Binder messages, never marshalled into the adb/root byte stream. */
 internal object ProbeActivityContract {
-    const val PACKAGE = "io.github.zeknes.dsh_pure"
+    const val PACKAGE = BuildConfig.APPLICATION_ID
     const val ACTIVITY = "io.github.ccch1mneyyy.dsh_app.phone.background.BackgroundProbeActivity"
     const val RECEIVER = "receiver"
     const val NONCE = "nonce"

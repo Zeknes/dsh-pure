@@ -7,7 +7,7 @@ import 'package:dsh_app/remote/secret_store.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
-import 'package:dsh_app/ui/common/project_links.dart' show starLinkOpenerProvider;
+import 'package:dsh_app/ui/common/project_links.dart' show projectLinkOpenerProvider;
 import 'package:dsh_app/ui/common/app_sheet.dart' show SheetGroup;
 import 'package:dsh_app/ui/remote/relay_credit.dart';
 import 'package:dsh_app/ui/remote/remote_screen.dart';
@@ -67,7 +67,7 @@ void main() {
           localRuntimeProvider.overrideWith(
             () => FakeRuntime(const LocalRuntimeState(loaded: true, status: runningStatus)),
           ),
-          starLinkOpenerProvider.overrideWithValue((url) => opener(url)),
+          projectLinkOpenerProvider.overrideWithValue((url) => opener(url)),
           urlOpenerProvider.overrideWithValue((url) async {
             signInPages.add(url);
             return true;
@@ -183,7 +183,7 @@ void main() {
     final relayCard = tester.getRect(card('登录 DSH Remote'));
     // One button per sign-in provider; the lowest one sits nearest the credit line.
     final signIn = tester.getRect(find.byWidgetPredicate((w) => w is FilledButton).last);
-    final selfHosted = tester.getRect(find.widgetWithText(TextButton, '自建服务器 · 邮箱登录'));
+    final selfHosted = tester.getRect(find.widgetWithText(TextButton, '自建服务端 · 邮箱登录'));
     final sshTitle = tester.getRect(find.text('SSH 主机'));
     final sshCard = tester.getRect(card('添加 SSH 主机'));
     final line = lineRect(tester);
@@ -225,9 +225,13 @@ void main() {
   testWidgets('the layout is that of a plain footer', (tester) async {
     await pump(tester);
     final line = lineRect(tester);
-    // Card → 8 → the line → the section margin (24) → the next section's title.
+    // Card → 8 → the line → the section margin (24) → the next section (unified scan card).
     expect(line.top - tester.getRect(card('登录 DSH Remote')).bottom, closeTo(8, 0.01));
-    expect(tester.getRect(find.text('远程传输')).top - line.bottom, closeTo(24, 0.01));
+    final nextSection = find.ancestor(
+      of: find.byKey(const ValueKey('remote-unified-scan')),
+      matching: find.byType(SheetGroup),
+    );
+    expect(tester.getRect(nextSection).top - line.bottom, closeTo(24, 0.01));
   });
 
   testWidgets('signing in still opens the sign-in page, not the project', (tester) async {

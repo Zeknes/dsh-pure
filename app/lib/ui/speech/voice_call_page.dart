@@ -144,6 +144,7 @@ class _VoiceCallPageState extends ConsumerState<VoiceCallPage> with WidgetsBindi
         return (
           bargeIn: saved.bargeIn,
           speaker: saved.speaker,
+          pause: saved.pause,
           spokenHint: saved.spoken ? appNote(appL10n.speechCallHint) : null,
         );
       },

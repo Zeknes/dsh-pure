@@ -1,0 +1,68 @@
+# Settings
+
+Tap the gear at the bottom of the chat list to open Settings; touch and hold it to search right away. The round button beside it opens All features, which ends with shortcuts to settings.
+
+<!-- nav: commonSettings -->
+`Settings` · [Open](dshgo://open/settings)
+
+Settings are grouped into six areas: AI, Capabilities, Appearance, General, Hosts, and Help and about. Rows that open a page show their current state on the right.
+
+## Search
+
+Tap **Search settings** at the top and type a name or a common word, in English or Chinese: "dark", "keep alive", "don't ask", "api key". Renamed settings answer to their old names too. A result opens its page with the row marked.
+
+## Top card
+
+The top card shows your DeepSeek account or API key and balance; tap it to open your account ([Open](dshgo://open/account)). The bottom line shows the local engine state and opens its page. If no local runtime is installed, you aren't signed in, and a remote host is active, the card shows that host instead.
+
+## AI
+
+- **Models** ([Open](dshgo://open/models)): manage providers and default models; see [Models and providers](02-models.md).
+- **Permissions** ([Open](dshgo://open/permission)): control how chats run commands and edit files; see Permissions below.
+- **Personalization** ([Open](dshgo://open/personalization)):
+  - **Personal preferences** (local engine only): standing instructions for new chats; clear and save to remove them.
+  - **Visual replies** (local engine only): on by default, letting the AI reply with charts (line, bar, scatter, radar, gauge, heatmap, Gantt, funnel, waterfall, box plot, candlestick and more), function plots, comparison cards and tappable options, hand you a small calculator, quiz, timer or checklist you can drag and tap that works out results on the spot, or build a small web app you can use right in the chat. Cards fill in while they are written, charts and tables open full screen to zoom, and a long press on a card or chart saves or shares it as a picture or copies its data. Tap **Restart now** after changing it.
+  - **Agent presets** ([Open](dshgo://open/agent-presets)): pick the default working preset for new chats, or create, copy and edit presets. Coding presets such as **Standard mode** and **PTC mode** include `bash`, `run_code` and other command tools; pure persona presets may carry no tools at all.
+
+## Capabilities
+
+- **System actions** ([Open](dshgo://open/system-actions)): see [System actions](04-phone-control.md).
+- **Web search** ([Open](dshgo://open/web-search)): set the current host's search API key or switch to **New search API**.
+- **Plugins** ([Open](dshgo://open/plugins)): see [Plugins](08-plugins.md); some plugins add rows below.
+- **Images and video** ([Open](dshgo://open/media)): manage the current host's media providers, API keys and default models. Image and video services for the same provider and origin can share one key (consumers are listed in details). Enter the API root URL rather than a full generation endpoint; changing origin or reusing a key across origins asks for confirmation. **Check saved configuration** validates local settings only and does not check keys, balance or model permissions online. If the plugin is missing, tap **Install on this host**; see [Chat](01-chat.md) for usage.
+- **Linux environment** ([Open](dshgo://open/linux)): HarmonyOS only; runs command-line tools such as gh and Python on this phone. For the switch, proxy and usage, see [Engine and remote hosts](03-engine-hosts.md#linux-environment).
+
+## Appearance
+
+- **Theme** ([Open](dshgo://open/appearance)), **Chat text size** and **Collapse steps when done**: see [Appearance](09-appearance.md).
+
+## General
+
+- **Interface**: configure the start page, shortcuts, tables and input.
+  - **Sounds & haptics**: **Haptic feedback** and **Haptics while replying** are on by default (completion, approval prompts, questions and errors each have their own rhythm). HarmonyOS has no UI sounds or launch sound yet.
+- **Language**: **System**, **简体中文** or **English**.
+- **Notifications** ([Open](dshgo://open/notifications)): turn on **Allow notifications**, then choose **Turn complete**, **Error or stopped**, **Needs approval**, **Questions for you** and **Show a progress notification** (a plain notification that stops updating once the system suspends the app). Alerts require the app running (and connected for remote hosts); sound, banners and lock-screen display live in system settings, with banners off by default.
+- **Voice** ([Open](dshgo://open/voice)): choose how voice input recognizes speech (**Automatic**, **DeepSeek**, **System** or **Another cloud service**; **Automatic** uses DeepSeek when signed in or an API key is set, otherwise system recognition; HarmonyOS's own engine has no local voice model, so **Voice model** appears only on remote hosts). Also includes **Reading voice** ([Open](dshgo://open/voice-reading), shared by read-aloud and voice calls), **Live captions** (HarmonyOS recognizer, no download needed), and voice-call options (**Call background**, **Interrupt by speaking**, **Pause before she answers**, **Spoken answers**, **Speakerphone by default**, **Thinking sound** and **Keep call in background**).
+- **Performance**: full performance by default, with controls for glass blur and motion.
+- **Background running** ([Open](dshgo://open/background)): see [Troubleshooting](11-faq.md).
+- **System permissions** ([Open](dshgo://open/system-permissions)): review what each feature needs from HarmonyOS.
+- **Privacy and sharing** ([Open](dshgo://open/privacy)):
+  - **Share configuration**: export settings, plugins, skills and preferences to a local file.
+
+## Hosts
+
+- **Local engine** ([Open](dshgo://open/engine)) and **Remote host** ([Open](dshgo://open/remote)): see [Engine and remote hosts](03-engine-hosts.md).
+- **Engine parameters** ([Open](dshgo://open/engine-settings)): **Runtime** (**Subagent**, **Agent loop**, **Command execution**) and **Plugins** (**Plugin inventory** and plugin-specific settings).
+
+## Help and about
+
+- **Diagnostics** ([Open](dshgo://open/diagnostics)): inspect the environment, export a bundle, **Let the AI read diagnostics**, or turn on **Automatic failure analysis** (off by default); when the keyboard covers the input, **This app's keyboard geometry** exports the last two minutes of keyboard positions without typed text. See [Troubleshooting](11-faq.md).
+
+## Permissions
+
+<!-- nav: commonSettings,featuresPermissions -->
+`Settings › Permissions` · [Open](dshgo://open/permission)
+
+- **Current chat**: shown when a chat is open; changes that chat only.
+- **Default for new chats**: local chats outside safe mode default to **Full access**. Choose **Read only**, **Workspace write** or **Full access**. A selection applies immediately and is remembered. Existing chats, remote hosts and safe mode are unaffected. Scheduled tasks still require separate authorization.
+- System actions follow these permissions too: no asking under full access, otherwise it asks each time. See [System actions](04-phone-control.md).

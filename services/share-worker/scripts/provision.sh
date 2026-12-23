@@ -1,19 +1,16 @@
 #!/usr/bin/env bash
 # Provisions and deploys dshgo-share on our Cloudflare account. Touches only
 # its own resources:
-#   R2 bucket dshgo-share (+ its lifecycle rules), KV namespace
-#   dshgo-share-quota, Worker dshgo-share (+ its ADMIN_KEY secret and its
-#   cron), one Workers Custom Domain (go.<zone>, else s.<zone>), which creates
+#   R2 market bucket dshgo-dl, KV namespace
+#   dshgo-share-quota, Worker dshgo-share (+ its cron), one Workers Custom Domain (go.<zone>, else s.<zone>), which creates
 #   its own DNS record, and one zone Redirect Rule, found by its description
 #   (the plugin market's files to the public bucket, below). Never reads or
 #   changes other Workers, DNS records, rules or zone settings.
 #
 #   CF_TOKEN_FILE=<file> scripts/provision.sh check    read-only: what exists, which domain
-#   CF_TOKEN_FILE=<file> scripts/provision.sh apply    create what's missing, deploy, e2e
+#   CF_TOKEN_FILE=<file> scripts/provision.sh apply    create what's missing, deploy, verify
 #   CF_TOKEN_FILE=<file> scripts/provision.sh deploy   redeploy the code only (+ the redirect rule)
-#   … apply|deploy --no-analytics   without the Analytics Engine datasets (wrangler.jsonc), for
-#                                   an account that hasn't enabled it; DSH_ANALYTICS=0 does the same
-#
+
 # Works from the public tree: the account id and the KV namespace id come from
 # the environment or files outside it (scripts/cloudflare.sh; apply writes the
 # KV id's file), are checked against the account, and only go into a temporary
@@ -26,9 +23,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 die() { echo "provision: $*" >&2; exit 1; }
 mode=${1:-check}
-ANALYTICS=${DSH_ANALYTICS:-1}
-case "${2:-}" in --no-analytics) ANALYTICS=0 ;; --analytics) ANALYTICS=1 ;; '') ;; *) mode=usage ;; esac
-[[ "$mode" =~ ^(check|apply|deploy)$ ]] || { echo "usage: CF_TOKEN_FILE=<file> $0 check|apply|deploy [--no-analytics]" >&2; exit 2; }
+[[ $# -le 1 && "$mode" =~ ^(check|apply|deploy)$ ]] || { echo "usage: CF_TOKEN_FILE=<file> $0 check|apply|deploy" >&2; exit 2; }
 : "${CF_TOKEN_FILE:?set CF_TOKEN_FILE to the API token file}"
 [[ -r "$CF_TOKEN_FILE" ]] || die "can't read CF_TOKEN_FILE"
 source scripts/cloudflare.sh
@@ -36,11 +31,10 @@ source scripts/cloudflare.sh
 real_id "$ACCOUNT" || die "no Cloudflare account id: set CF_ACCOUNT_ID or write it to $ACCOUNT_FILE (wrangler.jsonc has only a placeholder in the public tree)"
 real_id "$KV_ID" || KV_ID=
 [[ -n "$KV_ID" || "$mode" != deploy ]] || die "no KV namespace id: set CF_KV_QUOTA_ID or write it to $KV_ID_FILE (provision.sh apply does)"
-ZONE_NAME=${ZONE_NAME:-dshtui.com}
+ZONE_NAME=${ZONE_NAME:-chimneys.ai}
 WORKER=dshgo-share
-BUCKET=dshgo-share
+BUCKET=dshgo-dl
 KV_TITLE=dshgo-share-quota
-ADMIN_FILE=${ADMIN_FILE:-$HOME/.config/keys/dshgo-share-admin.txt}
 CANDIDATES=("go.$ZONE_NAME" "s.$ZONE_NAME")
 API=${CF_API:-https://api.cloudflare.com/client/v4}
 
@@ -53,7 +47,7 @@ cf() { # METHOD PATH [JSON]
 ok() { jq -e '.success == true' >/dev/null <<<"$1"; }
 
 # ── Read-only discovery ──────────────────────────────────────────────────
-zone_json=$(cf GET "/zones?name=$ZONE_NAME")
+zone_json=$(cf GET "/zones?name=$ZONE_NAME&account.id=$ACCOUNT")
 ok "$zone_json" || die "zone lookup failed: $(jq -c '.errors' <<<"$zone_json")"
 ZONE=$(jq -r '.result[0].id // empty' <<<"$zone_json")
 [[ -n "$ZONE" ]] || die "zone $ZONE_NAME is not on this account"
@@ -88,16 +82,20 @@ host_state() {
   fi
   local route
   route=$(jq -r --arg h "$host" '[.result[] | .pattern | select(
-      (split("/")[0]) as $p | $p == $h or ($p | startswith("*") and ($h | endswith($p[1:]))))] | first // empty' <<<"$routes")
+      (sub("^https?://"; "") | split("/")[0]) as $p | $p == $h or ($p | startswith("*") and ($h | endswith($p[1:]))))] | first // empty' <<<"$routes")
   [[ -n "$route" ]] && { echo "taken (route $route)"; return; }
   echo free
 }
 
 HOST=
+HOST_STATE=
 for h in "${CANDIDATES[@]}"; do
   state=$(host_state "$h")
   echo "  $h: $state"
-  if [[ -z "$HOST" && ( "$state" == free || "$state" == ours ) ]]; then HOST=$h; fi
+  if [[ ( "$state" == ours && "$HOST_STATE" != ours ) || ( -z "$HOST" && "$state" == free ) ]]; then
+    HOST=$h
+    HOST_STATE=$state
+  fi
 done
 wildcard=$(cf GET "/zones/$ZONE/dns_records?name=*.$ZONE_NAME")
 if ok "$wildcard" && [[ $(jq '.result | length' <<<"$wildcard") != 0 ]]; then
@@ -111,9 +109,15 @@ bucket=$(cf GET "/accounts/$ACCOUNT/r2/buckets/$BUCKET")
 BUCKET_EXISTS=$(ok "$bucket" && echo 1 || echo 0)
 echo "bucket $BUCKET exists: $([[ $BUCKET_EXISTS == 1 ]] && echo yes || echo no)"
 
-kv_list=$(cf GET "/accounts/$ACCOUNT/storage/kv/namespaces?per_page=100")
-ok "$kv_list" || die "listing KV namespaces failed"
-FOUND_KV=$(jq -r --arg t "$KV_TITLE" '[.result[] | select(.title == $t) | .id] | first // empty' <<<"$kv_list")
+FOUND_KV=
+for ((kv_page=1; ; kv_page++)); do
+  kv_list=$(cf GET "/accounts/$ACCOUNT/storage/kv/namespaces?per_page=100&page=$kv_page")
+  ok "$kv_list" || die "listing KV namespaces failed"
+  FOUND_KV=$(jq -r --arg t "$KV_TITLE" '[.result[] | select(.title == $t) | .id] | first // empty' <<<"$kv_list")
+  [[ -n "$FOUND_KV" || "$(jq '.result | length' <<<"$kv_list")" == 0 ]] && break
+  # Pagination metadata is optional; an empty page also ends discovery.
+  if jq -e '.result_info | select(.page and .per_page and .total_count) | .page * .per_page >= .total_count' <<<"$kv_list" >/dev/null; then break; fi
+done
 echo "kv $KV_TITLE: ${FOUND_KV:-missing}$([[ -n "$KV_ID" ]] || echo " (no id in CF_KV_QUOTA_ID / $KV_ID_FILE yet)")"
 [[ -z "$KV_ID" || -z "$FOUND_KV" || "$KV_ID" == "$FOUND_KV" ]] || die "$KV_TITLE is $FOUND_KV, not $KV_ID (CF_KV_QUOTA_ID / $KV_ID_FILE)"
 
@@ -130,14 +134,6 @@ if [[ "$mode" == apply ]]; then
     ok "$res" || die "creating bucket failed: $(jq -c '.errors' <<<"$res") (R2 may need enabling in the dashboard first)"
     echo "created bucket $BUCKET"
   fi
-  # Our bucket only: replaces its rule set with exactly these.
-  res=$(cf PUT "/accounts/$ACCOUNT/r2/buckets/$BUCKET/lifecycle" '{"rules":[
-    {"id":"expire-7d","enabled":true,"conditions":{"prefix":"7d/"},"deleteObjectsTransition":{"condition":{"type":"Age","maxAge":604800}}},
-    {"id":"expire-30d","enabled":true,"conditions":{"prefix":"30d/"},"deleteObjectsTransition":{"condition":{"type":"Age","maxAge":2592000}}},
-    {"id":"abort-multipart","enabled":true,"conditions":{"prefix":""},"abortMultipartUploadsTransition":{"condition":{"type":"Age","maxAge":86400}}}]}')
-  ok "$res" || die "setting lifecycle failed: $(jq -c '.errors' <<<"$res")"
-  echo "lifecycle: 7d/ → 7 days, 30d/ → 30 days"
-
   if [[ -z "$FOUND_KV" ]]; then
     res=$(cf POST "/accounts/$ACCOUNT/storage/kv/namespaces" "{\"title\":\"$KV_TITLE\"}")
     ok "$res" || die "creating KV failed: $(jq -c '.errors' <<<"$res")"
@@ -150,23 +146,12 @@ if [[ "$mode" == apply ]]; then
     KV_ID=$FOUND_KV
     echo "kv id written to $KV_ID_FILE"
   fi
-
-  if [[ ! -s "$ADMIN_FILE" ]]; then
-    mkdir -p "$(dirname "$ADMIN_FILE")"
-    (umask 077; openssl rand -base64 33 | tr '+/' '-_' | tr -d '=\n' >"$ADMIN_FILE")
-    chmod 600 "$ADMIN_FILE"
-    echo "admin key written to $ADMIN_FILE"
-  fi
 fi
 
 [[ -n "$FOUND_KV" ]] || die "KV namespace $KV_TITLE is missing: run apply"
 # Our ids and the chosen host, in a copy of wrangler.jsonc next to it.
 wrangler_config "$HOST"
-echo "analytics: $([[ $ANALYTICS == 1 ]] && echo 'on (DOWNLOADS, CHECKS)' || echo 'off (--no-analytics)')"
 wr deploy
-if [[ "$mode" == apply ]]; then
-  wr secret put ADMIN_KEY <"$ADMIN_FILE"
-fi
 
 echo "waiting for https://$HOST …"
 for _ in $(seq 1 60); do
@@ -174,11 +159,12 @@ for _ in $(seq 1 60); do
   [[ "$code" == 200 ]] && break
   sleep 5
 done
-node scripts/e2e.mjs "https://$HOST" --admin-key-file "$ADMIN_FILE"
+[[ "$code" == 200 ]] || die "site did not become ready"
+[[ "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "https://$HOST/download")" == '302 https://github.com/Zeknes/dsh-pure/releases' ]] || die "unexpected release location"
 
 # ── The plugin market off the Worker ─────────────────────────────────────
 # The cron puts the market's files on the public bucket every 10 minutes
-# (src/market.ts); apps read them there (docs/design/plugin-market.md §3).
+# (src/market.ts); apps read them there (docs/design/plugin-seams.md).
 # Apps that ask go.<zone>/market/… get a 302 there from one zone Redirect
 # Rule, created once the bucket serves what the Worker does. A request with
 # an Origin header (a web page's fetch, which needs the Worker's CORS header)

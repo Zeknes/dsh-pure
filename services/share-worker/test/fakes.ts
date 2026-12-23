@@ -4,10 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { BetaGuard } from '../src/beta-guard';
 import type { Env } from '../src/env';
 import worker from '../src/index';
-import { StatsSalt } from '../src/stats';
 
 interface Stored {
   bytes: Uint8Array;
@@ -94,19 +92,6 @@ export class FakeKv {
   }
 }
 
-export class FakeLimiter {
-  constructor(public allow = Infinity) {}
-  counts = new Map<string, number>();
-  keys: string[] = [];
-
-  async limit({ key }: { key: string }) {
-    this.keys.push(key);
-    const n = (this.counts.get(key) ?? 0) + 1;
-    this.counts.set(key, n);
-    return { success: n <= this.allow };
-  }
-}
-
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -177,143 +162,16 @@ export async function serve(request: Request, env: Env, ctx = makeCtx().ctx): Pr
   return worker.fetch(request, env, ctx);
 }
 
-/** Durable Object storage: just what BetaGuard uses. */
-export class FakeDoStorage {
-  data = new Map<string, unknown>();
-  alarm: number | null = null;
-  async get<T>(key: string): Promise<T | undefined> {
-    const v = this.data.get(key);
-    return v === undefined ? undefined : (structuredClone(v) as T);
-  }
-  async put(key: string, value: unknown) {
-    this.data.set(key, structuredClone(value));
-  }
-  async deleteAll() {
-    this.data.clear();
-  }
-  async setAlarm(at: number) {
-    this.alarm = at;
-  }
-}
-
-/** BETA_GUARD: one real BetaGuard per name, over fake storage. */
-export class FakeGuardNamespace {
-  objects = new Map<string, { guard: BetaGuard; storage: FakeDoStorage }>();
-  now = () => Date.now();
-  fail = false;
-
-  idFromName(name: string) {
-    return name;
-  }
-
-  get(id: string) {
-    return {
-      fetch: async (url: string, init?: RequestInit) => {
-        if (this.fail) throw new Error('durable object unavailable');
-        let o = this.objects.get(id);
-        if (!o) {
-          const storage = new FakeDoStorage();
-          const guard = new BetaGuard({ storage } as unknown as DurableObjectState);
-          guard.now = () => this.now();
-          o = { guard, storage };
-          this.objects.set(id, o);
-        }
-        return o.guard.fetch(new Request(url, init));
-      },
-    };
-  }
-}
-
-/** STATS_SALT: one real StatsSalt per name, over fake storage, on a settable clock. */
-export class FakeSaltNamespace {
-  objects = new Map<string, { salt: StatsSalt; storage: FakeDoStorage }>();
-  now = () => Date.now();
-  fail = false;
-  calls = 0;
-
-  idFromName(name: string) {
-    return name;
-  }
-
-  get(id: string) {
-    return {
-      fetch: async () => {
-        this.calls++;
-        if (this.fail) throw new Error('durable object unavailable');
-        let o = this.objects.get(id);
-        if (!o) {
-          const storage = new FakeDoStorage();
-          const salt = new StatsSalt({ storage } as unknown as DurableObjectState);
-          salt.now = () => this.now();
-          o = { salt, storage };
-          this.objects.set(id, o);
-        }
-        return o.salt.fetch();
-      },
-    };
-  }
-}
-
-/** An Analytics Engine dataset: keeps every data point. */
-export class FakeDataset {
-  points: { indexes: string[]; blobs: string[]; doubles: number[] }[] = [];
-  writeDataPoint(p: AnalyticsEngineDataPoint = {}) {
-    this.points.push(structuredClone({ indexes: (p.indexes ?? []) as string[], blobs: (p.blobs ?? []) as string[], doubles: p.doubles ?? [] }));
-  }
-}
-
 export function makeEnv(overrides: Partial<Env> = {}) {
-  const bucket = new FakeBucket();
   const dl = new FakeBucket();
   const kv = new FakeKv();
-  const uploadBurst = new FakeLimiter();
-  const readLimit = new FakeLimiter();
-  const guards = new FakeGuardNamespace();
-  const salts = new FakeSaltNamespace();
-  const downloads = new FakeDataset();
-  const checks = new FakeDataset();
   const env = {
     ASSETS: fakeAssets,
-    BUCKET: bucket as unknown as R2Bucket,
     DL: dl as unknown as R2Bucket,
     QUOTA: kv as unknown as KVNamespace,
-    UPLOAD_BURST: uploadBurst,
-    READ_LIMIT: readLimit,
-    BETA_GUARD: guards as unknown as DurableObjectNamespace,
-    STATS_SALT: salts as unknown as DurableObjectNamespace,
-    DOWNLOADS: downloads,
-    CHECKS: checks,
-    ADMIN_KEY: 'a'.repeat(20) + 'admin-key-for-tests-0123456789',
-    UPLOADS_PER_HOUR: '20',
-    MAX_BYTES: String(1024 * 1024),
     ...overrides,
   } satisfies Env;
-  return { env, bucket, dl, kv, uploadBurst, readLimit, guards, salts, downloads, checks };
-}
-
-/** caches.default: full responses keyed by URL; a Range lookup slices them. */
-export class FakeCache {
-  entries = new Map<string, { bytes: Uint8Array; headers: Headers }>();
-  puts = 0;
-
-  async match(request: Request): Promise<Response | undefined> {
-    const hit = this.entries.get(request.url);
-    if (!hit) return undefined;
-    const range = /^bytes=(\d+)-$/.exec(request.headers.get('Range') ?? '');
-    if (range) {
-      const start = Number(range[1]);
-      const h = new Headers(hit.headers);
-      h.set('Content-Range', `bytes ${start}-${hit.bytes.byteLength - 1}/${hit.bytes.byteLength}`);
-      h.set('Content-Length', String(hit.bytes.byteLength - start));
-      return new Response(hit.bytes.slice(start), { status: 206, headers: h });
-    }
-    return new Response(hit.bytes, { status: 200, headers: new Headers(hit.headers) });
-  }
-
-  async put(request: Request, response: Response): Promise<void> {
-    this.puts++;
-    this.entries.set(request.url, { bytes: new Uint8Array(await response.arrayBuffer()), headers: new Headers(response.headers) });
-  }
+  return { env, dl, kv };
 }
 
 export function makeCtx() {

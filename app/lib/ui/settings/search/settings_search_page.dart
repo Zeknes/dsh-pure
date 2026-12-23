@@ -1,6 +1,6 @@
 // 搜索设置: the field on top; before typing, a few common words and the last
 // searches; then results in two groups (设置, 功能), each a title and the way
-// there; with none, 「问 AI」 with the question as typed. A result opens its
+// there. A result opens its
 // page straight over this one — back comes here — with the row lit.
 
 import 'dart:async';
@@ -9,8 +9,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../desktop/platform.dart';
 import '../../../l10n/l10n.dart';
 import '../../../performance/performance_state.dart';
+import '../../../state/android_features.dart';
 import '../../../state/ask_ai.dart' show askAiAvailableProvider;
 import '../../../state/engine_settings_state.dart';
 import '../../../state/hosts_state.dart';
@@ -85,7 +87,7 @@ class SettingsSearchPage extends ConsumerStatefulWidget {
   /// The few words offered before anything is typed.
   static List<String> suggestions(L10n l10n) => [
     l10n.searchSuggestDark,
-    l10n.searchSuggestBackground,
+    if (!isDesktop) l10n.searchSuggestBackground else l10n.hubSettingsInterface,
     l10n.searchSuggestPermission,
     l10n.searchSuggestTextSize,
   ];
@@ -97,8 +99,6 @@ class SettingsSearchPage extends ConsumerStatefulWidget {
 class _SettingsSearchPageState extends ConsumerState<SettingsSearchPage> {
   final _field = TextEditingController();
   final _focus = FocusNode();
-  static final _zh = lookupL10n(AppLocale.zhCN);
-  static final _en = lookupL10n(AppLocale.en);
 
   @override
   void dispose() {
@@ -144,7 +144,6 @@ class _SettingsSearchPageState extends ConsumerState<SettingsSearchPage> {
       unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page(session))));
     } else if (item.action case final action?) {
       unawaited(Future.sync(() => action(context, ref, session)));
-
     }
   }
 
@@ -152,16 +151,13 @@ class _SettingsSearchPageState extends ConsumerState<SettingsSearchPage> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final query = _field.text;
-    final extra = ref.watch(_pluginSpotsProvider);
-    final hits = query.trim().isEmpty
-        ? const <SearchHit>[]
-        : searchSettings(
-            query,
-            spots: [...SettingsIndex.spots, ...extra],
-            features: ref.watch(featureSectionsProvider),
-            zh: _zh,
-            en: _en,
-          );
+    ref.watch(_pluginSpotsProvider); // alive between searches, as before the index
+    final desktop = isDesktop;
+    final androidFeatures = !desktop && ref.watch(androidSystemFeaturesProvider);
+    List<SearchHit> search({required bool androidFeatures}) => ref
+        .watch(_searchIndexProvider((androidFeatures: androidFeatures, desktop: desktop, locale: l10n.localeName)))
+        .search(query);
+    final hits = query.trim().isEmpty ? const <SearchHit>[] : search(androidFeatures: androidFeatures);
     final session = ref.watch(currentSessionProvider);
     return AppPage(
       title: l10n.searchSettingsHint,
@@ -183,7 +179,12 @@ class _SettingsSearchPageState extends ConsumerState<SettingsSearchPage> {
             if (query.trim().isEmpty)
               ..._idle(context)
             else if (hits.isEmpty)
-              _NoResults(query: query.trim())
+              FeatureMessage(
+                icon: AppIcons.noResults,
+                title: !desktop && !androidFeatures && search(androidFeatures: true).isNotEmpty
+                    ? l10n.harmonySearchUnavailable
+                    : l10n.searchNoResults,
+              )
             else ...[
               for (final (title, group) in [
                 (l10n.commonSettings, hits.where((h) => !h.isFeature).toList()),
@@ -247,6 +248,23 @@ class _SettingsSearchPageState extends ConsumerState<SettingsSearchPage> {
   }
 }
 
+typedef _IndexKey = ({bool androidFeatures, bool desktop, String locale});
+
+/// Catalog or language changes rebuild the index; query edits do not.
+/// Older plugin titles use AppLocale.current even when passed a locale.
+final _searchIndexProvider = Provider.autoDispose.family<SettingsSearchIndex, _IndexKey>(
+  (ref, key) => SettingsSearchIndex(
+    spots: [...SettingsIndex.spots, ...ref.watch(_pluginSpotsProvider)],
+    features: ref.watch(featureSectionsProvider),
+    active: AppLocale.lookup(Locale(key.locale.split(RegExp(r'[-_]')).first)),
+    zh: lookupL10n(AppLocale.zhCN),
+    en: lookupL10n(AppLocale.en),
+    androidFeatures: key.androidFeatures,
+    ios: !key.desktop && ref.watch(operatingSystemProvider) == 'ios',
+    desktop: key.desktop,
+  ),
+);
+
 /// A plugin's own settings form, found once the host has said it has one,
 /// under the name 设置 › 引擎参数 › 插件 lists it by (in both languages).
 /// Only when the host's settings were read already: opening search doesn't
@@ -288,29 +306,10 @@ class _SpotResult extends ConsumerWidget {
         unavailableReason(ref, spot.condition, l10n) ??
         (spot.isEntry ? null : unavailableReason(ref, SettingsIndex.page(spot.page).condition, l10n));
     return ListPageRow(
-      title: spot.title(l10n),
+      title: spot.titleOn(harmony: ref.watch(operatingSystemProvider) == 'ohos')(l10n),
       titleNote: hit.synonym,
       subtitle: reason ?? SettingsIndex.path(spot, l10n).join(' › '),
       onTap: () => onOpen(spot, available: reason == null),
-    );
-  }
-}
-
-/// No settings matched: the question, as typed, for 问 AI (
-/// where there is no native chat to take it).
-class _NoResults extends ConsumerWidget {
-  const _NoResults({required this.query});
-
-  final String query;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = context.l10n;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        FeatureMessage(icon: AppIcons.noResults, title: l10n.searchNoResults),
-      ],
     );
   }
 }

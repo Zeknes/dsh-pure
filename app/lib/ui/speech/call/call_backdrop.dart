@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../l10n/l10n.dart';
+import '../../../speech/speech_audio.dart';
 import '../../../speech/speech_settings.dart';
 import '../../../state/voice_settings.dart';
 import '../../common/app_sheet.dart';
@@ -386,3 +387,9 @@ class _Placeholder extends StatelessWidget {
     child: Center(child: Icon(icon, color: Colors.white70, size: 28)),
   );
 }
+
+List<PillSegment<CallPause>> callPauseSegments(L10n l10n) => [
+  PillSegment(CallPause.quick, l10n.speechCallPauseQuick),
+  PillSegment(CallPause.normal, l10n.speechCallPauseNormal),
+  PillSegment(CallPause.patient, l10n.speechCallPausePatient),
+];

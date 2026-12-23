@@ -1,4 +1,4 @@
-// First run's 「想让 DSH Go 帮你做哪些事」 end to end with a fake phone: the
+// First run's 「想让 DSH Pure 帮你做哪些事」 end to end with a fake phone: the
 // pick (and what picking asks first), the walk (dialogs answer at once,
 // pages on coming back, a maker's switch on the person's word, the
 // restricted-settings steps), the summary, a walk resumed after the app was
@@ -68,7 +68,7 @@ void main() {
     testWidgets('nothing picked to begin with; 跳过 goes on and writes nothing', (tester) async {
       var done = 0;
       await _pump(tester, AccessStepPage(onDone: () => done++), FakeAccessDriver(offPhone));
-      expect(find.text('想让 DSH Go 帮你做哪些事'), findsOneWidget);
+      expect(find.text('想让 DSH Pure 帮你做哪些事'), findsOneWidget);
       for (final name in ['读写手机里的文件', '手机操控', '后台持续运行', '语音输入']) {
         expect(find.text(name), findsOneWidget);
         expect(tester.getSemantics(find.text(name)), isSemantics(isChecked: false, hasCheckedState: true));
@@ -174,7 +174,7 @@ void main() {
 
       // 4 / 5: vivo's own switch, with where it lives; the person's word for it.
       expect(find.text('允许后台高耗电'), findsOneWidget);
-      expect(find.text('位置：电池 › 后台耗电管理 › DSH Go'), findsOneWidget);
+      expect(find.text('位置：电池 › 后台耗电管理 › DSH Pure'), findsOneWidget);
       expect(_primaryLabel(tester), '去设置');
       await _tapPrimary(tester);
       await awayAndBack(tester);
@@ -408,7 +408,7 @@ void main() {
       await _pump(tester, const SystemAccessPage(), driver);
       expect(find.text('系统权限'), findsWidgets);
       final list = find.byType(Scrollable).first;
-      for (final feature in AccessFeature.values) {
+      for (final feature in accessFeaturesFor('android')) {
         final section = find.byKey(ValueKey('access-section-${feature.name}'));
         await tester.scrollUntilVisible(section, 120, scrollable: list);
         expect(section, findsOneWidget, reason: feature.name);

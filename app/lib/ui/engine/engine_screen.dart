@@ -3,17 +3,21 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../runtime/runtime_bridge.dart';
 import '../../runtime/runtime_state.dart';
 import '../../runtime/local_footprint.dart';
+import '../../state/android_features.dart';
 import '../../state/engine_control.dart';
+import '../../state/runtime_capabilities_state.dart';
 import '../../state/safe_mode_state.dart';
 import '../../state/settings_state.dart';
 import '../common/app_dialog.dart';
 import '../common/page_hero.dart';
 import '../onboarding/local_install.dart';
 import '../safe_mode/engine_failure_card.dart';
+import '../safe_mode/safe_mode_actions.dart';
 import '../safe_mode/safe_mode_card.dart';
 import '../safe_mode/safe_mode_settings.dart';
 import '../settings/background_guide_page.dart';
@@ -23,7 +27,12 @@ import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'engine_status.dart';
+import 'engine_capabilities.dart';
+import 'file_sharing_settings.dart';
+import 'linux_section.dart';
 import 'local_uninstall.dart';
+import 'reset_outcome.dart';
+import 'root_maintenance_banner.dart';
 import 'log_view.dart';
 import 'workspace_recovery_settings.dart';
 
@@ -35,33 +44,36 @@ String shortRuntimeVersion(String? v) {
 }
 
 /// One line under the engine's name: what it is doing right now.
-String engineDetail(RuntimeStatus status) => switch (status.phase) {
-  RuntimePhase.running =>
-    status.inSafeMode
-        ? appL10n.phoneEngineSafeAt(Uri.tryParse(status.baseUrl ?? '')?.authority ?? appL10n.commonThisPhone)
-        : appL10n.phoneEngineRunningAt(Uri.tryParse(status.baseUrl ?? '')?.authority ?? appL10n.commonThisPhone),
-  RuntimePhase.starting =>
-    status.inSafeMode
-        ? appL10n.phoneEngineStartingSafeEllipsis
-        : status.tidyingFiles
-        ? appL10n.phoneEngineTidyingFilesEllipsis
-        : appL10n.phoneEngineStartingEllipsis,
-  RuntimePhase.stopping =>
-    isLocalStartupFailure(status)
-        ? appL10n.phoneStartupFailureStoppingDetail(
-            humanizeRuntimeError(status.error) ?? appL10n.phoneEngineErrorSeeLogs,
-          )
-        : appL10n.phoneEngineStoppingEllipsis,
-  RuntimePhase.installed => status.inSafeMode ? appL10n.phoneEngineStoppedNextSafe : appL10n.commonStopped,
-  RuntimePhase.installing => appL10n.phoneEngineInstallingRuntime,
-  RuntimePhase.notInstalled => appL10n.phoneEngineRuntimeNotInstalled,
-  RuntimePhase.error =>
-    isLocalStartupFailure(status)
-        ? humanizeRuntimeError(status.error) ?? appL10n.phoneEngineErrorSeeLogs
-        : status.failure != null
-        ? failureOneLiner(status.failure!)
-        : humanizeRuntimeError(status.error) ?? appL10n.phoneEngineErrorSeeLogs,
-};
+String engineDetail(RuntimeStatus status) {
+  if (status.rootMaintenanceEnabled) return appL10n.fileSharingEngineLocked;
+  return switch (status.phase) {
+    RuntimePhase.running =>
+      status.inSafeMode
+          ? appL10n.phoneEngineSafeAt(Uri.tryParse(status.baseUrl ?? '')?.authority ?? appL10n.commonThisPhone)
+          : appL10n.phoneEngineRunningAt(Uri.tryParse(status.baseUrl ?? '')?.authority ?? appL10n.commonThisPhone),
+    RuntimePhase.starting =>
+      status.inSafeMode
+          ? appL10n.phoneEngineStartingSafeEllipsis
+          : status.tidyingFiles
+          ? appL10n.phoneEngineTidyingFilesEllipsis
+          : appL10n.phoneEngineStartingEllipsis,
+    RuntimePhase.stopping =>
+      isLocalStartupFailure(status)
+          ? appL10n.phoneStartupFailureStoppingDetail(
+              humanizeRuntimeError(status.error) ?? appL10n.phoneEngineErrorSeeLogs,
+            )
+          : appL10n.phoneEngineStoppingEllipsis,
+    RuntimePhase.installed => status.inSafeMode ? appL10n.phoneEngineStoppedNextSafe : appL10n.commonStopped,
+    RuntimePhase.installing => appL10n.phoneEngineInstallingRuntime,
+    RuntimePhase.notInstalled => appL10n.phoneEngineRuntimeNotInstalled,
+    RuntimePhase.error =>
+      isLocalStartupFailure(status)
+          ? humanizeRuntimeError(status.error) ?? appL10n.phoneEngineErrorSeeLogs
+          : status.failure != null
+          ? failureOneLiner(status.failure!)
+          : humanizeRuntimeError(status.error) ?? appL10n.phoneEngineErrorSeeLogs,
+  };
+}
 
 /// The local engine: a status ring with the
 /// versions, start / stop / restart, the live log in a dark terminal card, and
@@ -77,6 +89,7 @@ class EngineScreen extends ConsumerWidget {
     final l10n = context.l10n;
     final state = ref.watch(localRuntimeProvider);
     final status = state.status;
+    final guest = ref.watch(androidSystemFeaturesProvider);
     final view = EngineStatusView.of(state);
     final settings = ref.watch(settingsProvider);
     final colors = DshColors.of(context);
@@ -118,8 +131,18 @@ class EngineScreen extends ConsumerWidget {
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                 child: EngineActions(phase: status.phase),
               ),
+            // iOS gives each run a new Environment, so only HarmonyOS has this limit.
+            if (ref.watch(operatingSystemProvider) == 'ohos' && !missing)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                child: Text(l10n.engineStartReopensApp, style: Theme.of(context).textTheme.bodySmall),
+              ),
             const EngineFailureCard(padding: EdgeInsets.fromLTRB(16, 0, 16, 16)),
+            for (final issue in state.relocation)
+              Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), child: _RelocationNote(issue.text)),
             const SafeModeCard(padding: EdgeInsets.fromLTRB(16, 0, 16, 16)),
+            const RootMaintenanceBanner(padding: EdgeInsets.fromLTRB(16, 0, 16, 16)),
+            if (status.resetPending) ...[const ResetPendingNote(), const SizedBox(height: 10)],
             SettingsSection(
               title: l10n.hubEngineStartup,
               children: [
@@ -128,17 +151,34 @@ class EngineScreen extends ConsumerWidget {
                   value: settings.autoStartLocal,
                   onChanged: (v) => unawaited(ref.read(settingsProvider.notifier).setAutoStartLocal(v)),
                 ),
-                const SafeModeAutoSwitch(icon: null),
-                const SafeModeSettingsTiles(showAutoSwitch: false, icon: false),
+                if (guest) const SafeModeAutoSwitch(icon: null),
+                // iOS has no rescue profile of its own (SafeModeSettingsTiles is Android's and HarmonyOS's).
+                if (guest || ref.watch(operatingSystemProvider) == 'ohos')
+                  const SafeModeSettingsTiles(showAutoSwitch: false, icon: false),
+                if (!missing)
+                  ...switch (ref.watch(thirdPartyPluginsProvider).value) {
+                    final plugins? when plugins.isNotEmpty => [
+                      SettingsTile(
+                        title: l10n.phoneSafeDisableThirdPartySettings,
+                        subtitle: l10n.phoneSafeDisableThirdPartySettingsHint(plugins.length),
+                        onTap: status.phase.isBusy || status.rootMaintenanceEnabled
+                            ? null
+                            : () => unawaited(SafeModeActions.disableThirdPartyPlugins(context)),
+                      ),
+                    ],
+                    _ => const <Widget>[],
+                  },
               ],
             ),
             if (!missing)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                child: TerminalCard(
-                  title: l10n.phoneEngineLogs,
-                  lines: ref.watch(localRuntimeLogsProvider),
-                  height: logHeight,
+                child: Consumer(
+                  builder: (context, ref, _) => TerminalCard(
+                    title: l10n.phoneEngineLogs,
+                    lines: ref.watch(localRuntimeLogsProvider),
+                    height: logHeight,
+                  ),
                 ),
               ),
             // Their home is 设置; the way in from here keeps the name.
@@ -147,7 +187,11 @@ class EngineScreen extends ConsumerWidget {
               children: [
                 SettingsTile(
                   spot: SettingsIndex.entry(SettingsPageId.background),
-                  subtitle: l10n.phoneEngineKeepAliveHint,
+                  subtitle: guest
+                      ? l10n.phoneEngineKeepAliveHint
+                      : status.longTaskEligible
+                      ? l10n.harmonyEngineBackgroundHintLong
+                      : l10n.harmonyEngineBackgroundHint,
                   onTap: () => _push(context, const BackgroundGuidePage()),
                 ),
                 SettingsTile(
@@ -157,6 +201,8 @@ class EngineScreen extends ConsumerWidget {
                 ),
               ],
             ),
+            // iOS runs what the virtual shell can't in Linux, installed here on demand.
+            if (Theme.of(context).platform == TargetPlatform.iOS) const LinuxSection(),
             SettingsSection(
               title: l10n.phoneEngineRuntime,
               children: [
@@ -166,15 +212,18 @@ class EngineScreen extends ConsumerWidget {
                   mono: true,
                 ),
                 InfoRow(label: l10n.phoneEngineArchitecture, value: status.abi ?? '—', mono: true),
+                ...engineCapabilityRows(l10n, ref.watch(runtimeCapabilitiesProvider).value),
               ],
             ),
+            // Host-side SAF directory sharing & rootfs maintenance mode (works even if rootfs won't boot).
+            const FileSharingSettings(),
             // A way around a broken index, next to the other ways out of trouble.
             if (!missing) const WorkspaceRecoverySettings(),
             if (!missing)
               SettingsSection(
                 children: [
-                  _ResetRow(enabled: !status.phase.isBusy),
-                  LocalUninstallRow(enabled: !status.phase.isBusy),
+                  _ResetRow(enabled: !status.phase.isBusy && !status.rootMaintenanceEnabled),
+                  LocalUninstallRow(enabled: !status.phase.isBusy && !status.rootMaintenanceEnabled),
                 ],
               ),
           ],
@@ -221,14 +270,22 @@ class EngineActions extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final container = ProviderScope.containerOf(context, listen: false);
-    if (phase == RuntimePhase.notInstalled) {
+    // iOS can retain a native/reset error after the installed runtime is gone.
+    // Keep the error visible, but offer installation instead of another start.
+    final iosNeedsInstall =
+        phase == RuntimePhase.error &&
+        ref.watch(operatingSystemProvider) == 'ios' &&
+        ref.watch(localRuntimeProvider.select((s) => s.status.installedVersion)) == null;
+    if (phase == RuntimePhase.notInstalled || iosNeedsInstall) {
+      final available = ref.watch(localRuntimeProvider.select((s) => s.available));
       return _Capsule(
-        icon: AppIcons.download,
-        label: l10n.phoneEngineInstallRuntime,
+        icon: available ? AppIcons.download : AppIcons.computer,
+        label: localMissingCopy(l10n, available: available).action,
         primary: true,
         onTap: () => unawaited(openLocalInstall(context)),
       );
     }
+    final locked = ref.watch(localRuntimeProvider.select((s) => s.status.rootMaintenanceEnabled));
     final running = phase == RuntimePhase.running;
     final down = phase == RuntimePhase.installed || phase == RuntimePhase.error;
     return Row(
@@ -238,8 +295,8 @@ class EngineActions extends ConsumerWidget {
             icon: AppIcons.play,
             label: phase == RuntimePhase.error ? l10n.phoneEngineStartAgain : l10n.phoneEngineStart,
             busy: phase == RuntimePhase.starting || phase == RuntimePhase.installing,
-            primary: down,
-            onTap: down ? () => unawaited(EngineControl.restart(container)) : null,
+            primary: down && !locked,
+            onTap: down && !locked ? () => unawaited(EngineControl.restart(container)) : null,
           ),
         ),
         const SizedBox(width: gap),
@@ -256,7 +313,7 @@ class EngineActions extends ConsumerWidget {
           child: _Capsule(
             icon: AppIcons.restart,
             label: l10n.phoneEngineRestart,
-            onTap: running ? () => unawaited(EngineControl.restart(container)) : null,
+            onTap: running && !locked ? () => unawaited(EngineControl.restart(container)) : null,
           ),
         ),
       ],
@@ -351,8 +408,14 @@ class _ResetRow extends ConsumerWidget {
 
   Future<void> _reset(BuildContext context, WidgetRef ref) async {
     final l10n = context.l10n;
-    final keep = await showAppDialog<ResetKeep>(context: context, builder: (_) => const _ResetDialog());
+    final harmony = ref.read(operatingSystemProvider) == 'ohos';
+    final keep = await showAppDialog<ResetKeep>(
+      context: context,
+      builder: (_) => _ResetDialog(harmony: harmony),
+    );
     if (keep == null || !context.mounted) return;
+    Feel.thud();
+    if (harmony) return resetOnHarmony(context, ref, keep);
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.maybeOf(context);
     try {
@@ -392,7 +455,10 @@ String resetDeletes(ResetKeep keep) {
 
 /// Pops the chosen [ResetKeep], or null on 取消.
 class _ResetDialog extends StatefulWidget {
-  const _ResetDialog();
+  const _ResetDialog({required this.harmony});
+
+  /// Says what a reset leaves alone, and that the app reopens to do it.
+  final bool harmony;
 
   @override
   State<_ResetDialog> createState() => _ResetDialogState();
@@ -419,6 +485,7 @@ class _ResetDialogState extends State<_ResetDialog> {
           }),
           const SizedBox(height: 8),
           Text(l10n.phoneResetAlsoDeletes),
+          if (widget.harmony) ...[const SizedBox(height: 8), Text(l10n.harmonyResetKept)],
           const SizedBox(height: 12),
           _KeepOption(
             label: l10n.phoneEngineKeepUiSkills,
@@ -460,9 +527,11 @@ class _KeepOption extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final colors = DshColors.of(context);
+    // Row and box alike.
+    final toggle = feelCheck((v) => onChanged(v ?? false))!;
     return MergeSemantics(
       child: InkWell(
-        onTap: () => onChanged(!value),
+        onTap: () => toggle(!value),
         borderRadius: AppShape.radiusXs,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 44),
@@ -476,7 +545,7 @@ class _KeepOption extends StatelessWidget {
                   maxHeight: kMinInteractiveDimension,
                   child: Checkbox(
                     value: value,
-                    onChanged: (v) => onChanged(v ?? false),
+                    onChanged: toggle,
                     fillColor: WidgetStateProperty.resolveWith(
                       (s) => s.contains(WidgetState.selected) ? scheme.onSurface : Colors.transparent,
                     ),
@@ -493,6 +562,36 @@ class _KeepOption extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A lasting note beside the engine's controls: the toast is gone by the time someone comes
+/// looking for old conversations here. It offers nothing to press, since the data is safe as it is.
+class _RelocationNote extends StatelessWidget {
+  const _RelocationNote(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = DshColors.of(context);
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: ShapeDecoration(color: colors.warningContainer, shape: AppShape.card),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(AppIcons.warning, size: 20, color: colors.warning),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.onWarningContainer, height: 1.6),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -21,6 +21,7 @@ const _expected = <String, String>{
   'DSHA': 'Copyright (c) 2026 qiannianhuanxiang',
   'Libraries.dev': 'Copyright (c) 2026 Jakub Antalik',
   'Paper Shaders': 'Copyright (c) Paper Design, Inc.',
+  'werift': 'Copyright (c) shinyoshiaki',
   'Shizuku-API': 'Copyright (c) 2021 RikkaW',
   'tawcroot (tawc)': 'Copyright (c) 2026 Sophie Winter',
   'libadb-android': 'Copyright 2021 Muntashir Al-Islam',
@@ -29,6 +30,7 @@ const _expected = <String, String>{
   'Bouncy Castle': 'Copyright (c) 2000-2023 The Legion of the Bouncy Castle Inc.',
   'XZ for Java': 'Copyright (C) The XZ for Java authors and contributors',
   'AndroidX WebKit': 'The Android Open Source Project',
+  'AndroidX Media3': 'The Android Open Source Project',
   'ONNX Runtime': 'Copyright (c) Microsoft Corporation',
   'Silero VAD': 'Copyright (c) 2020-present Silero Team',
   'smart-turn': 'Copyright (c) 2024–2025, Daily',
@@ -38,9 +40,10 @@ const _expected = <String, String>{
   'Phosphor Icons': 'Copyright (c) 2023 Phosphor Icons',
   'Material Icons': 'Google',
   'discourse-emojis': 'Joffrey Jaffeux',
+  'Lobe Icons': 'Copyright (c) 2023 LobeHub',
   'JetBrains Mono': 'Copyright 2020 The JetBrains Mono Project Authors',
-  'jQuery': 'Copyright OpenJS Foundation and other contributors, https://openjsf.org/',
-  'Lodash': 'Copyright OpenJS Foundation and other contributors <https://openjsf.org/>',
+  'Noto Serif SC': '© 2017-2023 Adobe (http://www.adobe.com/)',
+  'Cormorant Garamond': 'Copyright 2015 The Cormorant Project Authors',
   'Streaming Zipformer zh-en (sherpa-onnx)': 'csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20',
 };
 
@@ -62,6 +65,65 @@ void main() {
   tearDownAll(LicenseRegistry.reset);
 
   String textOf(String package) => entries.singleWhere((e) => e.packages.contains(package)).text;
+
+  group('on HarmonyOS', () {
+    late List<LicenseEntryWithLineBreaks> harmony;
+    const gradle = [
+      'Google ML Kit Text Recognition (Chinese)',
+      'Shizuku-API',
+      'libadb-android',
+      'spake2-android',
+      'Conscrypt',
+      'Bouncy Castle',
+      'XZ for Java',
+      'AndroidX WebKit',
+      'AndroidX Media3',
+      'ONNX Runtime',
+      'Silero VAD',
+      'smart-turn',
+      'tawcroot (tawc)',
+      'flutter_webrtc',
+      'AudioSwitch',
+      'WebRTC',
+      'Streaming Zipformer zh-en (sherpa-onnx)',
+    ];
+
+    setUp(() async {
+      LicenseRegistry.reset();
+      registerThirdPartyLicenses(os: 'ohos');
+      harmony = (await LicenseRegistry.licenses.toList()).cast<LicenseEntryWithLineBreaks>();
+    });
+    tearDown(() async {
+      LicenseRegistry.reset();
+      registerThirdPartyLicenses();
+      registerFontLicenses();
+    });
+
+    test('what Gradle bundles for the APK isn\'t listed, and what the HAP carries is', () {
+      final names = {for (final entry in harmony) ...entry.packages};
+      for (final name in gradle) {
+        expect(names, isNot(contains(name)), reason: name);
+      }
+      expect(
+        names,
+        containsAll(['Node.js', 'HarmonyOS runtime packages', 'DS Bot', 'Libraries.dev', 'Phosphor Icons']),
+      );
+    });
+
+    test('Node says whose it is and its terms; each package once', () {
+      final node = harmony.singleWhere((e) => e.packages.contains('Node.js')).text;
+      expect(node, contains('Copyright Node.js contributors'));
+      expect(node, contains(_mit));
+      final names = [for (final entry in harmony) ...entry.packages];
+      expect(names.toSet(), hasLength(names.length));
+    });
+
+    test('the packages\' texts it points at are in the source', () {
+      final runtime = harmony.singleWhere((e) => e.packages.contains('HarmonyOS runtime packages')).text;
+      expect(runtime, contains('runtime/ohos/licenses/texts'));
+      expect(Directory('../runtime/ohos/licenses/texts').existsSync(), isTrue);
+    });
+  });
 
   test('WebRTC entry exposes the complete upstream asset without truncation', () {
     final file = File('assets/licenses/webrtc-150.7871.04.md');
@@ -112,9 +174,11 @@ void main() {
       'DeepSeek Harness',
       'ds-harness-remote',
       'DSHA',
+      'werift',
       'Shizuku-API',
       'Phosphor Icons',
       'discourse-emojis',
+      'Lobe Icons',
     ]) {
       expect(textOf(package), contains(_mit), reason: package);
       expect(textOf(package), isNot(contains('Apache License')), reason: package);
@@ -124,12 +188,28 @@ void main() {
       'libadb-android',
       'Conscrypt',
       'AndroidX WebKit',
+      'AndroidX Media3',
       'flutter_webrtc',
       'AudioSwitch',
       'Material Icons',
     ]) {
       expect(textOf(package), contains(_apache), reason: package);
     }
+    expect(
+      textOf('werift'),
+      allOf([
+        contains('werift-webrtc 0.29.4'),
+        contains('dns-packet@5.6.1'),
+        contains('Copyright (c) 2016 Mathias Buus'),
+        contains('multicast-dns@7.2.5'),
+        contains('Copyright (c) 2015 Mathias Buus'),
+        contains('thunky@1.1.0'),
+        contains('Copyright (c) 2018 Mathias Buus'),
+        contains('@leichtgewicht/ip-codec@2.0.5'),
+        contains('Copyright (c) 2021 Martin Heidegger'),
+        contains(_mit),
+      ]),
+    );
     expect(textOf('spake2-android'), allOf(contains(_lgpl), contains(_gpl)));
     expect(
       textOf('Phase'),
@@ -139,8 +219,9 @@ void main() {
     expect(textOf('flutter_webrtc'), contains(_mit));
     expect(textOf('WebRTC'), allOf(contains('Neither the name of Google'), contains('Additional IP Rights Grant')));
     expect(textOf('XZ for Java'), contains('Permission to use, copy, modify, and/or distribute'));
-    expect(textOf('JetBrains Mono'), contains('SIL OPEN FONT LICENSE Version 1.1'));
+    for (final font in ['JetBrains Mono', 'Noto Serif SC', 'Cormorant Garamond']) {
+      expect(textOf(font), contains('SIL OPEN FONT LICENSE Version 1.1'), reason: font);
+    }
     expect(textOf('Unicode Character Database (15.0.0)'), File('tool/unicode-15.0-LICENSE.txt').readAsStringSync());
-
   });
 }

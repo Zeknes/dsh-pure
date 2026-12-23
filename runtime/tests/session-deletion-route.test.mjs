@@ -7,28 +7,30 @@ import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 
 const { createSessionDeletion } = await import(
-  pathToFileURL(resolve('runtime/bridge/dsh-go-bridge/lib/session-deletion.js'))
+  pathToFileURL(resolve(process.env.DSH_SESSION_DELETION_ROUTE ?? 'runtime/bridge/dsh-go-bridge/lib/session-deletion.js'))
 );
 
 const CAP = '/dsh-go/v1/sessions/deletion';
 const DEL = '/dsh-go/v1/sessions/delete';
 
-function harness({ active = [], tasks = [], fail, scheduleOk = true, tree = false, seamVersion = 2 } = {}) {
+function harness({ active = [], maintenance = [], tasks = [], fail, scheduleOk = true, tree = false, seamVersion = 2, deletionSupported = true, onSessionDeleted } = {}) {
   const calls = [];
+  const lifecycleChecks = [];
   const logs = [];
+  const warnings = [];
   const related = () => Object.assign(new Error('tasks'), { code: 'session-related' });
   const services = {
     sessionPersistence: {
       dshGoDeletion: {
-        version: seamVersion,
+        version: seamVersion, supported: deletionSupported,
         async delete(id, hooks) {
           calls.push(['delete', id]);
           if (fail) throw fail;
           // Mirror the seam: target first plus its subagent descendants, then validate
           // the whole tree, dispose leaves first, and delete leaves first.
-          const nodes = tree ? [id, 'child-1'] : [id];
+          const nodes = Array.isArray(tree) ? [id, ...tree] : tree ? [id, 'child-1'] : [id];
           for (const node of nodes) if (await hooks.inspectTasks(node)) throw related();
-          for (const node of nodes) await hooks.validate(node);
+          for (const node of nodes) await hooks.validate(node, { cascade: node !== id });
           for (const node of nodes.slice(1).reverse()) await hooks.dispose(node, { cascade: true });
           await hooks.dispose(id, { cascade: false });
           for (const node of nodes.slice(1).reverse()) {
@@ -42,7 +44,12 @@ function harness({ active = [], tasks = [], fail, scheduleOk = true, tree = fals
     },
     agentLoop: {
       dshGoDeletionVersion: 2,
+      dshGoValidateForDeletion(id, options) {
+        lifecycleChecks.push([id, options?.cascade === true]);
+        if (maintenance.includes(id)) throw Object.assign(new Error('maintenance'), { code: 'session-active' });
+      },
       async dshGoDisposeForDeletion(id, options) {
+        if (maintenance.includes(id)) throw Object.assign(new Error('maintenance'), { code: 'session-active' });
         calls.push(['dispose', id, options?.cascade === true]);
       },
     },
@@ -61,11 +68,12 @@ function harness({ active = [], tasks = [], fail, scheduleOk = true, tree = fals
       calls.push(['activity', args.sessionId]);
       return active.includes(args.sessionId) ? ['turn'] : await initial();
     },
-    logger: { warn: () => {} },
+    logger: { warn: (...args) => warnings.push(args.join(' ')) },
   };
   const routes = createSessionDeletion(ctx, {
     readBody: async (req) => Buffer.from(await read(req)),
     send: (res, status, body) => logs.push([status, body]),
+    onSessionDeleted,
   });
   const read = async (req) => {
     const chunks = [];
@@ -83,7 +91,7 @@ function harness({ active = [], tasks = [], fail, scheduleOk = true, tree = fals
     };
     return routes.handle(req, {}, path).then((handled) => ({ handled, last: logs.at(-1) }));
   };
-  return { request, calls, logs };
+  return { request, calls, logs, services, lifecycleChecks, warnings };
 }
 
 test('unknown paths are not handled', async () => {
@@ -117,6 +125,16 @@ test('capability is true only when every patched seam and the schedule backend a
   assert.deepEqual((await harness({ scheduleOk: false }).request('GET', CAP)).last, [200, { supported: false, version: 1 }]);
   // An engine seam from a previous protocol version is not mistaken for a usable one.
   assert.deepEqual((await harness({ seamVersion: 1 }).request('GET', CAP)).last, [200, { supported: false, version: 1 }]);
+  const lifecycle = harness();
+  delete lifecycle.services.agentLoop.dshGoDeletionVersion;
+  assert.deepEqual((await lifecycle.request('GET', CAP)).last, [200, { supported: true, version: 1 }]);
+  for (const name of ['dshGoValidateForDeletion', 'dshGoDisposeForDeletion']) {
+    const missing = harness();
+    delete missing.services.agentLoop[name];
+    assert.deepEqual((await missing.request('GET', CAP)).last, [200, { supported: false, version: 1 }]);
+    assert.equal((await missing.request('POST', DEL, { body: '{"sessionId":"s1"}' })).last[0], 503);
+    assert.deepEqual(missing.calls, []);
+  }
 });
 
 test('the mutation refuses non-JSON, malformed, oversized and extra-field bodies without deleting', async () => {
@@ -164,6 +182,7 @@ test('a cascading deletion forwards per-session hooks with the cascade flag', as
   const h = harness({ tree: true });
   const { last } = await h.request('POST', DEL, { body: JSON.stringify({ sessionId: 's1' }) });
   assert.deepEqual(last, [200, { deleted: true, sessionId: 's1' }]);
+  assert.deepEqual(h.lifecycleChecks, [['s1', false], ['child-1', true]]);
   assert.deepEqual(h.calls, [
     ['delete', 's1'],
     ['tasks', 's1'],
@@ -181,6 +200,14 @@ test('a cascading deletion forwards per-session hooks with the cascade flag', as
     ['query', 's1'],
     ['workspace', 's1'],
   ]);
+});
+
+test('maintenance on an earlier sibling refuses before any idle sibling is disposed', async () => {
+  const h = harness({ tree: ['child-1', 'child-2'], maintenance: ['child-1'] });
+  const { last } = await h.request('POST', DEL, { body: '{"sessionId":"s1"}' });
+  assert.equal(last[0], 409);
+  assert.equal(last[1].error.code, 'session-active');
+  assert.deepEqual(h.calls.filter(([kind]) => kind === 'dispose' || kind === 'cache'), []);
 });
 
 test('active work anywhere in the tree is refused before any disposal or cleanup', async () => {
@@ -207,6 +234,7 @@ test('engine refusals map to stable codes without leaking host details', async (
     [Object.assign(new Error('x'), { code: 'session-related' }), 409, 'session-related'],
     [Object.assign(new Error('x'), { code: 'writer-held' }), 409, 'writer-held'],
     [Object.assign(new Error('x'), { code: 'not-found' }), 404, 'not-found'],
+    [Object.assign(new Error('/private/path leaked'), { code: 'unavailable' }), 503, 'unavailable'],
     [Object.assign(new Error('/private/path leaked'), { name: 'SessionAlreadyOwnedError' }), 409, 'writer-held'],
     [new Error('/private/path leaked'), 500, 'failed'],
   ]) {
@@ -225,4 +253,41 @@ test('the capability probe awaits the seam instead of reporting a pending promis
   // throw for a present one; both show up as a non-object body or a rejection.
   const { last } = await h.request('GET', CAP);
   assert.deepEqual(last, [200, { supported: true, version: 1 }]);
+});
+
+// An unavailable new commit must not block cleanup of an already valid marker.
+test('known OH publication capability is read-only and does not preempt the seam retry path', async () => {
+  const h = harness({ deletionSupported: false });
+  assert.deepEqual((await h.request('GET', CAP)).last,
+    [200, { supported: process.platform !== 'openharmony', version: 1 }]);
+  assert.deepEqual(h.calls, []);
+  assert.deepEqual((await h.request('POST', DEL, { body: '{"sessionId":"s1"}' })).last,
+    [200, { deleted: true, sessionId: 's1' }]);
+});
+
+test('an OH seam without a support getter is not advertised as usable', async () => {
+  const h = harness();
+  delete h.services.sessionPersistence.dshGoDeletion.supported;
+  assert.deepEqual((await h.request('GET', CAP)).last,
+    [200, { supported: process.platform !== 'openharmony', version: 1 }]);
+  assert.deepEqual(h.calls, []);
+  // POST still delegates to the seam, so valid-marker cleanup is not preempted.
+  assert.deepEqual((await h.request('POST', DEL, { body: '{"sessionId":"s1"}' })).last,
+    [200, { deleted: true, sessionId: 's1' }]);
+});
+
+test('onSessionDeleted runs during cleanup for deleted sessions and tolerates hook errors', async () => {
+  const cleaned = [];
+  const h = harness({
+    tree: ['child-1'],
+    onSessionDeleted: async (id) => {
+      cleaned.push(id);
+      if (id === 'child-1') throw new Error('hive store busy');
+    },
+  });
+  const { last } = await h.request('POST', DEL, { body: '{"sessionId":"s1"}' });
+  assert.deepEqual(last, [200, { deleted: true, sessionId: 's1' }]);
+  assert.deepEqual(cleaned, ['child-1', 's1']);
+  assert.equal(h.warnings.length, 1);
+  assert.match(h.warnings[0], /hive cleanup failed.*hive store busy/);
 });

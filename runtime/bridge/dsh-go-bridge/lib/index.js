@@ -10,10 +10,9 @@
 //                               native plugin protocol v1 (docs/design/native-plugins-protocol.md),
 //                               backed by the `dshGo` service plugins get with ctx.inject(['dshGo'])
 //
-// All routes require what /api requires (Connection's Host/Origin fence plus the browser cookie
-// or an API credential), checked here as well as by the patched webserver. On a host whose
-// webserver lacks the dsh-app route guard (a remote host that installed this package) it wraps
-// every registered route with the same check, unless `guardRoutes: false`.
+// Private bridge routes require the owner admitted by WebServer. Older hosts use
+// Connection's Host/Origin and credential check; without the dsh-app route guard,
+// the bridge also guards registered routes unless `guardRoutes: false`.
 //
 // Zero dependencies: the dsh-app runtime loads this file by absolute path, where no
 // @deepseek-ai package resolves.
@@ -22,13 +21,18 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { STATUS_CODES, get as httpGet } from "node:http";
 import { get as httpsGet } from "node:https";
-import { createPluginConfig, pluginConfigUnavailable } from "./plugin-config.js";
 import { injectPromiseWithResolvers } from "./web-promise.js";
-import { createSessionDeletion, sessionDeletionUnavailable } from "./session-deletion.js";
-import { createSpeechRoutes } from "./speech.js";
+import { injectArrayCopies } from "./web-array.js";
+import { requestAdmission } from "./companion/request-admission.js";
 import { NativeCore } from "./native/core.js";
 import { effectiveLimits } from "./native/limits.js";
 import { STREAM_PATH, createNativeRoutes } from "./native/routes.js";
+import { EXEC_HOST_CHANNEL_PATH } from './exec-hosts/channel.js';
+import { createExecHostRoutes } from './exec-hosts/routes.js';
+import { AGENTS_CHANNEL_PATH, AGENTS_ROOT, createAgentRoutes } from './agents/routes.js';
+import { mountAgentHost } from './agents/remote.js';
+import { mountHostTerminals } from './terminals/mount.js';
+import { createDshAsk } from './agents/dsh-ask.js';
 
 export const name = "dsh-go-bridge";
 
@@ -39,8 +43,9 @@ const GUARD_PROBE_TTL_MS = 10000;
 const VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 const CAPABILITIES = [
   "inventory", "occupancy", "native-ui", "native-stream", "native-media", "native-files",
+  "native-mentions", "native-fences", "native-hooks", "native-storage", "native-canvas", "native-attachments",
   "plugin-config", "session-deletion",
-  "speech",
+  "speech", "exec-hosts", "agent-backends",
 ];
 const ORIGINAL = Symbol.for("cordis.original");
 const GUARDED = Symbol.for("dsh-go.guarded");
@@ -55,6 +60,30 @@ const isOfficial = (pkg) => typeof pkg === "string" && pkg.startsWith("@deepseek
 const str = (v, max) => (typeof v === "string" && v.length <= max ? v : undefined);
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const int = (v) => Math.round(num(v));
+
+const PLUGIN_CONFIG_BASE = `${PREFIX}/v1/plugin-config`;
+const SESSIONS_ROOT = `${PREFIX}/v1/sessions`;
+const SPEECH_ROOT = `${PREFIX}/v1/speech`;
+
+// Keep 503 unavailable bodies lightweight so plugin-config.js and session-deletion.js
+// can be lazily imported on their first matching request.
+function sessionDeletionUnavailable(req) {
+  try {
+    const path = new URL(req.url ?? "/", "http://dsh-go.invalid").pathname;
+    if (path === `${SESSIONS_ROOT}/deletion` || path === `${SESSIONS_ROOT}/delete`) {
+      return { error: { code: "unavailable", message: "Safe session deletion is unavailable." } };
+    }
+  } catch {}
+}
+
+function pluginConfigUnavailable(req) {
+  try {
+    const path = new URL(req.url ?? "/", "http://dsh-go.invalid").pathname;
+    if (path === PLUGIN_CONFIG_BASE || path.startsWith(`${PLUGIN_CONFIG_BASE}/`)) {
+      return { v: 1, error: { code: "host-unavailable", message: "主机配置服务暂不可用，请稍后重试。" } };
+    }
+  } catch {}
+}
 
 /** `@scope/name/sub` -> `@scope/name`, `name/sub` -> `name`; paths and `cordis:` rows -> undefined. */
 function packageOf(specifier) {
@@ -159,10 +188,15 @@ function send(res, status, body) {
   res.end(text);
 }
 
-/** Connection's verdict for one request: undefined (admit), 401, 403, or 503 while it is absent. */
-function rejectionOf(ctx, req) {
+/** Owner admission for bridge routes, retaining the legacy Connection verdict. */
+function rejectionOf(ctx, req, peer) {
+  const admission = requestAdmission(ctx, req, peer);
+  if (admission !== undefined) {
+    return admission.rejection ?? (admission.peer.principal.kind === "owner" ? undefined : 403);
+  }
   const connection = ctx.get("connection");
-  return connection === undefined ? 503 : connection.requestRejection(req);
+  if (connection === undefined) return 503;
+  return connection.requestRejection(req);
 }
 
 /**
@@ -170,16 +204,23 @@ function rejectionOf(ctx, req) {
  * already in the tables and every later registration. Returns the guard state.
  */
 function installFallbackGuard(webCtx, open) {
+  // New Connection hosts own route authentication in WebServer, including
+  // anonymous resources and the Peer passed to HTTP/upgrade handlers.
+  const nativeAdmission = connection => typeof connection?.admit === "function"
+    && typeof connection.requestRejection !== "function";
+  if (nativeAdmission(webCtx.get("connection"))) return () => "native";
   const raw = webCtx.webServer[ORIGINAL] ?? webCtx.webServer;
-  if (typeof raw.dshGoRouteRejection === "function") return "patched";
-  if (raw[GUARDED]) return "bridge";
+  if (typeof raw.dshGoRouteRejection === "function") return () => "patched";
+  if (raw[GUARDED]) return () => "bridge";
+  let mode = "bridge";
+  let undo;
   const openSet = new Set(open);
   const wrapHttp = (route) => {
     if (route[GUARDED] || openSet.has(`${route.kind} ${route.path}`)) return route;
     return {
       ...route,
       [GUARDED]: route,
-      handler: async (req, res) => {
+      handler: async (req, res, peer) => {
         const status = rejectionOf(webCtx, req);
         if (status !== undefined) {
           const unavailable = status === 503 && (sessionDeletionUnavailable(req) || pluginConfigUnavailable(req));
@@ -187,7 +228,7 @@ function installFallbackGuard(webCtx, open) {
           res.end(req.method === "HEAD" ? undefined : unavailable ? JSON.stringify(unavailable) : `${STATUS_CODES[status]}\n`);
           return;
         }
-        return route.handler(req, res);
+        return route.handler(req, res, peer);
       },
     };
   };
@@ -196,9 +237,9 @@ function installFallbackGuard(webCtx, open) {
     return {
       ...route,
       [GUARDED]: route,
-      handler: (req, socket, head) => {
+      handler: (req, socket, head, peer) => {
         const status = rejectionOf(webCtx, req);
-        if (status === undefined) return route.handler(req, socket, head);
+        if (status === undefined) return route.handler(req, socket, head, peer);
         socket.end(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\nX-Dsh-Go-Guard: reject\r\n\r\n`);
       },
     };
@@ -218,7 +259,10 @@ function installFallbackGuard(webCtx, open) {
     raw.register = function (route) { return register.call(this, wrapHttp(route)); };
     raw.registerUpgrade = function (route) { return registerUpgrade.call(this, wrapUpgrade(route)); };
     raw[GUARDED] = true;
-    return () => {
+    let active = true;
+    return undo = () => {
+      if (!active) return;
+      active = false;
       delete raw.register;
       delete raw.registerUpgrade;
       delete raw[GUARDED];
@@ -227,7 +271,12 @@ function installFallbackGuard(webCtx, open) {
       unwrap(raw.upgrades);
     };
   }, "dsh-go-bridge: fallback route guard");
-  return "bridge";
+  webCtx.inject(["connection"], (connected) => {
+    if (!nativeAdmission(connected.get("connection"))) return;
+    undo();
+    mode = "native";
+  });
+  return () => mode;
 }
 
 function packageList(ctx, graph) {
@@ -271,18 +320,35 @@ export function apply(ctx, config) {
     }
   };
 
+  // External agent sessions: one hub for the bridge's lifetime, served over HTTP/WS and Remote.
+  // Its sessions and DSH's talk to each other (agents/peers.js); agent hosts elsewhere reach DSH through ask.json.
+  const ask = createDshAsk(() => ctx.get('sessionController'));
+  ctx.effect(() => () => ask.close(), 'dsh-go-bridge: ask_dsh');
   // Native plugin protocol: the service exists whenever the bridge runs (no cost without plugins).
-  const native = new NativeCore(ctx, effectiveLimits(options.native), VERSION);
+  const native = new NativeCore(ctx, effectiveLimits(options.native), VERSION, {
+    storageRoot: options.native?.storageRoot,
+  });
   ctx.effect(() => () => native.dispose(), "dsh-go-bridge: native core");
   ctx.provide("dshGo", native.service);
-  ctx.on("internal/plugin", () => native.markDirty());
+  const agentHost = mountAgentHost(ctx, {
+    getPluginMcpServers: () => (typeof native.agentMcpServers === 'function' ? native.agentMcpServers() : []),
+    onSessionEvent: (info, event) => native.hooks.observeAgentEvent(info, event),
+  });
+  const hostTerminals = mountHostTerminals(ctx);
+  ctx.inject(['sessionController'], () => {
+    void ask.publish().catch(error => ctx.logger?.warn?.(`ask_dsh discovery unavailable (${error?.code ?? 'failed'})`));
+  });
+  ctx.on('session/event', (session, event) => native.hooks.observeDshEvent(session, event));
+  ctx.on("internal/plugin", () => { native.markDirty(); native.scheduleStorageGc(); });
   let pluginConfig;
   ctx.on("internal/status", (fiber) => { native.markDirty(); pluginConfig?.statusChanged(fiber); });
 
   ctx.inject(["webServer"], (webCtx) => {
     webCtx.effect(() => webCtx.webServer.tapIndex(injectPromiseWithResolvers),
       "dsh-go-bridge: browser Promise.withResolvers");
-    const routeGuardMode = options.guardRoutes === false ? "off" : installFallbackGuard(webCtx, open);
+    webCtx.effect(() => webCtx.webServer.tapIndex(injectArrayCopies),
+      "dsh-go-bridge: browser array copies");
+    const routeGuardMode = options.guardRoutes === false ? () => "off" : installFallbackGuard(webCtx, open);
 
     // Guard self-test: a credential-less request to an unauthenticated route registered like any
     // plugin route must be refused before its handler runs. Measured, never assumed, because the
@@ -345,20 +411,77 @@ export function apply(ctx, config) {
           ...(occupancy.unresolved === undefined ? {} : { unresolved: occupancy.unresolved }),
         },
         routeGuard: await probeGuard(),
-        routeGuardMode,
+        routeGuardMode: routeGuardMode(),
       };
     };
 
     const nativeRoutes = createNativeRoutes(native);
-    pluginConfig = createPluginConfig(webCtx, { readBody, send });
-    const sessionDeletion = createSessionDeletion(webCtx, { readBody, send });
-    const speechRoutes = createSpeechRoutes(webCtx, { send, fetch: options.speech?.fetch, apiKeyEnv: options.speech?.apiKeyEnv });
-    webCtx.effect(() => () => speechRoutes.dispose(), "dsh-go-bridge: speech routes");
+    const execHostRoutes = createExecHostRoutes(webCtx, { enabled: options.appExecHosts === true, send });
+    const agentRoutes = createAgentRoutes({ send, getHub: agentHost.getHub });
+    let webDisposed = false;
+    let pluginConfigPromise;
+    let sessionDeletionPromise;
+    let speechRoutes;
+    let speechRoutesPromise;
+    const getPluginConfig = () => pluginConfigPromise ??= import("./plugin-config.js")
+      .then(({ createPluginConfig }) => {
+        const service = createPluginConfig(webCtx, { readBody, send });
+        if (!webDisposed) pluginConfig = service;
+        return service;
+      })
+      .catch((error) => { pluginConfigPromise = undefined; throw error; });
+    const getSessionDeletion = () => sessionDeletionPromise ??= import("./session-deletion.js")
+      .then(({ createSessionDeletion }) => createSessionDeletion(webCtx, {
+        readBody,
+        send,
+        onSessionDeleted: async (sessionId) => {
+          await agentHost.forgetDshSession(sessionId);
+          await native.storage.forgetSession(sessionId);
+        },
+      }))
+      .catch((error) => { sessionDeletionPromise = undefined; throw error; });
+    const getSpeechRoutes = () => speechRoutesPromise ??= import("./speech.js")
+      .then(({ createSpeechRoutes }) => {
+        const routes = createSpeechRoutes(webCtx, { send, fetch: options.speech?.fetch, apiKeyEnv: options.speech?.apiKeyEnv });
+        if (webDisposed) routes.dispose();
+        else speechRoutes = routes;
+        return routes;
+      })
+      .catch((error) => { speechRoutesPromise = undefined; throw error; });
+    webCtx.effect(() => () => {
+      webDisposed = true;
+      pluginConfig = undefined;
+      speechRoutes?.dispose();
+    }, "dsh-go-bridge: speech routes");
     webCtx.effect(() => () => nativeRoutes.dispose(), "dsh-go-bridge: native routes");
+    webCtx.effect(() => () => execHostRoutes.dispose(), 'dsh-go-bridge: execution host channel');
+    webCtx.effect(() => () => agentRoutes.dispose(), 'dsh-go-bridge: agent routes');
+    webCtx.effect(() => webCtx.webServer.registerUpgrade({
+      path: AGENTS_CHANNEL_PATH,
+      handler: (req, socket, head, peer) => {
+        const rejection = rejectionOf(webCtx, req, peer);
+        if (rejection !== undefined) {
+          socket.end(`HTTP/1.1 ${rejection} ${STATUS_CODES[rejection]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+          return;
+        }
+        agentRoutes.upgrade(req, socket, head, requestAdmission(webCtx, req, peer)?.peer);
+      },
+    }), 'dsh-go-bridge: agent channel upgrade');
+    webCtx.effect(() => webCtx.webServer.registerUpgrade({
+      path: EXEC_HOST_CHANNEL_PATH,
+      handler: (req, socket, head, peer) => {
+        const rejection = rejectionOf(webCtx, req, peer);
+        if (rejection !== undefined) {
+          socket.end(`HTTP/1.1 ${rejection} ${STATUS_CODES[rejection]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+          return;
+        }
+        execHostRoutes.upgrade(req, socket, head, requestAdmission(webCtx, req, peer)?.peer);
+      },
+    }), 'dsh-go-bridge: execution host upgrade');
     webCtx.effect(() => webCtx.webServer.registerUpgrade({
       path: STREAM_PATH,
-      handler: (req, socket, head) => {
-        const rejection = rejectionOf(webCtx, req);
+      handler: (req, socket, head, peer) => {
+        const rejection = rejectionOf(webCtx, req, peer);
         if (rejection !== undefined) {
           socket.end(`HTTP/1.1 ${rejection} ${STATUS_CODES[rejection]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
           return;
@@ -367,18 +490,27 @@ export function apply(ctx, config) {
       },
     }), "dsh-go-bridge: native stream");
 
-    const handler = async (req, res) => {
-      const rejection = rejectionOf(webCtx, req);
+    const handler = async (req, res, peer) => {
+      const rejection = rejectionOf(webCtx, req, peer);
       if (rejection !== undefined) return send(res, rejection, rejection === 503 && (sessionDeletionUnavailable(req) || pluginConfigUnavailable(req)) || STATUS_CODES[rejection]);
       const url = new URL(req.url ?? "/", "http://dsh-go.invalid");
       const path = url.pathname;
-      if (await sessionDeletion.handle(req, res, path)) return;
-      if (await pluginConfig.handle(req, res, path)) return;
-      if (await speechRoutes.handle(req, res, path)) return;
+      if (execHostRoutes.handle(req, res, path)) return;
+      if ((path === AGENTS_ROOT || path.startsWith(`${AGENTS_ROOT}/`)) && await agentRoutes.handle(req, res, path, url)) return;
+      if (path === `${SESSIONS_ROOT}/deletion` || path === `${SESSIONS_ROOT}/delete`) {
+        if (await (await getSessionDeletion()).handle(req, res, path)) return;
+      }
+      if (path === PLUGIN_CONFIG_BASE || path.startsWith(`${PLUGIN_CONFIG_BASE}/`)) {
+        if (req.method === "POST" && (req.aborted || (req.destroyed && !req.complete))) return;
+        if (await (await getPluginConfig()).handle(req, res, path)) return;
+      }
+      if (path === SPEECH_ROOT || path === `${SPEECH_ROOT}/tts` || path === `${SPEECH_ROOT}/asr`) {
+        if (await (await getSpeechRoutes()).handle(req, res, path)) return;
+      }
       if (path.startsWith(`${PREFIX}/v1/`) && await nativeRoutes.handle(req, res, path, url)) return;
       if (path === `${PREFIX}/v1/capabilities`) {
         if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { error: { code: "method-not-allowed", message: "method not allowed" } });
-        return send(res, 200, { v: 1, bridge: VERSION, capabilities: CAPABILITIES });
+        return send(res, 200, { v: 1, bridge: VERSION, capabilities: hostTerminals.available() ? [...CAPABILITIES, 'host-terminal'] : CAPABILITIES });
       }
       if (path === `${PREFIX}/v1/inventory`) {
         if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { error: { code: "method-not-allowed", message: "method not allowed" } });

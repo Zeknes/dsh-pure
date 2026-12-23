@@ -5,33 +5,55 @@ import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../state/android_features.dart';
 import '../state/artifact_files.dart';
 import '../state/artifacts.dart';
 
 /// No URL entry point: the caller must materialize through its captured Host.
 class MediaVideoChannel {
-  const MediaVideoChannel([this.channel = const MethodChannel('dsh/media_video')]);
+  const MediaVideoChannel([this.channel = const MethodChannel('dsh/media_video')]) : _refreshMaterializedPoster = false;
+  const MediaVideoChannel.ohos([this.channel = const MethodChannel('dsh/media_video')])
+    : _refreshMaterializedPoster = true;
+  // The viewer has explicitly materialized this file again. OH refreshes its
+  // poster then; ordinary scrolling and the default channel retain the cache.
+  final bool _refreshMaterializedPoster;
   final MethodChannel channel;
 
   // One decoder request at a time across channel instances. Queued requests
   // retain paths only, never decoded frames or full video buffers.
   static Future<void> _posterTail = Future<void>.value();
 
-  Future<MediaVideoHandle> open(String path) async {
+  /// [audio]: a sound file, played without a picture (width and height 0).
+  Future<MediaVideoHandle> open(String path, {bool audio = false}) async {
     _localPath(path);
-    final value = await channel.invokeMapMethod<String, dynamic>('open', {'path': path});
+    final Map<String, dynamic>? value;
+    try {
+      value = await channel.invokeMapMethod<String, dynamic>('open', {'path': path, if (audio) 'audio': true});
+    } on MissingPluginException {
+      throw PlatformException(code: 'unsupported');
+    }
     if (value == null) throw PlatformException(code: 'unsupported');
     return MediaVideoHandle(
       texture: (value['texture'] as num).toInt(),
       width: (value['width'] as num).toInt(),
       height: (value['height'] as num).toInt(),
       durationMs: (value['durationMs'] as num).toInt(),
+      rotation: (value['rotation'] as num?)?.toInt() ?? 0,
+      title: value['title'] as String?,
+      artist: value['artist'] as String?,
+      artwork: value['artwork'] as Uint8List?,
     );
   }
 
   Future<Uint8List?> poster(String path) {
     _localPath(path);
-    final request = _posterTail.then((_) => channel.invokeMethod<Uint8List>('poster', {'path': path}));
+    final request = _posterTail.then((_) async {
+      try {
+        return await channel.invokeMethod<Uint8List>('poster', {'path': path});
+      } on MissingPluginException {
+        return null;
+      }
+    });
     _posterTail = request.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return request;
   }
@@ -41,6 +63,17 @@ class MediaVideoChannel {
   Future<void> seek(int texture, int positionMs) =>
       channel.invokeMethod<void>('seek', {'texture': texture, 'positionMs': positionMs});
   Future<void> close(int texture) => channel.invokeMethod<void>('close', {'texture': texture});
+
+  /// Playback speed (1 is normal). False where the platform can't change it.
+  Future<bool> speed(int texture, double speed) async {
+    try {
+      await channel.invokeMethod<void>('speed', {'texture': texture, 'speed': speed});
+      return true;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   Future<MediaVideoState> state(int texture) async {
     final value = await channel.invokeMapMethod<String, dynamic>('state', {'texture': texture});
     if (value == null) throw PlatformException(code: 'closed');
@@ -59,11 +92,28 @@ class MediaVideoChannel {
 }
 
 class MediaVideoHandle {
-  const MediaVideoHandle({required this.texture, required this.width, required this.height, required this.durationMs});
+  const MediaVideoHandle({
+    required this.texture,
+    required this.width,
+    required this.height,
+    required this.durationMs,
+    this.rotation = 0,
+    this.title,
+    this.artist,
+    this.artwork,
+  });
   final int texture;
   final int width;
   final int height;
   final int durationMs;
+  final int rotation;
+
+  /// What a sound file says about itself, where it does (Android).
+  final String? title;
+  final String? artist;
+
+  /// Its cover picture's encoded bytes.
+  final Uint8List? artwork;
   double get aspectRatio => width > 0 && height > 0 ? width / height : 16 / 9;
 }
 
@@ -74,7 +124,9 @@ class MediaVideoState {
   final bool playing;
 }
 
-final mediaVideoChannelProvider = Provider<MediaVideoChannel>((ref) => const MediaVideoChannel());
+final mediaVideoChannelProvider = Provider<MediaVideoChannel>(
+  (ref) => ref.watch(operatingSystemProvider) == 'ohos' ? const MediaVideoChannel.ohos() : const MediaVideoChannel(),
+);
 
 // Keyed by captured ArtifactFiles, not a mutable active-host provider. Bounded
 // per Host snapshot, with weak ownership when that connection is discarded.
@@ -105,9 +157,11 @@ Future<ImageProvider?> cacheMediaVideoThumbnail(
 }) {
   final cache = _posters[files] ??= {};
   final key = (sessionId, item.path);
-  if (cache[key] case final existing?) return existing;
+  if (!video._refreshMaterializedPoster || materialized == null) {
+    if (cache[key] case final existing?) return existing;
+  }
   if (materialized == null && !files.isLocal) return Future.value(null);
-  if (cache.length >= 24) cache.remove(cache.keys.first);
+  if (cache.length >= 24 && !cache.containsKey(key)) cache.remove(cache.keys.first);
   final future = () async {
     try {
       final file =
@@ -125,6 +179,20 @@ Future<ImageProvider?> cacheMediaVideoThumbnail(
     if (value == null && identical(cache[key], future)) cache.remove(key);
   });
   return future;
+}
+
+/// Playback speeds, in the order a tap steps through them.
+const mediaSpeeds = [1.0, 1.25, 1.5, 2.0, 0.5, 0.75];
+
+double nextMediaSpeed(double speed) {
+  final at = mediaSpeeds.indexOf(speed);
+  return mediaSpeeds[(at + 1) % mediaSpeeds.length];
+}
+
+/// 1×, 1.25×, 0.5×.
+String mediaSpeedLabel(double speed) {
+  final text = speed.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+  return '$text×';
 }
 
 String mediaVideoTime(int milliseconds) {

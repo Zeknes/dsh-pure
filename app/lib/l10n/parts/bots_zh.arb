@@ -53,24 +53,6 @@
       }
     }
   },
-  "botsSubagentsShowAll": "显示全部 {count} 个",
-  "botsSubagentsShowMore": "再显示 {count} 个",
-  "@botsSubagentsShowMore": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "@botsSubagentsShowAll": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "botsSubagentsSearch": "搜索子代理",
-  "botsSubagentsNoMatch": "没有匹配的子代理",
   "botsBackToParent": "返回「{title}」",
   "@botsBackToParent": {
     "placeholders": {
@@ -645,7 +627,14 @@
   "botsPluginCatalogFailed": "插件目录没打开",
   "botsTapRetry": "点一下重试",
   "botsFeaturedPlugins": "精选插件",
-  "botsPluginSource": "插件信息来自 dshfind",
+  "botsPluginSource": "插件信息来自 {source}",
+  "@botsPluginSource": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
   "botsPromptIdeas": "玩法",
   "botsUpdates": "更新动态",
   "botsLink": "链接",
@@ -727,6 +716,8 @@
   "botsPetDisplayWhen": "显示时机",
   "botsPetWhenActive": "有事时显示",
   "botsPetAlways": "一直显示",
+  "botsPetFadeIdle": "闲着时变淡",
+  "botsPetFadeIdleHint": "没事时宠物和伙伴会淡一些，少挡屏幕",
   "botsPetOverlayShows": "悬浮窗里显示",
   "botsPetOverlayPixel": "像素宠物",
   "botsPetOverlayCompanion": "小屋里的她",
@@ -757,11 +748,14 @@
   "botsPetSettings": "宠物设置",
   "botsPetDeepy": "Deepy 小鲸鱼",
   "botsPetWhaleGirl": "鲸娘",
+  "botsPetPinkFish": "小粉鱼",
   "botsPetNone": "不显示",
   "botsPets": "宠物",
   "botsPetSource": "来自 DSH-TUI",
   "botsPetImport": "导入",
   "botsPetImportHint": "导入你自己的像素宠物：一个 zip，里面是 pack.json 和序列帧 PNG，格式见仓库里的 docs/design/pets.md。长按导入的宠物可以删除。",
+  "botsPetMake": "让 AI 做一只宠物",
+  "botsPetMakeSubtitle": "把 GIF、表情包或主题转成宠物包",
   "botsPetImportDone": "「{name}」来了",
   "botsPetCodexTitle": "「{name}」是从 Codex 宠物转过来的",
   "botsPetCodexBody": "大部分照原样，有几处不完全一样：",
@@ -846,6 +840,7 @@
     }
   },
   "botsPetSize": "大小",
+  "botsPetCustomSize": "自定义大小",
   "botsPetQuiet": "安静模式",
   "botsPetQuietSubtitle": "只做动作，不冒气泡",
   "botsPetShowNow": "立即显示",
@@ -868,6 +863,7 @@
   "botsKeySlash": "斜杠",
   "botsKeyDash": "短横线",
   "botsTerminal": "终端",
+  "botsTerminalShowKeyboard": "唤起键盘",
   "botsTerminalRename": "重命名终端",
   "botsTerminalName": "终端名称",
   "botsTerminalRenameFailed": "没能重命名",
@@ -1071,5 +1067,31 @@
   "botsMobileUnsupportedTitle": "DS Bot 暂不支持手机端",
   "botsMobileApiRequired": "当前主机的插件暂不支持手机端，请更新插件后重试",
   "botsMobileApiMissing": "手机端暂不支持，请安装或更新插件",
-  "botsCreationConnectionChanged": "连接已变化，请重新打开创建页面后再操作。"
+  "botsCreationConnectionChanged": "连接已变化，请重新打开创建页面后再操作。",
+  "botsTeamModeOff": "这个对话没开团队模式",
+  "botsTeamModeHint": "开启后，主智能体可以招募队友分工，大家共用一块任务板。",
+  "botsTeamModeKept": "之前的队友和任务都还在。",
+  "botsTeamModeOn": "开启团队模式",
+  "botsTeamModeTurnOff": "关闭团队模式",
+  "botsTeamModeOffDone": "已关闭团队模式，队友和任务都还在",
+  "botsTeamModeFailed": "没切换成，请重试",
+  "botsTeamModeUnsupported": "这条连接还切换不了团队模式",
+  "botsSubagentsShowAll": "显示全部 {count} 个",
+  "botsSubagentsShowMore": "再显示 {count} 个",
+  "@botsSubagentsShowMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@botsSubagentsShowAll": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "botsSubagentsSearch": "搜索子代理",
+  "botsSubagentsNoMatch": "没有匹配的子代理"
 }

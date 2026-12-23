@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: MIT
 // See THIRD_PARTY_NOTICES.md.
 
+import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 
+import '../../../state/chat_state.dart';
 import '../../../state/composer_quote.dart' show splitQuote;
 import '../../common/expand_reveal.dart';
-import '../../common/fluid_bits.dart';
+import '../../plugins/native/message_plugin_menu.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../media/generate_header.dart';
@@ -14,14 +16,17 @@ import '../media/media_format.dart' show mediaParamsLine;
 import '../mention/mention_chip.dart';
 import '../secret_mask.dart';
 import 'message_actions.dart';
+import 'message_selection.dart';
 import 'quote_chip.dart';
+import 'theme_role_tag.dart';
 
 /// 用户消息:**右对齐的软气泡**,比页面深一档,像"按进去"的。
 ///
 /// 禁配:气泡底上只用主文字 / 次级文字;三级文字(4.32)与主色(4.22)
 /// 不过 AA。
 ///
-/// 长按气泡:复制 / 选择文字 / 编辑后重发([onEdit]),和回复同一个菜单。
+/// 长按气泡里的字就地选字([MessageSelection])，可直接「编辑后重发」([onEdit])；
+/// 选区上的「更多」打开完整菜单。
 ///
 /// 以引用块开头的消息(引用追问),引文画在气泡顶部([BubbleQuote]),
 /// 下面是正文;复制、选择文字、编辑拿到的仍是发出去的原文。
@@ -33,14 +38,21 @@ class UserBubble extends StatelessWidget {
   const UserBubble({
     super.key,
     required this.text,
+    this.item,
     this.attachments,
     this.pendingLabel,
     this.pendingIcon = AppIcons.queued,
     this.pendingActions = const [],
     this.onEdit,
+    this.onQuote,
+    this.onTap,
+    this.stamp,
   });
 
   final String text;
+
+  /// Durable transcript item; null for optimistic pending bubbles or standalone previews.
+  final UserChatItem? item;
 
   /// Images and file cards, shown right-aligned above the bubble (附件不塞进
   /// 气泡里)。
@@ -53,33 +65,52 @@ class UserBubble extends StatelessWidget {
   /// Small text actions after the pending label ("改为插话", "撤回").
   final List<(String, VoidCallback)> pendingActions;
 
-  /// "编辑后重发" in the long-press menu; null leaves it out (optimistic
-  /// bubbles: they have "撤回" instead).
+  /// "编辑后重发" in the selection toolbar and the full menu. Optimistic
+  /// bubbles leave it out; they have "撤回" instead.
   final VoidCallback? onEdit;
+
+  /// "引用" in the long-press menu (and in 选择文字); null leaves it out.
+  final ValueChanged<String>? onQuote;
+
+  /// A tap on the bubble (its text or its padding); the list opens [stamp].
+  final VoidCallback? onTap;
+
+  /// The line under the bubble that a tap opens (when it was sent).
+  final Widget? stamp;
 
   /// What the bubble shows: a generation request without its header.
   String get _shown => GenerateHeader.parse(text)?.description ?? text;
 
   Future<void> _menu(BuildContext context) async {
     final onEdit = this.onEdit;
+    final onQuote = this.onQuote;
     final action = await showMessageMenu(
       context,
       // 菜单顶部的预览也是显示,同样遮挡;预览会把 `**` 当粗体删掉,
       // 所以这里用 •。
       text: maskSecrets(_shown, mark: '•'),
-      actions: [MessageAction.copy, MessageAction.selectText, if (onEdit != null) MessageAction.edit],
+      extra: item == null ? const [] : nativeUserMessageMenuGroups(context, item!, text: _shown),
+      actions: [
+        MessageAction.copy,
+        MessageAction.selectText,
+        if (onQuote != null) MessageAction.quote,
+        if (onEdit != null) MessageAction.edit,
+      ],
     );
     if (!context.mounted || action == null) return;
     switch (action) {
       case MessageAction.copy:
         await copyMessage(context, _shown);
       case MessageAction.selectText:
-        await showSelectTextSheet(context, _shown);
+        await showSelectTextSheet(context, _shown, onQuote: onQuote);
       case MessageAction.edit:
         onEdit?.call();
-      case MessageAction.quote ||
-          MessageAction.share ||
+      case MessageAction.quote:
+        // The message's own words: an earlier quote it opened with stays out.
+        onQuote?.call(splitQuote(_shown).body);
+      case MessageAction.share ||
           MessageAction.readAloud ||
+          MessageAction.secondLook ||
           MessageAction.regenerate ||
           MessageAction.branch:
         break;
@@ -89,7 +120,16 @@ class UserBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final surfaces = DshSurfaces.of(context);
-    final style = AppType.chatBody(context, color: surfaces.onUserBubble);
+    final themeStyle = DshThemeStyle.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final bubbleVariant = themeStyle.components.userBubbleStyle;
+    final textColor = switch (bubbleVariant) {
+      ThemeUserBubbleStyle.accent => scheme.onPrimaryContainer,
+      ThemeUserBubbleStyle.minimal => scheme.onSurface,
+      ThemeUserBubbleStyle.gradient => scheme.onPrimary,
+      _ => surfaces.onUserBubble,
+    };
+    final style = AppType.chatBody(context, color: textColor);
     // A generation request (generation mode's parameter header on the first
     // line): the description is the bubble, the parameters a small line under
     // the bubble; the header itself is for the host's plugin.
@@ -97,9 +137,8 @@ class UserBubble extends StatelessWidget {
     final shown = generate?.description ?? text;
     final (:quote, :body) = splitQuote(shown);
     final interactive = pendingLabel == null;
-    // Selecting goes through the menu ("选择文字"): long-press is the menu.
-    // `@` references draw as chips; text with a credential stays a plain
-    // SecretText.
+    // Long-press selects in place. `@` references draw as chips; text with a
+    // credential stays a plain SecretText.
     Widget content = ReferenceText(quote == null ? shown : body, style: style, interactive: interactive);
     if (quote != null) {
       content = Column(
@@ -107,28 +146,90 @@ class UserBubble extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // The quote is display too: credentials in it stay masked.
-          BubbleQuote(maskSecrets(quote, mark: '•')),
+          BubbleQuote(
+            maskSecrets(quote, mark: '•'),
+            color: bubbleVariant == ThemeUserBubbleStyle.gradient ? textColor : null,
+          ),
           if (body.isNotEmpty) ...[const SizedBox(height: 6), content],
         ],
       );
     }
 
-    // Its own semantics node, carrying the text and the long-press action.
+    // Its own semantics node, carrying the text; a screen reader's long-press
+    // opens the menu.
+    final Decoration bubbleDecoration = themeStyle.pack == null
+        ? ShapeDecoration(color: surfaces.userBubble, shape: AppShape.bubble)
+        : switch (bubbleVariant) {
+            ThemeUserBubbleStyle.soft => ShapeDecoration(color: surfaces.userBubble, shape: themeStyle.bubbleShape()),
+            ThemeUserBubbleStyle.outlined => ShapeDecoration(
+              color: surfaces.userBubble.withValues(alpha: 0.72),
+              shape: themeStyle.bubbleShape(
+                themeStyle.userBubbleBorder ?? scheme.outlineVariant,
+                themeStyle.borderWidth.clamp(0.8, 2.0),
+              ),
+            ),
+            ThemeUserBubbleStyle.accent => ShapeDecoration(
+              color: scheme.primaryContainer,
+              shape: themeStyle.bubbleShape(),
+            ),
+            ThemeUserBubbleStyle.minimal => BoxDecoration(
+              border: Border(right: BorderSide(color: themeStyle.rule ?? scheme.primary, width: 2.5)),
+            ),
+            ThemeUserBubbleStyle.gradient => ShapeDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  scheme.primary,
+                  Oklch.fromColor(scheme.primary).copyWith(h: (Oklch.fromColor(scheme.primary).h + 24) % 360).toColor(),
+                ],
+              ),
+              shape: themeStyle.bubbleShape(),
+            ),
+          };
     final bubble = Semantics(
       container: true,
       header: true,
-      child: HoldLift(
-        onLongPress: () => _menu(context),
+      onLongPress: () => _menu(context),
+      // The padding's taps; the text's come through MessageSelection.
+      child: GestureDetector(
+        onTap: onTap,
         child: DecoratedBox(
-          decoration: ShapeDecoration(color: surfaces.userBubble, shape: AppShape.bubble),
-          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), child: content),
+          decoration: bubbleDecoration,
+          child: Padding(
+            padding: themeStyle.pack == null
+                ? const EdgeInsets.symmetric(horizontal: 16, vertical: 8)
+                : EdgeInsets.symmetric(
+                    horizontal: themeStyle.shapes.bubblePadH,
+                    vertical: themeStyle.shapes.bubblePadV,
+                  ),
+            child: MessageSelection(
+              text: _shown,
+              onQuote: onQuote,
+              onEdit: onEdit,
+              onMore: () => _menu(context),
+              onTap: onTap,
+              extraActions: item == null
+                  ? null
+                  : (selected, clearSelection) => nativeSelectionToolbarItems(
+                      context,
+                      resolveMessageId: (ref, sessionId) =>
+                          ref.read(chatProvider(sessionId).notifier).userMessageId(item!),
+                      selected: selected,
+                      clearSelection: clearSelection,
+                    ),
+              child: content,
+            ),
+          ),
         ),
       ),
     );
 
+    final roleTag = themeStyle.pack == null ? null : themeRoleTag(context, themeStyle, user: true);
+
     return LayoutBuilder(
       builder: (context, constraints) {
-        final maxWidth = constraints.maxWidth * 0.82;
+        final maxWidth = constraints.maxWidth * (themeStyle.pack == null ? 0.82 : themeStyle.shapes.bubbleMaxWidth);
         // Explicit nodes: the bubble's long-press node must not pull the
         // attachments' labels into one merged node.
         return Semantics(
@@ -136,6 +237,7 @@ class UserBubble extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              ?roleTag,
               if (attachments case final a?)
                 ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: maxWidth),
@@ -162,6 +264,7 @@ class UserBubble extends StatelessWidget {
                     child: GenerateParamsLine(header: header),
                   ),
                 ),
+              ?stamp,
               _PendingSlot(label: pendingLabel, icon: pendingIcon, actions: pendingActions),
             ],
           ),

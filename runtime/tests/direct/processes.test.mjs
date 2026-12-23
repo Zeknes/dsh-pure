@@ -59,9 +59,9 @@ test('fork IPC survives wrapper exec, URL module paths and an explicitly scrubbe
 test('shell, bash, Python, git and apt use the guest; cwd is visible at the same long path', () => {
   const output = run('/bin/bash', ['-c', 'printf "cwd="; pwd -P; printf "os="; . /etc/os-release; echo "$ID:$VERSION_ID"; python3 -c "print(6*7)"; git --version; apt-get check -q'], { cwd: guestBase });
   assert(output.includes(`cwd=${base}\n`), output);
-  assert(output.includes('os=ubuntu:24.04\n'), output);
+  assert(output.includes('os=ubuntu:26.04\n'), output);
   assert(output.includes('\n42\n'), output);
-  assert(output.includes('git version 2.43.0'), output);
+  assert(output.includes('git version 2.53.0'), output);
   assert.equal(cp.execSync('printf "%s" "shell; literal"', { cwd: guestBase, encoding: 'utf8' }), 'shell; literal');
   assert.equal(run('printf', ['%s', 'semi;$(literal)'], { cwd: guestBase }), 'semi;$(literal)');
   fs.writeFileSync(`${base}/custom-direct-tool`, '#!/bin/sh\nprintf custom-path-ok', { mode: 0o700 });

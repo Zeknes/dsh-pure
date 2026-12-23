@@ -1,6 +1,5 @@
-// First run on this phone sets up while the runtime unpacks
-// (docs/design/onboarding-parallel-setup.md): 本机 starts the unpack once and
-// moves on; 外观 and 连接 DeepSeek follow with the unpack in a capsule; done
+// First run on this phone sets up while the runtime unpacks: 本机 starts the unpack once and
+// moves on; 精简模式, 外观 and 连接 DeepSeek follow with the unpack in a capsule; done
 // early waits on its own page; a sign-in waits for the runtime; failures,
 // resuming after the app went away, and the remote way.
 
@@ -15,6 +14,7 @@ import 'package:dsh_app/ui/onboarding/access_step.dart';
 import 'package:dsh_app/ui/onboarding/appearance_step.dart';
 import 'package:dsh_app/ui/onboarding/connect_page.dart';
 import 'package:dsh_app/ui/onboarding/onboarding_flow.dart';
+import 'package:dsh_app/ui/onboarding/onboarding_scaffold.dart';
 import 'package:dsh_app/ui/onboarding/runtime_setup_page.dart';
 import 'package:dsh_app/ui/onboarding/setup_progress.dart';
 import 'package:dsh_app/ui/remote/remote_screen.dart';
@@ -28,7 +28,7 @@ import 'local_optional_support.dart';
 import 'parallel_setup_support.dart';
 
 const _capsule = ValueKey('setup-capsule');
-const _seen = OnboardingPrefs(loaded: true, welcomeSeen: true);
+const _seen = OnboardingPrefs(loaded: true, welcomeSeen: true, officialChannelsSeen: true);
 
 Finder _capsuleText(String text) => find.descendant(of: find.byKey(_capsule), matching: find.text(text));
 
@@ -45,7 +45,7 @@ void main() {
   setUp(useSavedHost);
 
   group('where a launch resumes', () {
-    const fresh = OnboardingPrefs(loaded: true, welcomeSeen: true);
+    const fresh = OnboardingPrefs(loaded: true, welcomeSeen: true, officialChannelsSeen: true);
     OnboardingStep? at(SetupStep step, RuntimeStatus status, {bool key = false, bool skipped = false}) =>
         initialOnboardingStep(
           status: status,
@@ -142,16 +142,14 @@ void main() {
       expect(rig.runtime.calls, ['install']);
     });
 
-    testWidgets('after 外观, what DSH Go should do: step 3 of 4, beside the unpack, kept on a relaunch', (
-      tester,
-    ) async {
+    testWidgets('after 外观, what DSH Pure should do: step 3 of 4, beside the unpack, kept on a relaunch', (tester) async {
       final rig = await pumpGate(tester);
       await chooseThisPhone(tester);
       rig.runtime.unpack(0.3);
       await tester.tap(find.widgetWithText(FilledButton, '继续'));
       await frames(tester);
       expect(find.byType(AccessStepPage), findsOneWidget);
-      expect(find.text('想让 DSH Go 帮你做哪些事'), findsOneWidget);
+      expect(find.text('想让 DSH Pure 帮你做哪些事'), findsOneWidget);
       expect(find.bySemanticsLabel('第 3 步，共 4 步'), findsOneWidget);
       expect(_capsuleText('运行环境 30%'), findsOneWidget);
       expect(rig.prefs.setupStep, SetupStep.access);
@@ -372,7 +370,9 @@ void main() {
       await frames(tester);
       expect(find.byType(RemoteScreen), findsOneWidget);
 
-      await tester.tap(find.text('电脑'));
+      final host = find.text('电脑').last;
+      await tester.scrollUntilVisible(host, 200, scrollable: find.byType(Scrollable).first);
+      await tester.tap(host);
       await frames(tester);
       expect(find.text('home'), findsOneWidget);
       expect(rig.prefs.localDeclined, isTrue);
@@ -447,14 +447,16 @@ void main() {
   });
 
   group('the other ways are as they were', () {
-    testWidgets('远程主机: no unpack, no setup step', (tester) async {
+    testWidgets('远程主机: no unpack, no setup step; home', (tester) async {
       final rig = await pumpGate(tester);
       await tester.tap(find.byKey(const ValueKey('runtime-option-remote')));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.widgetWithText(FilledButton, '继续'));
       await frames(tester);
       expect(find.byType(RemoteScreen), findsOneWidget);
-      await tester.tap(find.text('电脑'));
+      final host = find.text('电脑').last;
+      await tester.scrollUntilVisible(host, 200, scrollable: find.byType(Scrollable).first);
+      await tester.tap(host);
       await frames(tester);
       expect(find.text('home'), findsOneWidget);
       expect(rig.container.read(activeHostProvider), isNot(HostRef.local));
@@ -473,6 +475,8 @@ void main() {
       );
       expect(find.text('正在更新运行环境'), findsOneWidget);
       expect(find.byKey(_capsule), findsNothing);
+      // Nothing is asked after it: no step bar promising a second step.
+      expect(find.byType(OnboardingStepBar), findsNothing);
       expect(rig.runtime.calls, ['install']);
       rig.runtime.finish();
       await frames(tester, 20);
@@ -480,10 +484,10 @@ void main() {
       expect(rig.prefs.setupStep, isNull);
     });
 
-    testWidgets('installed without a key: just 连接 DeepSeek, step 2 of 2, no capsule', (tester) async {
+    testWidgets('installed without a key: just 连接 DeepSeek, no step bar, no capsule', (tester) async {
       await pumpGate(tester, runtime: const LocalRuntimeState(loaded: true, status: stoppedStatus));
       expect(find.byType(ConnectPage), findsOneWidget);
-      expect(find.bySemanticsLabel('第 2 步，共 2 步'), findsOneWidget);
+      expect(find.byType(OnboardingStepBar), findsNothing);
       expect(find.byKey(_capsule), findsNothing);
     });
   });
@@ -492,9 +496,7 @@ void main() {
     Future<GateRig> pumpLow(WidgetTester tester, DeviceTier tier) async {
       final rig = await pumpGate(
         tester,
-        overrides: [
-          performanceChannelProvider.overrideWithValue(FakePerformanceChannel(Future.value(snapshot(tier)))),
-        ],
+        overrides: [performanceChannelProvider.overrideWithValue(FakePerformanceChannel(Future.value(snapshot(tier))))],
       );
       // A low-end phone suggests the remote host: pick this phone.
       await tester.tap(find.byKey(const ValueKey('runtime-option-local')));

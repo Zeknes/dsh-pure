@@ -1,4 +1,4 @@
-// The permission chip above the composer (docs/design/settings-ia.md §4.4):
+// The permission chip above the composer (docs/guide/zh/10-settings.md):
 // the conversation's preset as a quiet, neutral chip — 「仅可查看 ›」,
 // 「工作区内修改 ›」, 「自动审查 ›」 — and a tap opens its permissions.
 // 完全权限 shows no chip at all: it is this app's ordinary setting, so no

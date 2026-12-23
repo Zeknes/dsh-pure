@@ -157,19 +157,28 @@ ok=0; for _ in $(seq 1 240); do grep -q '^dsh web: http' "$LOG2" && { ok=1; brea
 kill -TERM "$BG" 2>/dev/null || true; wait "$BG" 2>/dev/null || true
 
 echo "== route guard patch and dsh-go-bridge (port $((PORT + 1)))"
-python3 -I - "$ROOT" "$HERE/patches/pins.json" "$MANIFEST" <<'PY' && pass "patched webserver matches pins.json; bridge at /opt/dsh-go; overlay loads it" || fail "patch / bridge layout"
-import hashlib, json, os, sys
-root, pins, manifest = sys.argv[1:4]
+python3 -I - "$ROOT" "$HERE/patches/pins.json" "$MANIFEST" "$HERE" <<'PY' && pass "patched webserver matches pins.json; bridge at /opt/dsh-go; overlay loads it" || fail "patch / bridge layout"
+import hashlib, importlib.util, json, os, sys
+root, pins, manifest, runtime = sys.argv[1:5]
+spec = importlib.util.spec_from_file_location('rtbuild', os.path.join(runtime, 'lib/rtbuild.py'))
+rtbuild = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rtbuild)
+catalog = json.load(open(pins))
+names, _ = rtbuild.select_dsh_patches(catalog, os.path.dirname(pins), 'android')
 m = json.load(open(manifest))
 terminal = {}
-for name, versions in sorted(json.load(open(pins))["patches"].items()):
-    for rel, pin in versions[m["dshVersion"]].items():
+assert set(names) <= set(m["dshPatches"]), m["dshPatches"]
+# The build records the series application order in the manifest.
+for name in m["dshPatches"]:
+    for rel, pin in catalog["patches"][name][m["dshVersion"]].items():
         if rel in terminal:
             assert terminal[rel] == pin["before"], (name, rel, 'broken ordered hash chain')
         terminal[rel] = pin["after"]
-    assert name in m["dshPatches"], m["dshPatches"]
 for rel, expected in terminal.items():
-    got = hashlib.sha256(open(os.path.join(root, "opt/dsh", rel), "rb").read()).hexdigest()
+    path = os.path.join(root, "opt/dsh", rel)
+    if not os.path.exists(path) and rel.endswith((".d.ts", ".map")):
+        continue
+    got = hashlib.sha256(open(path, "rb").read()).hexdigest()
     assert got == expected, (rel, got)
 assert os.path.isfile(os.path.join(root, "opt/dsh-go/dsh-go-bridge/lib/client.js"))
 assert "/opt/dsh-go/dsh-go-bridge/lib/index.js" in open(os.path.join(root, "etc/dsh-app/dsh-web.patch.yml")).read()
@@ -267,7 +276,8 @@ if [[ -n "${DIRECT_PROOT:-}" ]]; then
   # extraction of the same pinned archives for the direct/proot comparison.
   # The true non-root session gate must be able to traverse every ancestor.
   # Only this new disposable directory has its mode/ownership changed.
-  DIRECT_ROOT="$(mktemp -d /tmp/dsh-direct-host.XXXXXX)"
+  # DSH permits writes under /tmp. Keep the direct workspace boundary observable.
+  DIRECT_ROOT="$(mktemp -d /var/tmp/dsh-direct-host.XXXXXX)"
   chmod 0755 "$DIRECT_ROOT"
   for archive in "${archives[@]}"; do
     tar -xf "$(dirname "$MANIFEST")/$archive" -C "$DIRECT_ROOT"

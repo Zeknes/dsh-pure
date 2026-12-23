@@ -128,7 +128,7 @@ void main() {
       for (final s in shortcuts) {
         expect(applicationId, 'io.github.zeknes.dsh_pure');
         expect(attr(s, 'targetPackage'), '@string/shortcut_target_package');
-        expect(File('android/app/build.gradle.kts').readAsStringSync(), contains('resValue("string", "shortcut_target_package", applicationId!!)'));
+        expect(File('android/app/build.gradle.kts').readAsStringSync(), contains('resValue("string", "shortcut_target_package", applicationId!! + variantSuffix)'));
         expect(attr(s, 'targetClass'), 'io.github.ccch1mneyyy.dsh_app.shortcuts.EntryActivity');
       }
     });

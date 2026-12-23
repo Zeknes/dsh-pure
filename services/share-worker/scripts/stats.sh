@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The numbers (docs/design/share-links.md §15), read from Workers Analytics
+# The numbers (docs/design/sharing.md), read from Workers Analytics
 # Engine's SQL API with an API token. There is no public endpoint for them.
 #
 #   CF_TOKEN_FILE=<file> scripts/stats.sh              the last 14 days (UTC+8)
@@ -43,13 +43,14 @@ fi
 # Points are filtered by when they arrived (one day of slack for UTC+8); the
 # report keeps the days it asks for.
 SPAN=$((DAYS + 1))
-downloads_sql="SELECT blob1 AS day, blob2 AS route, blob3 AS version, blob4 AS country, blob5 AS device,
+declare -A SQL
+SQL[downloads]="SELECT blob1 AS day, blob2 AS route, blob3 AS version, blob4 AS country, blob5 AS device,
   SUM(_sample_interval) AS n
 FROM dshgo_downloads
 WHERE timestamp > NOW() - INTERVAL '$SPAN' DAY
 GROUP BY day, route, version, country, device
 FORMAT JSON"
-checks_sql="SELECT blob1 AS day, blob2 AS device, blob3 AS app, blob4 AS abi,
+SQL[checks]="SELECT blob1 AS day, blob2 AS device, blob3 AS app, blob4 AS abi,
   SUM(_sample_interval) AS n
 FROM dshgo_checks
 WHERE timestamp > NOW() - INTERVAL '$SPAN' DAY
@@ -57,20 +58,20 @@ GROUP BY day, device, app, abi
 FORMAT JSON"
 if [[ $DRY == 1 ]]; then
   echo "dry run: POST $API/accounts/$ACCOUNT/analytics_engine/sql (Authorization from CF_TOKEN_FILE), one query each:"
-  printf '\n-- downloads\n%s\n\n-- checks\n%s\n' "$downloads_sql" "$checks_sql"
+  for name in downloads checks; do printf '\n-- %s\n%s\n' "$name" "${SQL[$name]}"; done
   exit 0
 fi
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 for name in downloads checks; do
-  if [[ $name == downloads ]]; then sql=$downloads_sql; else sql=$checks_sql; fi
   code=$(curl -sS --retry 3 -o "$TMP/$name.json" -w '%{http_code}' -X POST \
     -H @<(printf 'Authorization: Bearer %s\n' "$(tr -d '[:space:]' <"$CF_TOKEN_FILE")") \
-    --data-binary "$sql" "$API/accounts/$ACCOUNT/analytics_engine/sql") || die "can't reach $API"
+    --data-binary "${SQL[$name]}" "$API/accounts/$ACCOUNT/analytics_engine/sql") || die "can't reach $API"
   if [[ "$code" != 200 ]]; then
-    # A dataset nobody has written to yet doesn't exist: no rows.
-    if grep -qi 'unknown table\|does not exist\|not found' "$TMP/$name.json"; then echo '{"data":[]}' >"$TMP/$name.json"
+    # Only SQL errors identifying a missing table/dataset mean no rows.
+    if [[ "$code" == 400 || "$code" == 422 ]] &&
+      grep -Eqi 'unknown table|(table|dataset) [^[:space:]]+ (does not exist|not found)' "$TMP/$name.json"; then echo '{"data":[]}' >"$TMP/$name.json"
     else die "$name: HTTP $code: $(head -c 300 "$TMP/$name.json")"
     fi
   fi

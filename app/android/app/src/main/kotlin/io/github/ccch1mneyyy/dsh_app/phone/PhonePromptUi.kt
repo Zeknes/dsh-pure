@@ -25,7 +25,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import io.github.ccch1mneyyy.dsh_app.R
 import io.github.ccch1mneyyy.dsh_app.i18n.AppStrings
-import io.github.ccch1mneyyy.dsh_app.phone.a11y.InjectGuard
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.injectGuard
 
 /** Fixed application chrome; request text is never parsed as markup, links or actions. */
 internal object PhonePromptUi {
@@ -38,7 +38,7 @@ internal object PhonePromptUi {
 
     /** The card's title: a handoff behind a hard rule names the rule (「密码和验证码需要你来输入」). */
     fun title(ctx: Context, content: PromptContent): String =
-        content.cause?.let { "DSH Go · " + handoffCause(ctx, it) } ?: title(ctx, content.kind)
+        content.cause?.let { "${AppStrings.APP_NAME} · " + handoffCause(ctx, it) } ?: title(ctx, content.kind)
 
     fun handoffCause(ctx: Context, cause: HandoffCause): String = AppStrings.get(ctx, when (cause) {
         HandoffCause.SECRET -> R.string.overlay_handoff_secret
@@ -49,7 +49,6 @@ internal object PhonePromptUi {
     fun label(ctx: Context, choice: PromptChoice): String = AppStrings.get(ctx, when (choice) {
         PromptChoice.ALLOW_ONCE -> R.string.phone_prompt_allow_once
         PromptChoice.ALLOW_APP -> R.string.phone_prompt_allow_app
-        PromptChoice.ALLOW_TASK -> R.string.phone_prompt_allow_task
         PromptChoice.ALLOW_VISUAL -> R.string.phone_prompt_allow_visual
         PromptChoice.REJECT -> R.string.phone_prompt_reject
         PromptChoice.OPEN -> R.string.phone_prompt_open
@@ -95,8 +94,19 @@ internal object PhonePromptUi {
         tick.run()
         p.ticket.onFinished { main.removeCallbacks(tick) }
         val armedAt = SystemClock.elapsedRealtime() + 600
+        fun outlined(b: TextView) = b.apply {
+            textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(ink)
+            minimumHeight = dp(ctx, 48); minimumWidth = dp(ctx, 48)
+            setPadding(dp(ctx, 16), dp(ctx, 10), dp(ctx, 16), dp(ctx, 10))
+            background = RippleDrawable(ColorStateList.valueOf(if (dark) 0x2297B1F0 else 0x224B67B4),
+                GradientDrawable().apply { cornerRadius = dp(ctx, 14).toFloat(); setColor(bg); setStroke(dp(ctx, 1), ink) }, null)
+        }
+        p.ticket.content.takeover?.let { takeover ->
+            content.addView(takeOverButton(ctx, p, takeover, armedAt, main, ::outlined), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(ctx, 8) })
+        }
         for (choice in p.ticket.content.choices) {
-            val primary = choice in setOf(PromptChoice.ALLOW_ONCE, PromptChoice.ALLOW_APP, PromptChoice.ALLOW_TASK, PromptChoice.ALLOW_VISUAL,
+            val primary = choice in setOf(PromptChoice.ALLOW_ONCE, PromptChoice.ALLOW_APP, PromptChoice.ALLOW_VISUAL,
                 PromptChoice.OPEN, PromptChoice.CONTINUE)
             val b = PromptButton(ctx, armedAt) { p.live }.apply {
                 text = label(ctx, choice)
@@ -133,7 +143,7 @@ internal object PhonePromptUi {
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
             dialog.setContentView(card(activity, p))
             dialog.setCanceledOnTouchOutside(false)
-            dialog.setOnCancelListener { if (p.live) p.ticket.dismiss() }
+            dialog.setOnCancelListener { p.dismiss() }
             dialog.window?.apply {
                 setBackgroundDrawableResource(android.R.color.transparent)
                 addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -148,6 +158,47 @@ internal object PhonePromptUi {
         }
     }
 
+    /**
+     * 在主屏接手: moves the app kept on the background screen to the main screen. The card stays,
+     * so Continue still ends the handoff; the button reports the move and then steps aside.
+     */
+    private fun takeOverButton(ctx: Context, p: PromptPresentation, takeover: HandoffTakeover, armedAt: Long, main: Handler,
+                               style: (TextView) -> TextView): View {
+        val idle = AppStrings.get(ctx, R.string.overlay_take_over)
+        lateinit var button: PromptButton
+        fun ready() { button.text = idle; button.isEnabled = true; button.alpha = 1f }
+        fun answered(reply: Map<String, Any?>?) {
+            if (!p.live) return
+            when (reply?.get("state")) {
+                "moved" -> {
+                    val pkg = (reply?.get("packageName") as? String)?.takeIf { reply?.get("foregroundConfirmed") == true }
+                    button.text = if (pkg == null) AppStrings.get(ctx, R.string.overlay_took_over_unconfirmed)
+                        else AppStrings.get(ctx, R.string.overlay_took_over, PhoneControl.peek()?.label(pkg) ?: pkg)
+                    button.isEnabled = false; button.alpha = 0.7f
+                }
+                // An earlier request is still moving it; let that one finish before offering again.
+                "pending" -> main.postDelayed({ if (p.live) ready() }, 3_000)
+                else -> { ready(); button.text = AppStrings.get(ctx, R.string.overlay_take_over_failed) }
+            }
+        }
+        button = PromptButton(ctx, armedAt) { p.live }.apply {
+            text = idle
+            style(this)
+            setOnClickListener {
+                val control = PhoneControl.peek()
+                if (!isEnabled || control == null) return@setOnClickListener
+                isEnabled = false; alpha = 0.55f
+                text = AppStrings.get(ctx, R.string.overlay_taking_over)
+                // The move waits for the task's own lane; keep it off the main thread.
+                Thread({
+                    try { control.takeOverBackgroundTask(takeover.owner.taskId, takeover) { reply -> main.post { answered(reply) } } }
+                    catch (_: Exception) { main.post { answered(null) } }
+                }, "dsh-take-over").apply { isDaemon = true }.start()
+            }
+        }
+        return button
+    }
+
     private fun dp(ctx: Context, value: Int) = (ctx.resources.displayMetrics.density * value).toInt()
 
     /** Same injected/obscured-input boundary as ControlOverlay, also used by the Activity fallback. */
@@ -158,7 +209,7 @@ internal object PhonePromptUi {
 
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                rejected = !PromptInputPolicy.allows(SystemClock.elapsedRealtime(), armedAt, live(), InjectGuard.active(),
+                rejected = !PromptInputPolicy.allows(SystemClock.elapsedRealtime(), armedAt, live(), injectGuard.active(),
                     event.flags and (MotionEvent.FLAG_WINDOW_IS_OBSCURED or MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0)
             }
             if (rejected) {
@@ -169,13 +220,13 @@ internal object PhonePromptUi {
         }
 
         override fun performClick(): Boolean {
-            if (!PromptInputPolicy.allows(SystemClock.elapsedRealtime(), armedAt, live(), InjectGuard.active(), false)) return false
+            if (!PromptInputPolicy.allows(SystemClock.elapsedRealtime(), armedAt, live(), injectGuard.active(), false)) return false
             return super.performClick()
         }
 
         override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
             if ((action == AccessibilityNodeInfo.ACTION_CLICK || action == AccessibilityNodeInfo.ACTION_LONG_CLICK) &&
-                (!live() || SystemClock.elapsedRealtime() < armedAt || InjectGuard.active() || !a11y.isTouchExplorationEnabled)) return false
+                (!live() || SystemClock.elapsedRealtime() < armedAt || injectGuard.active() || !a11y.isTouchExplorationEnabled)) return false
             return super.performAccessibilityAction(action, arguments)
         }
     }

@@ -198,7 +198,7 @@ test('removed bridge routes still enforce the connection guard and return not fo
     get(name) { if (name === 'connection' && connected) return { requestRejection(req) {
       guarded.push(req.url); return req.headers.authorization === AUTH ? undefined : 401;
     } }; },
-    on() { return () => {}; }, provide() {}, inject(_deps, callback) { callback(ctx); },
+    on() { return () => {}; }, provide() {}, inject(deps, callback) { if (deps.every(name => (ctx.get(name) ?? ctx[name]) !== undefined)) callback(ctx); },
     effect(effect) { const cleanup = effect(); if (typeof cleanup === 'function') disposals.push(cleanup); },
     webServer: { tapIndex() { return () => {}; }, register(route) { routes.push(route); return () => {}; }, registerUpgrade() { return () => {}; } },
   };

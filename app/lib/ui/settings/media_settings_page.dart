@@ -4,7 +4,7 @@
 // instance), else the plugin's own name. The schema form is not drawn here
 // any more: services, keys, defaults and the cost guard are curated rows.
 // Without the plugin on this host: 「在此主机上安装」, which installs the
-// official market's media plugin (docs/design/plugin-market.md §6).
+// official market's media plugin (docs/design/plugin-seams.md).
 
 import 'dart:async';
 
@@ -112,12 +112,22 @@ class MediaInstallPrompt extends ConsumerWidget {
     final l10n = context.l10n;
     final entry = ref.watch(mediaMarketEntryProvider);
     final job = entry == null ? null : ref.watch(pluginInstallsProvider.select((jobs) => jobs[entry.name]));
+    // Installed and off still has the plugin pages to go to; otherwise this engine has no way to get it.
+    final refused =
+        (ref.watch(pluginHostProvider)?.installRefused ?? false) &&
+        !(ref
+                .watch(installedPluginsProvider)
+                .value
+                ?.any((b) => isMediaPluginName(b.name) && (b.installed || b.availability == 'profile')) ??
+            false);
     return EmptyView(
       icon: AppIcons.generateMedia,
       compact: compact,
       title: l10n.mediaInstallTitle,
-      message: l10n.mediaInstallBody,
-      action: job != null && job.isActive
+      message: refused ? l10n.marketInstallRefused : l10n.mediaInstallBody,
+      action: refused
+          ? null
+          : job != null && job.isActive
           ? ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 320),
               child: PluginInstallProgress(

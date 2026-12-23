@@ -1,6 +1,5 @@
-// A plugin's status line above the composer (docs/design/native-plugins.md §3.3
-// `composer.strip`): the plugin's icon and one short line bound to its live
-// data — 「本对话 ¥0.42 · 今日 ¥3.1」. One at a time; several plugins take turns. It
+// A plugin's status line above the composer (`composer.strip`): the plugin's
+// icon and one short line bound to its live data — 「本对话 ¥0.42 · 今日 ¥3.1」. One at a time; several plugins take turns. It
 // gives way to the activity strip while a reply is generating (same place,
 // never both).
 
@@ -14,6 +13,7 @@ import '../../../plugins/native/native_icons.dart';
 import '../../../plugins/native/native_model.dart';
 import '../../../plugins/native/native_state.dart';
 import '../../../plugins/native/native_surface.dart';
+import '../../../state/android_features.dart';
 import '../../../state/plugins_state.dart';
 import '../../theme/theme.dart';
 import '../plugin_widgets.dart' show PluginAvatar;
@@ -47,7 +47,7 @@ abstract final class StripMetrics {
 }
 
 /// The status line itself: the plugin's icon and its line.
-class ComposerStrip extends StatelessWidget {
+class ComposerStrip extends ConsumerWidget {
   const ComposerStrip({
     super.key,
     required this.package,
@@ -77,7 +77,7 @@ class ComposerStrip extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final dsh = DshColors.of(context);
     final glyph = nativeIcon(icon);
@@ -89,6 +89,10 @@ class ComposerStrip extends StatelessWidget {
       child: GlassSurface(
         tier: GlassTier.chrome,
         stadium: true,
+        // Keep the wallpaper visible without Android backdrop sampling artifacts.
+        style: ref.watch(operatingSystemProvider) == 'android'
+            ? DshSurfaces.of(context).chrome.copyWith(blurSigma: 0)
+            : null,
         onTap: onTap,
         child: SizedBox(
           height: StripMetrics.height,

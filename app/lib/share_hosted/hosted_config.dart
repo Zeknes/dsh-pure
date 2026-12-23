@@ -1,7 +1,8 @@
-// Where hosted conversation links live (docs/design/share-links.md). Same level
-// as `shareLandingUrl` in share_code/share_link.dart: change the host here, in
-// services/share-worker/wrangler.jsonc, and redeploy.
+/// Plugin links, theme receipts and the GitHub sign-in capability endpoint.
+const shareHostOrigin = 'https://go.chimneys.ai';
 
-/// The share host (services/share-worker). A link is
-/// `$shareHostOrigin/c/<id>#k=<key>`; the key never reaches the server.
-const shareHostOrigin = 'https://go.dshtui.com';
+/// Links from before the domain migration use the same Worker and bucket.
+const legacyShareHostOrigin = 'https://go.dshtui.com';
+
+/// Receipts from either domain identify the same catalog.
+String currentShareHostOrigin(String origin) => origin == legacyShareHostOrigin ? shareHostOrigin : origin;

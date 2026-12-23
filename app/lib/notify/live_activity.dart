@@ -6,6 +6,8 @@
 // Host task and alert state supplies the status; phone control is added
 // natively and takes precedence.
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import '../l10n/l10n.dart';
@@ -27,6 +29,12 @@ class LiveActivity {
     this.since,
     this.target,
     this.eventId,
+    this.focusChip,
+    this.requestId,
+    this.approveLabel,
+    this.declineLabel,
+    this.hasActiveRuns,
+    this.badgeCount,
   });
 
   final LiveKind kind;
@@ -38,10 +46,13 @@ class LiveActivity {
   /// A word or two for the chip and the island.
   final String chip;
 
+  /// Ultra-short 2–5 char label for HyperOS Super Island bigIslandArea.
+  final String? focusChip;
+
   /// The lock screen's line when it hides sensitive content.
   final String publicText;
 
-  /// The activity's status for the native notification.
+  /// The status reported to native notifications.
   final TaskStateName mood;
 
   /// When the run started: the chip counts up from it.
@@ -50,8 +61,19 @@ class LiveActivity {
   /// The conversation a tap opens.
   final TaskTarget? target;
 
-  /// The request it waits on.
+  /// The request it waits on (real host eventId only; never synthetic).
   final String? eventId;
+
+  /// Pending approval request ID when inline Allow/Deny actions are safe to offer.
+  final String? requestId;
+  final String? approveLabel;
+  final String? declineLabel;
+
+  /// True whenever ANY session is still running across connected hosts.
+  final bool? hasActiveRuns;
+
+  /// Extra concurrent active runs or pending items beyond the primary one (0 when single).
+  final int? badgeCount;
 
   Map<String, Object?> toMap() => {
     'kind': kind.name,
@@ -63,6 +85,12 @@ class LiveActivity {
     'sinceMs': ?since?.millisecondsSinceEpoch,
     if (target case final target?) ...target.toMap(),
     'eventId': ?eventId,
+    'focusChip': ?focusChip,
+    'requestId': ?requestId,
+    'approveLabel': ?approveLabel,
+    'declineLabel': ?declineLabel,
+    'hasActiveRuns': ?hasActiveRuns,
+    'badgeCount': ?badgeCount,
   };
 
   @override
@@ -72,20 +100,42 @@ class LiveActivity {
       other.title == title &&
       other.text == text &&
       other.chip == chip &&
+      other.focusChip == focusChip &&
       other.publicText == publicText &&
       other.mood == mood &&
       other.since == since &&
       other.target == target &&
-      other.eventId == eventId;
+      other.eventId == eventId &&
+      other.requestId == requestId &&
+      other.approveLabel == approveLabel &&
+      other.declineLabel == declineLabel &&
+      other.hasActiveRuns == hasActiveRuns &&
+      other.badgeCount == badgeCount;
 
   @override
-  int get hashCode => Object.hash(kind, title, text, chip, publicText, mood, since, target, eventId);
+  int get hashCode => Object.hash(
+    kind,
+    title,
+    text,
+    chip,
+    focusChip,
+    publicText,
+    mood,
+    since,
+    target,
+    eventId,
+    requestId,
+    approveLabel,
+    declineLabel,
+    hasActiveRuns,
+    badgeCount,
+  );
 
   @override
   String toString() => 'LiveActivity(${kind.name} "$title" · $text)';
 }
 
-/// What the live activity shows for the current task state; null: nothing.
+/// What the live activity shows for [task] (the global task state); null: nothing.
 ///
 /// [titles] holds the titles of conversations seen running (unmasked), so a
 /// finished one keeps its name for its moment. [showDone] / [showFailed]
@@ -102,8 +152,8 @@ LiveActivity? liveActivityOf({
   final l10n = appL10n;
   final roots = {for (final r in runs) TaskTarget(r.host, r.root)};
   final running = roots.isNotEmpty;
-  final target = task.target ?? pending.firstOrNull?.target ?? (running ? roots.first : null);
-  if (target == null) return null;
+  final fallbackTarget = task.target ?? (running ? roots.first : null);
+  if (fallbackTarget == null) return null;
 
   DateTime? started(TaskTarget t) {
     DateTime? first;
@@ -116,72 +166,127 @@ LiveActivity? liveActivityOf({
   }
 
   // Its own title while it runs, else the one it last had.
-  var title = titles[target];
-  for (final r in runs) {
-    final t = r.title;
-    if (r.host == target.host && r.root == target.sessionId && t != null && t.trim().isNotEmpty) {
-      title = t;
-      break;
+  String titleFor(TaskTarget t) {
+    var title = titles[t];
+    for (final r in runs) {
+      final candidate = r.title;
+      if (r.host == t.host && r.root == t.sessionId && candidate != null && candidate.trim().isNotEmpty) {
+        title = candidate;
+        break;
+      }
     }
+    // The open chat already follows title changes that an older list misses.
+    final focusedTitle = focus?.title;
+    if (focus?.target == t && focusedTitle != null && focusedTitle.trim().isNotEmpty) {
+      title = focusedTitle;
+    }
+    return alertTitle(title);
   }
-  // The open chat already follows title changes that an older list misses.
-  final focusedTitle = focus?.title;
-  if (focus?.target == target && focusedTitle != null && focusedTitle.trim().isNotEmpty) {
-    title = focusedTitle;
+
+  /// Picks an actually running conversation when [task.target] points at a
+  /// finished/unseen conversation whose done/failed card was suppressed.
+  TaskTarget? runningTarget() {
+    if (!running) return null;
+    if (task.target != null && roots.contains(task.target)) return task.target;
+    TaskRun? recent;
+    for (final r in runs) {
+      if (r.subagent) continue;
+      if (recent == null || (r.since != null && (recent.since == null || r.since!.isAfter(recent.since!)))) {
+        recent = r;
+      }
+    }
+    return recent != null ? TaskTarget(recent.host, recent.root) : roots.first;
   }
+
+  int badgeCountFor(LiveKind kind) => switch (kind) {
+    LiveKind.done || LiveKind.failed => roots.length.clamp(0, 99),
+    LiveKind.waiting => math
+        .max(pending.length - 1, {...roots, for (final p in pending) p.target}.length - 1)
+        .clamp(0, 99),
+    LiveKind.running => (roots.length - 1).clamp(0, 99),
+  };
 
   // More conversations than the one it names: 「· 3 个对话在跑」.
   String counted(String line) => roots.length > 1 ? '$line · ${l10n.liveRunsCount(roots.length)}' : line;
 
-  LiveActivity make(LiveKind kind, String text, String chip, String publicText, {String? eventId}) => LiveActivity(
+  LiveActivity make(
+    LiveKind kind,
+    TaskTarget target,
+    String text,
+    String chip,
+    String focusChip,
+    String publicText, {
+    String? eventId,
+    String? requestId,
+  }) => LiveActivity(
     kind: kind,
-    title: alertTitle(title),
+    title: titleFor(target),
     text: text,
     chip: chip,
+    focusChip: focusChip,
     publicText: publicText,
     mood: task.state,
     since: kind == LiveKind.running || kind == LiveKind.waiting ? started(target) : null,
     target: target,
     eventId: eventId,
+    requestId: requestId,
+    approveLabel: requestId != null ? l10n.liveApprove : null,
+    declineLabel: requestId != null ? l10n.liveDecline : null,
+    hasActiveRuns: running,
+    badgeCount: badgeCountFor(kind),
   );
 
   LiveActivity? runningAs(TaskStateName state) {
-    if (!running) return null;
-    final (text, chip) = switch (state) {
-      TaskStateName.working => (l10n.liveWorking, l10n.liveChipWorking),
-      TaskStateName.juggling => (l10n.liveJuggling, l10n.liveChipJuggling),
-      TaskStateName.sweeping => (l10n.liveSweeping, l10n.liveChipSweeping),
-      _ => (l10n.liveThinking, l10n.liveChipThinking),
+    final target = runningTarget();
+    if (target == null) return null;
+    final (text, chip, focusChip) = switch (state) {
+      TaskStateName.working => (l10n.liveWorking, l10n.liveChipWorking, l10n.liveFocusChipWorking),
+      TaskStateName.juggling => (l10n.liveJuggling, l10n.liveChipJuggling, l10n.liveFocusChipJuggling),
+      TaskStateName.sweeping => (l10n.liveSweeping, l10n.liveChipSweeping, l10n.liveFocusChipSweeping),
+      _ => (l10n.liveThinking, l10n.liveChipThinking, l10n.liveFocusChipThinking),
     };
-    return make(LiveKind.running, counted(text), chip, l10n.livePublicRunning);
+    return make(LiveKind.running, target, counted(text), chip, focusChip, l10n.livePublicRunning);
   }
 
-  if (pending.isNotEmpty) {
-    final request = pending.where((p) => p.target == target).firstOrNull ?? pending.first;
-    return make(
-      LiveKind.waiting,
-      counted(request.question ? l10n.commonWaitingAnswer : l10n.commonWaitingApproval),
-      request.question ? l10n.liveChipQuestion : l10n.liveChipApproval,
-      l10n.livePublicWaiting,
-      eventId: request.key,
-    );
-  }
-
-  switch (task.state) {
+  switch (pending.isEmpty ? task.state : TaskStateName.notification) {
     case TaskStateName.notification:
-      final request = pending.where((p) => p.target == target).firstOrNull ?? pending.firstOrNull;
+      final request = pending.where((p) => p.target == fallbackTarget).firstOrNull ?? pending.firstOrNull;
+      final target = request?.target ?? fallbackTarget;
       final question = request?.question ?? false;
+      final realEventId = request?.key;
+      final requestId = !question && (request?.approvable ?? false) ? realEventId : null;
+      final detail = request?.detail;
+      final line = detail != null && detail.isNotEmpty
+          ? detail
+          : (question ? l10n.commonWaitingAnswer : l10n.commonWaitingApproval);
       return make(
         LiveKind.waiting,
-        counted(question ? l10n.commonWaitingAnswer : l10n.commonWaitingApproval),
+        target,
+        counted(line),
         question ? l10n.liveChipQuestion : l10n.liveChipApproval,
+        question ? l10n.liveFocusChipQuestion : l10n.liveFocusChipApproval,
         l10n.livePublicWaiting,
-        eventId: request?.key,
+        eventId: realEventId,
+        requestId: requestId,
       );
     case TaskStateName.attention when !task.foreground && showDone:
-      return make(LiveKind.done, l10n.statePetDone, l10n.liveChipDone, l10n.livePublicDone);
+      return make(
+        LiveKind.done,
+        fallbackTarget,
+        l10n.statePetDone,
+        l10n.liveChipDone,
+        l10n.liveFocusChipDone,
+        l10n.livePublicDone,
+      );
     case TaskStateName.error when !task.foreground && showFailed:
-      return make(LiveKind.failed, l10n.statePetFailed, l10n.liveChipFailed, l10n.livePublicFailed);
+      return make(
+        LiveKind.failed,
+        fallbackTarget,
+        l10n.statePetFailed,
+        l10n.liveChipFailed,
+        l10n.liveFocusChipFailed,
+        l10n.livePublicFailed,
+      );
     case TaskStateName.thinking || TaskStateName.working || TaskStateName.juggling || TaskStateName.sweeping:
       return runningAs(task.state);
     default:

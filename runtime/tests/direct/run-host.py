@@ -213,7 +213,7 @@ def main():
                 assert exchange['status'] == 303, exchange
                 cookie = exchange['headers']['set-cookie'].split(';', 1)[0]
                 record['phases']['authMs'] = exchange['ms']
-                models, elapsed = rpc(args.port, cookie, 'session/modelCatalog', {})
+                models, elapsed = rpc(args.port, cookie, 'models/catalog', {})
                 record['phases']['modelListMs'] = elapsed
                 record['modelCatalog'] = models
                 if previous:

@@ -129,7 +129,7 @@ export function metadataBlock(metadata) {
   const meta = (kind, name, value) => lines.push(`  <meta ${kind}="${name}" content="${escapeHtml(value)}">`);
   meta('name', 'description', metadata.description);
   meta('property', 'og:type', 'website');
-  meta('property', 'og:site_name', 'DSH Go');
+  meta('property', 'og:site_name', 'DSH Pure');
   meta('property', 'og:locale', 'zh_CN');
   meta('property', 'og:title', metadata.title);
   meta('property', 'og:description', metadata.description);

@@ -136,8 +136,8 @@ void main() {
     await _until(() => container.read(liveActivityProvider)?.kind == LiveKind.running);
     reason = 'aborted';
     status(false);
-    await _until(() => channel.shown.any((post) => post.kind == 'stopped'));
-    expect(container.read(liveActivityProvider), isNull);
+    await _until(() => container.read(liveActivityProvider) == null);
+    expect(channel.shown.any((post) => post.kind == 'stopped'), isFalse);
     host.sockets.last.event({
       'type': 'waterfall',
       'eventId': 'e1',

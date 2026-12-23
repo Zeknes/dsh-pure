@@ -1,11 +1,11 @@
 ---
 # dsh-go:managed — the dsh-go app keeps this skill up to date; delete this line to keep your own edits.
 name: dsh-go-support
-description: dsh-go 手机 App 的排障与反馈：读 App 写好的本机诊断（路径见 AGENTS.md 的「本机诊断」一节，通常是 `$DSH_HOME/dsh-app/diagnostics.md`）、按症状清单定位、生成脱敏的环境摘要和 issue 草稿。用户说卡顿、发热、耗电、连不上、闪退、更新装不上、插件不生效、手机操控失败，或要反馈 bug 时，先加载它。Diagnose and report dsh-go problems from the on-device diagnostics snapshot.
-whenToUse: The person reports a problem with DSH Go (lag, heat, battery, connection, crash, update, plugin, phone control) or asks to file an issue. Not for changing the app's UI (dsh-go-ui) or writing a plugin (dsh-go-plugin).
+description: DSH Pure 手机 App 的排障与反馈：读 App 写好的本机诊断（路径见 AGENTS.md 的「本机诊断」一节，通常是 `$DSH_HOME/dsh-app/diagnostics.md`）、按症状清单定位、生成脱敏的环境摘要和 issue 草稿。用户说卡顿、发热、耗电、连不上、闪退、更新装不上、插件不生效、手机操控失败，或要反馈 bug 时，先加载它。Diagnose and report DSH Pure problems from the on-device diagnostics snapshot.
+whenToUse: The person reports a problem with DSH Pure (lag, heat, battery, connection, crash, update, plugin, phone control) or asks to file an issue. Not for changing the app's UI (dsh-go-ui) or writing a plugin (dsh-go-plugin).
 ---
 
-# dsh-go 排障与反馈
+# DSH Pure 排障与反馈
 
 这个技能只做一件事：**先把事实拿到，再下结论**。App 自己会写一份本机诊断，路径和管理规则见全局指令的「本机诊断」一节——先读它，再按下面的清单走。不要凭"可能是……"就开药方。
 
@@ -42,12 +42,10 @@ App 捕获的完整错误信息仍是本进程内有限的内存记录；新版�
 - 诊断看 `性能`（档位、温度）、`环境`（运行时状态是其中一行，本机 vs 远程）、`最近错误`。
 - 本机引擎 + 大任务（npm install、大量文件）会跟 UI 抢 CPU，界面卡是正常的，建议切远程主机或等任务结束。
 - 长回复流式输出时卡：查看回复长度、代码块数量；这是渲染成本，不是网络。
-- 让用户试一次 **设置 → 性能 → 轻量**（关模糊/动效/桌宠），如果立刻好转，就是特效成本，不是引擎。
-- 高刷设备可在 **设置 → 性能 → 刷新率** 选「系统」或「自动」再对比；选「最高」时低端机更容易掉帧。
 - 仍然卡：请用户记下"哪一页、什么操作、持续多久"，并导出诊断包。
 
 ### 发热 / 耗电
-- 本机引擎常驻 + 手机操控（无障碍/悬浮条）+ 桌宠 + 高刷是主要来源；诊断看 `环境` 是否 running、`设置` 里自动起本机/可视化回复/手机存储。
+- 本机引擎常驻、手机操控（无障碍/悬浮条）和前台高刷是主要来源；诊断看 `环境` 是否 running、`设置` 里自动起本机/可视化回复/手机存储。
 - 不用时让用户**停止本机引擎**（设置 → 本机引擎 → 停止），或改用远程主机；手机操控不用时关掉。
 - 看诊断 `性能` 里温度档位；长时间流式输出本身就会热，属正常。
 - 不要建议用户改系统电池优化/无障碍权限来"提速"——那类改动先解释清楚再让用户自己点。
@@ -65,8 +63,7 @@ App 捕获的完整错误信息仍是本进程内有限的内存记录；新版�
 - 需要更多线索：请用户导出诊断包；其中仍只有有限日志，缺失不代表没有发生。
 
 ### 更新装不上
-- 先看 App 里能不能直接更新：1.0.16 起支持经 Shizuku 或自连 ADB 直接安装更新，也能导出已下载的安装包自行安装；入口在更新提示与 **设置 → 通用 → 检查更新** 相关页。
-- 系统安装确认页不出现 / 被当作取消：国产 ROM（HyperOS、ColorOS 等）常见；让用户从 GitHub Release 手动下载 `dsh-go-<版本>-arm64.apk` 安装，或在系统设置里允许本应用安装未知来源。
+- 只从 [DSH Pure Releases](https://github.com/Zeknes/dsh-pure/releases) 下载对应架构的 `dsh-pure-<版本>-<架构>.apk`。覆盖安装须使用相同签名和更高的构建号。
 - 安装包解析失败：多半是下载不完整，重新下载并对照 `SHA256SUMS`。
 
 ### 引擎被系统杀掉后自动重启 / 上一轮中断

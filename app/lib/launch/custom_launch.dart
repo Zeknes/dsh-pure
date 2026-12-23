@@ -8,6 +8,8 @@ import 'dart:ui';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../runtime/container_paths.dart';
+
 /// What the file is.
 enum LaunchMediaKind {
   /// PNG, JPEG or a still WebP.
@@ -16,7 +18,8 @@ enum LaunchMediaKind {
   /// GIF or animated WebP: played once.
   animation,
 
-  /// A clip (MP4 / WebM, at most [CustomLaunch.maxVideoBytes]): played once, silent, whole.
+  /// A clip (MP4 / WebM, at most [CustomLaunch.maxVideoBytes]): played once, whole, with its sound
+  /// if it has one and [CustomLaunch.sound] is on.
   video;
 
   static LaunchMediaKind? byName(Object? name) {
@@ -71,6 +74,8 @@ class CustomLaunch {
     this.on = true,
     this.bytes,
     this.durationMs,
+    this.audio = false,
+    this.sound = true,
   });
 
   /// Pictures and animations over this are refused.
@@ -119,6 +124,15 @@ class CustomLaunch {
   /// A clip's length (it plays to its end; this only tells a stalled player from a long clip).
   final int? durationMs;
 
+  /// A clip with a sound track, as read on import.
+  final bool audio;
+
+  /// Its sound plays (with the ringer on: silent and vibrate keep it quiet). Off: silent.
+  final bool sound;
+
+  /// A clip with sound to play or not: the setting's switch shows for it.
+  bool get hasSound => kind == LaunchMediaKind.video && audio;
+
   /// The colour to lay under the picture, [dark] being the system's mode.
   Color background({required bool dark}) => switch (backdrop) {
     LaunchBackdrop.white => const Color(0xFFFFFFFF),
@@ -134,6 +148,7 @@ class CustomLaunch {
     double? alignX,
     double? alignY,
     bool? on,
+    bool? sound,
   }) => CustomLaunch(
     kind: kind,
     path: path,
@@ -149,6 +164,8 @@ class CustomLaunch {
     on: on ?? this.on,
     bytes: bytes,
     durationMs: durationMs,
+    audio: audio,
+    sound: sound ?? this.sound,
   );
 
   Map<String, Object?> toJson() => {
@@ -166,6 +183,8 @@ class CustomLaunch {
     'on': on,
     'bytes': ?bytes,
     'durationMs': ?durationMs,
+    if (audio) 'audio': true,
+    if (!sound) 'sound': false,
   };
 
   static CustomLaunch? fromJson(Object? raw) {
@@ -195,6 +214,8 @@ class CustomLaunch {
       on: raw['on'] != false,
       bytes: raw['bytes'] is int ? raw['bytes'] as int : null,
       durationMs: raw['durationMs'] is int ? raw['durationMs'] as int : null,
+      audio: raw['audio'] == true,
+      sound: raw['sound'] != false,
     );
   }
 
@@ -204,17 +225,37 @@ class CustomLaunch {
       final store = prefs ?? await SharedPreferences.getInstance();
       final raw = store.getString(prefsKey);
       if (raw == null) return null;
-      final custom = fromJson(jsonDecode(raw));
+      var json = Map<String, Object?>.from(jsonDecode(raw) as Map);
+      final paths = ContainerPaths.enabled ? await ContainerPaths.load() : null;
+      if (paths != null) {
+        final relocated = await paths.decodeOwned(json, 'launch');
+        if (relocated == null) return null;
+        json = relocated;
+      }
+      final custom = fromJson(json);
       if (custom == null || !File(custom.path).existsSync()) return null;
+      if (paths != null) {
+        final saved = jsonEncode(await paths.encodeOwned(custom.toJson(), 'launch'));
+        if (saved != raw) {
+          try {
+            await store.setString(prefsKey, saved);
+          } catch (_) {
+            // A migrated in-memory value remains usable if preferences cannot be written.
+          }
+        }
+      }
       return custom;
     } catch (_) {
       return null;
     }
   }
 
-  static Future<void> save(CustomLaunch custom) async {
+  static Future<bool> save(CustomLaunch custom) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(prefsKey, jsonEncode(custom.toJson()));
+    final json = ContainerPaths.enabled
+        ? await (await ContainerPaths.load()).encodeOwned(custom.toJson(), 'launch')
+        : custom.toJson();
+    return prefs.setString(prefsKey, jsonEncode(json));
   }
 
   static Future<void> clear() async {
@@ -238,11 +279,29 @@ class CustomLaunch {
       other.alignY == alignY &&
       other.on == on &&
       other.bytes == bytes &&
-      other.durationMs == durationMs;
+      other.durationMs == durationMs &&
+      other.audio == audio &&
+      other.sound == sound;
 
   @override
-  int get hashCode =>
-      Object.hash(kind, path, poster, width, height, fit, backdrop, edge, zoom, alignX, alignY, on, bytes, durationMs);
+  int get hashCode => Object.hash(
+    kind,
+    path,
+    poster,
+    width,
+    height,
+    fit,
+    backdrop,
+    edge,
+    zoom,
+    alignX,
+    alignY,
+    on,
+    bytes,
+    durationMs,
+    audio,
+    sound,
+  );
 }
 
 /// The Android launch window's colours (res/values{,-night}/colors.xml `launch_background_*`)

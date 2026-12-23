@@ -1,7 +1,4 @@
-// Where a shared conversation goes — a `.dshgo` file, a self-contained `.html`
-// or Markdown (the Android share sheet, or Download/DSH-Go), plain text, or a
-// hosted link (the share host's client, app/lib/share_hosted/). Seams: tests
-// record instead.
+// Share plain text or a file with the system, or save to Download/DSH-Go.
 
 import 'dart:io';
 
@@ -17,13 +14,13 @@ import '../../state/artifacts.dart' show FilesChannel, filesChannelProvider;
 
 /// The file forms of a shared conversation.
 enum ConversationFormat {
-  /// `.dshgo`: opens in dsh-go (replay, 「接着聊」) and on the landing page.
+  /// `.dshgo`: conversation backup.
   file,
 
   /// `.html`: opens in any browser, offline.
   page,
 
-  /// `.md`: who said what, one line per tool call (what 「接着聊」 attaches).
+  /// `.md`: who said what, one line per tool call.
   markdown;
 
   String get extension => switch (this) {
@@ -84,7 +81,7 @@ class ConversationOut {
     ),
   );
 
-  /// The Android share sheet with a link.
+  /// The Android share sheet with plain text.
   Future<void> shareText(String text) => _share(ShareParams(text: text));
 
   /// Into `Download/DSH-Go`; returns where it landed.

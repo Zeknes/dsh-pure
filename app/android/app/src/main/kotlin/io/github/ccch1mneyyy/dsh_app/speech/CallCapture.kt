@@ -12,6 +12,7 @@ import android.os.SystemClock
 import io.github.ccch1mneyyy.dsh_app.voice.StreamingPcm
 import io.github.ccch1mneyyy.dsh_app.nativemedia.SpeechGate
 import io.github.ccch1mneyyy.dsh_app.nativemedia.TurnGate
+import io.github.ccch1mneyyy.dsh_app.nativemedia.TurnPause
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -53,6 +54,14 @@ class CallCapture(
             field = value
         }
     @Volatile var bargeIn = true
+
+    /** How long a pause ends what the person says; a change applies from the next frame. */
+    @Volatile var pause = TurnPause.NORMAL
+        set(value) {
+            field = value
+            val g = gate ?: return
+            synchronized(g) { g.pause = value }
+        }
     private var session = 0
 
     /** The platform echo canceller is on for this capture. */
@@ -92,7 +101,7 @@ class CallCapture(
                 runCatching { effect.setEnabled(true) }
             }
         }
-        val g = createGate(echoCancelled)
+        val g = createGate(echoCancelled).also { it.pause = pause }
         val started = runCatching { r.startRecording() }.isSuccess && r.recordingState == AudioRecord.RECORDSTATE_RECORDING
         if (!started) {
             g.close()
@@ -118,6 +127,13 @@ class CallCapture(
 
     private fun capture(r: AudioRecord, g: TurnGate, mine: Int) {
         val frame = ShortArray((RATE * SpeechGate.FRAME_MS / 1000).toInt())
+        val buffer = ByteBuffer.allocate(frame.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+        fun append(out: ByteArrayOutputStream, samples: ShortArray) {
+            buffer.clear()
+            for (s in samples) buffer.putShort(s)
+            out.write(buffer.array())
+        }
+
         val preroll = ArrayDeque<ShortArray>()
         var utterance: ByteArrayOutputStream? = null
         var utteranceFrames = 0
@@ -125,6 +141,7 @@ class CallCapture(
         var pcmTap: StreamingPcm.Tap? = null
         var frameEpoch = 0
         var tick = 0
+        var mutedLevelSent = false
         try {
             while (running) {
                 if (filled == 0) {
@@ -146,9 +163,13 @@ class CallCapture(
                     utterance = null
                     preroll.clear()
                     frame.fill(0)
-                    if (++tick % 2 == 0) post(mine) { listener.onLevel(0.0) }
+                    if (++tick % 2 == 0 && !mutedLevelSent) {
+                        mutedLevelSent = true
+                        post(mine) { listener.onLevel(0.0) }
+                    }
                     continue
                 }
+                mutedLevelSent = false
                 val level = SpeechGate.levelOf(frame, frame.size)
                 pcmTap?.let { tap ->
                     val epoch = frameEpoch
@@ -182,8 +203,8 @@ class CallCapture(
                         }
                     }
                 }
-                preroll.addLast(frame.copyOf())
-                while (preroll.size > PREROLL_FRAMES) preroll.removeFirst()
+                val slot = if (preroll.size == PREROLL_FRAMES) preroll.removeFirst() else ShortArray(frame.size)
+                preroll.addLast(frame.copyInto(slot))
             }
         } catch (_: Exception) {
             post(mine) { listener.onError("capture") }
@@ -192,12 +213,6 @@ class CallCapture(
             frame.fill(0)
             preroll.clear()
         }
-    }
-
-    private fun append(out: ByteArrayOutputStream, samples: ShortArray) {
-        val buffer = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-        for (s in samples) buffer.putShort(s)
-        out.write(buffer.array())
     }
 
     private fun post(mine: Int, block: () -> Unit) {

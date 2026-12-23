@@ -58,9 +58,15 @@ class LauncherManifestTest {
 
     @Test fun thePhoneShowsThePureName() {
         val app = manifest().children("application").single()
-        assertEquals("DSH Pure", app.getAttribute("android:label"))
+        assertEquals("\${appLabel}", app.getAttribute("android:label"))
+        val gradle = File("build.gradle.kts").readText()
+        assertTrue(gradle.contains("applicationId = \"io.github.zeknes.dsh_pure\""))
+        assertTrue(gradle.contains("manifestPlaceholders[\"appLabel\"] = when {"))
+        assertTrue(gradle.contains("runBuild -> \"DSH Run\""))
+        assertTrue(gradle.contains("sideBuild -> \"DSH Pure 测试\""))
+        assertTrue(gradle.contains("else -> \"DSH Pure\""))
         // Notification titles say the same name.
-        assertEquals(app.getAttribute("android:label"), AppStrings.APP_NAME)
+        assertEquals("DSH Pure", AppStrings.APP_NAME)
         // Launcher entries, Recents and the share sheet all take the application's label.
         for (element in app.children("activity") + app.children("activity-alias")) {
             assertEquals(element.getAttribute("android:name"), "", element.getAttribute("android:label"))
