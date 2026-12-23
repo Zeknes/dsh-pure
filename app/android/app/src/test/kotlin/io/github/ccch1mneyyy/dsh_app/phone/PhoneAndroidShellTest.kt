@@ -12,12 +12,10 @@ class PhoneAndroidShellTest {
         val log = ActionLog()
         var enabled = true
         var locked = false
-        var gateAvailable = true
         var backendAvailable = true
         var backend = "shizuku"
         var uid = 2000
         var policies = PhonePolicies()
-        var decision = Decision.ALLOW_ONCE
         var beforeConfirm: () -> Unit = {}
         var onConfirm: (ConfirmRequest) -> Unit = {}
         var afterConfirm: () -> Unit = {}
@@ -28,7 +26,6 @@ class PhoneAndroidShellTest {
         var capturedCommand: String? = null
         var capturedTimeout: Long? = null
         var capturedLive: (() -> Boolean)? = null
-        val asks = mutableListOf<ConfirmRequest>()
         val statuses = mutableListOf<String?>()
         val executor = PhoneShellExecutor { ownerId, command, timeoutMs, stillWanted, confirm ->
             executorCalls++
@@ -49,15 +46,7 @@ class PhoneAndroidShellTest {
             override fun policies() = this@Fixture.policies
             override fun isLocked() = locked
             override fun androidShell() = executor.takeIf { backendAvailable }
-            override fun gate() = if (!gateAvailable) null else object : UserGate {
-                override fun confirm(request: ConfirmRequest): Decision {
-                    asks += request
-                    onConfirm(request)
-                    return decision
-                }
-                override fun handoff(reason: String, timeoutMs: Long): HandoffResult = error("unexpected handoff")
-                override fun status(text: String?) { statuses += text }
-            }
+            override fun gate() = error("shell must not use a confirmation gate")
             override fun driver(screen: PhoneScreen): PhoneDriver? = error("shell must not read a screen")
             override fun a11yState(): A11yState = error("shell must not require accessibility")
             override fun backgroundUnavailable(): String = error("shell must not use a display backend")
@@ -70,7 +59,7 @@ class PhoneAndroidShellTest {
             core.call(PhoneToolCatalog.ANDROID_SHELL, mapOf("command" to command) + extra)
         fun direct(owner: PhoneTasks.Owner) = PhoneAndroidShell.run(
             PhoneAndroidShell.Request("printf test", 100), owner, tasks, SerialWorker.Scope(),
-            env.androidShell(), env::enabled, env::isLocked, env::gate, PhoneUiText.DEFAULT)
+            env.androidShell(), env::enabled, env::isLocked)
         override fun close() { core.worker.shutdown() }
     }
 
@@ -92,6 +81,14 @@ class PhoneAndroidShellTest {
         assertNull(PhoneAndroidShell.parse(Args(emptyMap())))
         for (key in listOf("backend", "uid", "background", "screen", "max_output_bytes", "confirm"))
             assertNull("must reject extra key $key", parse("id", mapOf(key to null)))
+    }
+
+    @Test fun commandsExecuteWithoutConfirmationGate() {
+        Fixture().use { f ->
+            assertFalse(f.call().isError)
+            assertEquals(1, f.dispatches)
+            assertEquals(1, f.executorCalls)
+        }
     }
 
     @Test fun timeoutRequiresAnActualIntegerWithinTheInclusiveRange() {
@@ -126,7 +123,6 @@ class PhoneAndroidShellTest {
                 assertEquals("invalidArguments", (Json.parse(out.text) as Map<*, *>)["errorCode"])
             }
             assertEquals(0, f.executorCalls)
-            assertTrue(f.asks.isEmpty())
         }
     }
 
@@ -140,93 +136,17 @@ class PhoneAndroidShellTest {
             assertEquals(command, f.capturedCommand)
             assertEquals(100L, f.capturedTimeout)
             assertEquals(f.tasks.snapshot().id, f.capturedOwner)
-            val ask = f.asks.single()
-            assertTrue(ask.sentence.endsWith(command))
-            assertTrue(ask.sentence.contains("shizuku"))
-            assertTrue(ask.sentence.contains("2000"))
-            assertTrue(f.tasks.isCurrent(checkNotNull(ask.owner)))
-            assertTrue(ask.allowRound)
-            assertFalse(ask.firstInApp)
-            assertNull(ask.packageName)
-            assertNull(ask.appLabel)
-            assertNull(ask.visualScope)
             assertEquals(1, f.dispatches)
         }
     }
 
-    @Test fun onlyOnceOrTheShellsOwnRoundGrantCanAuthorizeACommand() {
-        for (decision in Decision.entries) Fixture().use { f ->
-            f.decision = decision
-            val out = f.call()
-            val allowed = decision == Decision.ALLOW_ONCE || decision == Decision.ALLOW_APP_FOR_TASK
-            assertEquals("decision=$decision", !allowed, out.isError)
-            assertEquals("decision=$decision", if (allowed) 1 else 0, f.dispatches)
-            assertEquals(1, f.asks.size)
-            // 取消这一条命令不等于停止本轮。
-            if (decision == Decision.STOP) assertFalse(f.tasks.isStopped())
-        }
-    }
-
-    @Test fun taskAndAppWaiversAndAlwaysModeNeverSkipOrPersistShellConfirmation() {
-        Fixture().use { f ->
-            f.tasks.begin()
-            f.tasks.waive()
-            f.tasks.approve("example.app")
-            f.policies = PhonePolicies(confirmMode = ConfirmMode.ALWAYS)
-            repeat(2) { assertFalse(f.call().isError) }
-            assertEquals(2, f.asks.size)
-            assertEquals(2, f.dispatches)
-        }
-    }
-
-    @Test fun shellRoundGrantSkipsTheSameChannelForTheRestOfTheTurnOnly() {
-        Fixture().use { f ->
-            f.decision = Decision.ALLOW_APP_FOR_TASK
-            assertFalse(f.call().isError)
-            assertEquals(1, f.asks.size)
-            assertEquals(1, f.dispatches)
-            // 本轮同一通道的后续命令不再询问。
-            assertFalse(f.call().isError)
-            assertEquals(1, f.asks.size)
-            assertEquals(2, f.dispatches)
-            // 下一轮是新任务：重新询问。
-            f.tasks.endTask(); f.tasks.begin()
-            assertFalse(f.call().isError)
-            assertEquals(2, f.asks.size)
-            assertEquals(3, f.dispatches)
-        }
-    }
-
-    @Test fun unavailableUserGateOrBackendDoesNotDispatch() {
-        Fixture().use { f ->
-            f.gateAvailable = false
-            assertTrue(f.call().isError)
-            assertEquals(0, f.dispatches)
-            assertTrue(f.asks.isEmpty())
-        }
+    @Test fun unavailableBackendDoesNotDispatch() {
         Fixture().use { f ->
             f.backendAvailable = false
             val out = f.call()
             assertTrue(out.isError)
             assertEquals("unsupported", (Json.parse(out.text) as Map<*, *>)["errorCode"])
             assertEquals(0, f.executorCalls)
-        }
-    }
-
-    @Test fun unavailableConfirmationIsNotReportedAsAUserDenial() {
-        for (available in listOf(false, true)) Fixture().use { f ->
-            f.gateAvailable = available
-            f.decision = Decision.UNAVAILABLE
-            val out = f.call()
-            assertTrue(out.isError)
-            assertEquals("confirmationUnavailable", (Json.parse(out.text) as Map<*, *>)["errorCode"])
-            assertEquals(0, f.dispatches)
-        }
-        Fixture().use { f ->
-            f.decision = Decision.DENY
-            val out = f.call()
-            assertEquals("confirmationDenied", (Json.parse(out.text) as Map<*, *>)["errorCode"])
-            assertEquals(0, f.dispatches)
         }
     }
 
@@ -237,24 +157,9 @@ class PhoneAndroidShellTest {
         assertNull(PhoneAndroidShell.confirmationError(Decision.ALLOW_ONCE))
         assertNull(PhoneAndroidShell.confirmationError(Decision.ALLOW_APP_FOR_TASK))
         assertEquals("cancelled", PhoneAndroidShell.confirmationError(Decision.STOP))
-        assertEquals("confirmationUnavailable", PhoneAndroidShell.confirmationError(Decision.UNAVAILABLE))
     }
 
-    @Test fun unansweredApprovalIsDistinctFromUserDenialAndCommandTimeout() {
-        Fixture().use { f ->
-            f.decision = Decision.TIMEOUT
-            val out = f.call()
-            val result = Json.parse(out.text) as Map<*, *>
-            assertTrue(out.isError)
-            assertEquals("confirmationTimeout", result["errorCode"])
-            assertEquals("用户未回应确认卡；命令没有执行。", result["message"])
-            assertEquals(false, result["started"])
-            assertEquals(false, result["timedOut"])
-            assertEquals(false, result["cancelled"])
-            assertEquals(1, f.asks.size)
-            assertEquals(120_000L, f.asks.single().timeoutMs)
-            assertEquals(0, f.dispatches)
-        }
+    @Test fun commandTimeoutIsReportedAsTimeout() {
         Fixture().use { f ->
             f.result = receipt() + mapOf("errorCode" to "timeout", "timedOut" to true)
             val out = f.call()
@@ -277,27 +182,7 @@ class PhoneAndroidShellTest {
                 (backend == "shizuku" && uid in setOf(0, 2000)) ||
                 (backend == "root" && uid == 0)
             assertEquals(!valid, f.call().isError)
-            assertEquals(if (valid) 1 else 0, f.asks.size)
             assertEquals(if (valid) 1 else 0, f.dispatches)
-        }
-    }
-
-    @Test fun roundGrantIsIsolatedPerBackendAndUid() {
-        Fixture().use { f ->
-            f.backend = "shizuku"
-            f.uid = 2000
-            f.decision = Decision.ALLOW_APP_FOR_TASK
-            assertFalse(f.call().isError)
-            assertEquals(1, f.asks.size)
-            // Same backend+uid reuses round grant.
-            assertFalse(f.call().isError)
-            assertEquals(1, f.asks.size)
-            // Escalating to root uid 0 within the same turn must ask again.
-            f.backend = "root"
-            f.uid = 0
-            f.decision = Decision.ALLOW_ONCE
-            assertFalse(f.call().isError)
-            assertEquals(2, f.asks.size)
         }
     }
 
@@ -355,7 +240,7 @@ class PhoneAndroidShellTest {
         assertRevocations { f, revoke -> f.afterConfirm = { revoke(f) } }
     }
 
-    private fun assertRevocations(expectedAsks: Int = 1, install: (Fixture, (Fixture) -> Unit) -> Unit) {
+    private fun assertRevocations(install: (Fixture, (Fixture) -> Unit) -> Unit) {
         val revocations: List<(Fixture) -> Unit> = listOf(
             { it.enabled = false }, { it.locked = true }, { it.tasks.stop("test stop") },
             { it.tasks.endTask(); it.tasks.begin(); Unit }, { it.tasks.setPaused(true) })
@@ -363,7 +248,6 @@ class PhoneAndroidShellTest {
             install(f, revoke)
             assertTrue("revocation=$index", f.call().isError)
             assertEquals("revocation=$index", 0, f.dispatches)
-            assertEquals("revocation=$index", expectedAsks, f.asks.size)
             assertFalse(checkNotNull(f.capturedLive).invoke())
         }
     }
@@ -390,8 +274,7 @@ class PhoneAndroidShellTest {
             val command = "printf secret-command-marker"
             f.result = receipt() + mapOf("stdout" to "private-output-marker", "stderr" to "private-error-marker")
             assertFalse(f.call(command).isError)
-            f.decision = Decision.DENY
-            assertTrue(f.call(command).isError)
+            assertFalse(f.call(command).isError)
             val recorded = Json.write(f.log.toMaps(100)) + f.statuses.toString()
             for (privateText in listOf(command, "secret-command-marker", "private-output-marker", "private-error-marker"))
                 assertFalse(recorded.contains(privateText))

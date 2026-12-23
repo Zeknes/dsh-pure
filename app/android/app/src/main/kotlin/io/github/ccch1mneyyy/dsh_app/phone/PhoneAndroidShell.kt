@@ -38,18 +38,14 @@ object PhoneAndroidShell {
         "truncated" to false, "errorCode" to code,
     )
 
-    /** Shell grants are per command; unavailable or unanswered UI is not a user denial. */
     fun confirmationError(decision: Decision): String? = when (decision) {
         Decision.ALLOW_ONCE, Decision.ALLOW_APP_FOR_TASK -> null
-        Decision.UNAVAILABLE -> "confirmationUnavailable"
-        Decision.TIMEOUT -> "confirmationTimeout"
         Decision.STOP -> "cancelled"
         else -> "confirmationDenied"
     }
 
     fun run(request: Request, owner: PhoneTasks.Owner, tasks: PhoneTasks, scope: SerialWorker.Scope,
-            executor: PhoneShellExecutor?, enabled: () -> Boolean, locked: () -> Boolean,
-            gate: () -> UserGate?, ui: PhoneUiText): Map<String, Any?> {
+            executor: PhoneShellExecutor?, enabled: () -> Boolean, locked: () -> Boolean): Map<String, Any?> {
         fun live() = tasks.isCurrent(owner) && !tasks.isPaused && enabled() && !locked() &&
             !Thread.currentThread().isInterrupted
         // 通道未开启 / 锁屏 / 本轮已结束 refuse this one command; they never end the turn.
@@ -57,13 +53,10 @@ object PhoneAndroidShell {
         if (locked()) return failure("locked")
         if (!tasks.isCurrent(owner) || tasks.isPaused || Thread.currentThread().isInterrupted) return failure("stopped")
         if (executor == null) return failure("unsupported")
-        val result = executor.execute(owner.taskId, request.command, request.timeoutMs, ::live) { backend, uid ->
-            val grantName = "$GRANT:$backend:$uid"
+        return executor.execute(owner.taskId, request.command, request.timeoutMs, ::live) { backend, uid ->
             if (!live()) Decision.STOP
             else if (!io.github.ccch1mneyyy.dsh_app.phone.shell.ShellProtocol.validUid(backend, uid)) Decision.DENY
             else Decision.ALLOW_ONCE
         }
-        return if (result["errorCode"] == "confirmationTimeout")
-            result + ("message" to "用户未回应确认卡；命令没有执行。") else result // l10n:keep agent tool result
     }
 }
