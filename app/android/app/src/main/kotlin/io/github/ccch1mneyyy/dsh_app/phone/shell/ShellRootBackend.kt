@@ -47,7 +47,7 @@ internal class ShellRootBackend(
     fun connect(wanted: () -> Boolean): ShellConnection {
         if (!runCatching { isUnlocked() }.getOrDefault(false)) {
             disconnect()
-            return ShellConnection(errorCode = "rootPluginRequired")
+            return ShellConnection(errorCode = "rootUnavailable")
         }
         channel?.takeIf { it.alive() && it.uid == 0 && wanted() }?.let { return ShellConnection(it) }
         val ticket = synchronized(guard) {
@@ -61,7 +61,7 @@ internal class ShellRootBackend(
         var published = false
         return try {
             if (!valid(ticket) || !wanted()) return ShellConnection(errorCode = "rootCancelled")
-            if (!runCatching { isUnlocked() }.getOrDefault(false)) return ShellConnection(errorCode = "rootPluginRequired")
+            if (!runCatching { isUnlocked() }.getOrDefault(false)) return ShellConnection(errorCode = "rootUnavailable")
             synchronized(guard) {
                 channel?.close()
                 channel = null
@@ -88,7 +88,7 @@ internal class ShellRootBackend(
                 return ShellConnection(errorCode = "identityChanged")
             }
             if (!runCatching { isUnlocked() }.getOrDefault(false)) {
-                return ShellConnection(errorCode = "rootPluginRequired")
+                return ShellConnection(errorCode = "rootUnavailable")
             }
             synchronized(guard) {
                 if (!valid(ticket) || !wanted()) return ShellConnection(errorCode = "rootCancelled")

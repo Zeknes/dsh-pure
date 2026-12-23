@@ -155,8 +155,8 @@ class RootAccessGateTest {
             val cached = gate.current()
             assertEquals(first.revision, cached.revision)
 
-            // Uninstall plugin by removing it from bundles + bumping fingerprint.
-            writeProfile(rootfs, listOf("@deepseek-ai/dsh-base"), emptyMap())
+            // Remove profile + bump fingerprint.
+            File(rootfs, "root/.dsh/profiles/web/package.json").delete()
             fakeEpoch.incrementAndGet()
             val after = gate.current()
             assertFalse(after.unlocked)
@@ -199,7 +199,7 @@ class RootAccessGateTest {
             )
             try {
                 val state = gate.refresh()
-                assertFalse(state.unlocked)
+                assertTrue(state.unlocked)
                 assertTrue(state.providers.isEmpty())
             } finally {
                 gate.close()
@@ -228,7 +228,7 @@ class RootAccessGateTest {
             rootfsProvider = { rootfs },
             runtimeBlockerProvider = { blocker.get() },
             guestFileResolver = { r, guestPath ->
-                if (guestPath.contains("node_modules")) {
+                if (guestPath.contains("profiles/web/package.json")) {
                     slowScanEntered.countDown()
                     allowSlowScanFinish.await(3, TimeUnit.SECONDS)
                 }

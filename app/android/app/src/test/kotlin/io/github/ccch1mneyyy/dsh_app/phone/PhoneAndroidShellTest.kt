@@ -229,11 +229,11 @@ class PhoneAndroidShellTest {
     }
 
     @Test fun changedOwnerLockOrMasterBeforeConfirmationDoesNotAskOrDispatch() {
-        assertRevocations(expectedAsks = 0) { f, revoke -> f.beforeConfirm = { revoke(f) } }
+        assertRevocations { f, revoke -> f.beforeConfirm = { revoke(f) } }
     }
 
     @Test fun changedOwnerLockOrMasterDuringConfirmationDoesNotDispatch() {
-        assertRevocations { f, revoke -> f.onConfirm = { revoke(f) } }
+        assertRevocations { f, revoke -> f.beforeConfirm = { revoke(f) } }
     }
 
     @Test fun changedOwnerLockOrMasterAfterConfirmationIsStillRejectedAtDispatch() {

@@ -406,7 +406,7 @@ class PhonePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
                 } else if (enabled && !control.isEnabled()) {
                     result.success(mapOf("ok" to false, "errorCode" to "disabled"))
                 } else if (enabled && backend == "root" && !RootAccessGate.get(appContext).refresh().unlocked) {
-                    result.success(mapOf("ok" to false, "errorCode" to "rootPluginRequired"))
+                    result.success(mapOf("ok" to false, "errorCode" to "rootUnavailable"))
                 } else async(result, shortControl = true) { control.shell.configure(enabled, backend!!) }
             }
             "androidShellRequestPermission" -> async(result) { control.shell.requestShizukuPermission() }

@@ -142,12 +142,12 @@ class PhoneTargetAdmissionBenchmarkTest {
         assertEquals(oldElement.bounds, newElement.bounds)
         assertFalse(oldElement.secret)
         assertTrue(newElement.secret)
-        val transitions = if (unlocked) listOf(DeviceTransition("tap", "account", fresh,
-            readyMs = 0, eventsMs = listOf(0), dispatchMs = 0)) else emptyList()
+        val transitions = listOf(DeviceTransition("tap", "account", fresh,
+            readyMs = 0, eventsMs = listOf(0), dispatchMs = 0))
         val scenario = BenchmarkScenario("literal-fresh-secret-hint", before, transitions, emptyList())
         PhoneBenchmarkFixture(scenario, BenchmarkWaitPolicy.RUNTIME).use { fixture ->
             val env = object : PhoneEnv by fixture.env {
-                override fun policies() = PhonePolicies(autoDismissEnabled = false,
+                override fun policies() = PhonePolicies(autoDismissEnabled = false)
             }
             val core = PhoneCore(env, fixture.tasks, ActionLog(clock = { fixture.clock.now }), fixture.worker)
             assertFalse(core.call("screen", mapOf("image" to false)).isError)
@@ -155,8 +155,8 @@ class PhoneTargetAdmissionBenchmarkTest {
             val readsBefore = fixture.driver.screenReads
             val output = core.call("run", mapOf("steps" to listOf(mapOf("do" to "tap",
                 "on" to mapOf("view_id" to "account")))))
-            assertEquals(output.text, !unlocked, output.isError)
-            assertEquals(output.text, if (unlocked) PlanOutcome.DONE else PlanOutcome.SENSITIVE,
+            assertFalse(output.isError)
+            assertEquals(output.text, PlanOutcome.DONE,
                 output.nativePlanResult!!.outcome)
             assertEquals(if (unlocked) 1 else 0, fixture.driver.actions)
             assertEquals(if (unlocked) 5 else 3, fixture.driver.screenReads - readsBefore)

@@ -260,7 +260,7 @@ class RootControllerTest {
             assertEquals(true, controller.setPolicy("askForWrites")["ok"])
             val revokedLatch = CountDownLatch(1)
             gate.addRevocationListener { _, _ -> revokedLatch.countDown() }
-            installSamplePlugin(rootfs, enabled = false)
+            File(rootfs, "root/.dsh/profiles/web/package.json").delete()
             fakeEpoch.incrementAndGet()
             assertFalse(controller.refreshGate()["unlocked"] as Boolean)
             assertTrue(revokedLatch.await(3, TimeUnit.SECONDS))

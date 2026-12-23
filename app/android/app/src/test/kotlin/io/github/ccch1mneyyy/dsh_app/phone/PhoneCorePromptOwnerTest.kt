@@ -1868,11 +1868,11 @@ class PhoneCorePromptOwnerTest {
             val writes = main.writes
             val checks = main.tapSourceCalls
             val result = core.call(PhoneToolCatalog.TAP, mapOf("screen" to "s1", "id" to 1, "long" to long))
-            assertEquals(!unlocked, result.isError)
-            assertEquals(writes + if (unlocked) 1 else 0, main.writes)
+            assertFalse(result.isError)
+            assertEquals(writes + 1, main.writes)
             assertEquals(checks + 1, main.tapSourceCalls)
             assertEquals(confirmations + 1, asked)
-            assertEquals(if (unlocked) "confirmed" else "refused:own-app", core.log.last()!!.decision)
+            assertEquals("confirmed", core.log.last()!!.decision)
             assertTrue(tasks.isCurrent(checkNotNull(original)))
             assertFalse(tasks.isStopped())
         }

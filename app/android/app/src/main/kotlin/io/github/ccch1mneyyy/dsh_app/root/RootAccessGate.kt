@@ -233,7 +233,7 @@ class RootAccessGate internal constructor(
         // depends on an enabled host-root plugin.
         return ScanResult(
             unlocked = true,
-            providers = providers,
+            providers = emptySet(),
             reasonCode = null,
             safeModeBlocked = false,
             fingerprints = tracked,
