@@ -61,7 +61,6 @@ const _pages = {
   'page:phoneAndroidShell',
   'page:phoneDnd',
   'page:phoneSkills',
-  'page:phoneUnlocks',
 };
 const _rows = {
   'phone-a11y-restore',
@@ -142,7 +141,7 @@ void main() {
     });
 
     test('links to them are known by name', () {
-      for (final id in ['phone', 'phone-unlocks', 'phone-confirm', 'phone-files']) {
+      for (final id in ['phone', 'phone-confirm', 'phone-files']) {
         expect(SettingsIndex.androidOnlyLink(id), isTrue, reason: id);
       }
       for (final id in ['engine', 'appearance', 'dark-mode', 'background', 'system-permissions', 'nope']) {

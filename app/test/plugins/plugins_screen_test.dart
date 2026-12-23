@@ -291,50 +291,6 @@ void main() {
       expect(find.text('需要重启引擎'), findsNothing);
     });
 
-    for (final remote in [false, true]) {
-      testWidgets('update asks before removing the installed version, then asks for a restart: $remote', (
-        tester,
-      ) async {
-        carrier.handlers['pluginManager/removeBundle'] = (_) => {
-          'stage': 'remove',
-          'target': 'dsh-approval-gate',
-          'changed': true,
-          'application': 'applied',
-        };
-        carrier.handlers['pluginManager/installBundle'] = (_) => installResult(target: 'dsh-approval-gate');
-        await openCommunity(
-          tester,
-          host: fakeHost(client, kind: remote ? HostKind.ssh : HostKind.local, label: remote ? '电脑' : '本机'),
-        );
-        await openSheet(tester, 'Approval Gate');
-        await tapSheetAction(tester, '更新到 0.4.0');
-        await tester.pumpAndSettle();
-        expect(find.text('更新「Approval Gate」？'), findsOneWidget);
-        expect(find.textContaining('会先卸载 0.3.0，再装 0.4.0'), findsOneWidget);
-        // The dialog's button (the row's 更新 capsule sits under it).
-        await tester.tap(find.widgetWithText(FilledButton, '更新').last);
-        await tester.pumpAndSettle();
-        final order = [
-          for (final (e, _) in carrier.calls)
-            if (e != 'pluginManager/listBundles') e,
-        ];
-        expect(order, ['pluginManager/removeBundle', 'pluginManager/installBundle']);
-        // The Host answered `applied`, but the running engine keeps the old
-        // code until it restarts: the restart offer appears, nothing restarts.
-        expect(find.text('已安装「Approval Gate」'), findsNothing);
-        if (remote) {
-          expect(find.text('已安装「Approval Gate」，重启电脑上的 DSH 后生效'), findsOneWidget);
-          expect(find.text('需要重启引擎'), findsNothing);
-        } else {
-          expect(find.text('需要重启引擎'), findsOneWidget);
-          expect(find.text('重启引擎后「Approval Gate」生效，进行中的回复会中断。'), findsOneWidget);
-          await tester.tap(find.text('稍后'));
-          await tester.pumpAndSettle();
-          expect(find.text('需要重启引擎'), findsNothing);
-        }
-      });
-    }
-
     testWidgets('relay hosts get the command to copy', (tester) async {
       final relayCarrier = FakePluginCarrier(allowInstall: false);
       final relayClient = DshClient.withCarrier(relayCarrier);

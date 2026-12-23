@@ -102,7 +102,7 @@ void main() {
 
       final blocked = of(installResult(application: 'failed', kind: 'build-blocked', pendingBuilds: ['esbuild']));
       expect(blocked.kind, PluginFailureKind.unknown);
-      expect(blocked.title, '构建脚本被拦截');
+      expect(blocked.title, '需要运行构建脚本');
 
       final unknown = of(
         installResult(

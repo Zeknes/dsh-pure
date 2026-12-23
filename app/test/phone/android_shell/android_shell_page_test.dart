@@ -449,7 +449,7 @@ void main() {
     testWidgets('a Root selection left by a removed plugin says why and switches back', (tester) async {
       final native = await _pump(
         tester,
-        native: ShellNative(status: _rootStatus(backend: 'root', available: false, reasonCode: 'rootPluginRequired')),
+        native: ShellNative(status: _rootStatus(backend: 'root', available: false, reasonCode: 'rootUnavailable')),
       );
       expect(find.byKey(const ValueKey('android-shell-root-locked')), findsOneWidget);
       expect(find.byKey(const ValueKey('android-shell-backend-root')), findsNothing);
@@ -462,7 +462,7 @@ void main() {
       final native = await _pump(
         tester,
         native: ShellNative(
-          status: _rootStatus(enabled: true, backend: 'root', available: false, reasonCode: 'rootPluginRequired'),
+          status: _rootStatus(enabled: true, backend: 'root', available: false, reasonCode: 'rootUnavailable'),
         ),
       );
       expect(_switch(tester).value, isTrue);
@@ -474,7 +474,7 @@ void main() {
 
     test('root error codes are localized', () {
       final l10n = appL10n;
-      for (final code in ['rootPluginRequired', 'rootCancelled', 'rootStartFailed', 'rootTimeout']) {
+      for (final code in ['rootUnavailable', 'rootCancelled', 'rootStartFailed', 'rootTimeout']) {
         expect(androidShellErrorText(l10n, code), isNot(l10n.androidShellErrorUnknown));
       }
       expect(androidShellErrorText(l10n, 'rootTimeout'), l10n.androidShellErrorTimeout);

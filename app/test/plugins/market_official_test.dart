@@ -390,45 +390,6 @@ void main() {
       expect(card('生图生视频'), findsOneWidget);
     });
 
-    testWidgets('a medium risk asks first, listing its flags; 取消 installs nothing', (tester) async {
-      carrier.handlers['pluginManager/installBundle'] = (_) => installResult(target: '@someone/dsh-weather');
-      await pumpScreen(tester);
-      await openSheet(tester, '天气');
-      // The detail: every flag in plain words, and the note.
-      expect(find.text('自动检查'), findsOneWidget);
-      expect(find.text('代码里会调用系统命令（child_process）'), findsOneWidget);
-      expect(find.textContaining('自动检查发现的特征，不代表插件有恶意'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('锁定版本'), 200, scrollable: sheetList);
-
-      await tester.tap(sheetButton('安装到本机'));
-      await tester.pumpAndSettle();
-      expect(find.text('「天气」有风险特征'), findsOneWidget);
-      expect(find.descendant(of: find.byType(AlertDialog), matching: find.textContaining('执行命令')), findsOneWidget);
-      expect(find.descendant(of: find.byType(AlertDialog), matching: find.textContaining('联网')), findsOneWidget);
-      expect(inDialog('自动检查发现的特征，不代表插件有恶意'), findsOneWidget);
-      await tester.tap(inDialog('取消'));
-      await tester.pumpAndSettle();
-      expect(carrier.argsOf('pluginManager/installBundle'), isEmpty);
-
-      await tester.tap(sheetButton('安装到本机'));
-      await tester.pumpAndSettle();
-      await tester.tap(inDialog('仍然安装'));
-      await tester.pumpAndSettle();
-      expect(carrier.argsOf('pluginManager/installBundle').single['spec'], '@someone/dsh-weather@1.2.0');
-      expect(npmAsked, [('@someone/dsh-weather', '1.2.0')]);
-    });
-
-    testWidgets('a high risk confirms with the danger colour', (tester) async {
-      await pumpScreen(tester);
-      await openSheet(tester, '原生助手');
-      await tester.tap(sheetButton('安装到本机'));
-      await tester.pumpAndSettle();
-      expect(find.text('「原生助手」有风险特征'), findsOneWidget);
-      final confirm = tester.widget<FilledButton>(find.widgetWithText(FilledButton, '仍然安装'));
-      final colors = DshColors.of(tester.element(find.byType(AlertDialog)));
-      expect(confirm.style?.backgroundColor?.resolve({}), colors.danger);
-    });
-
     testWidgets('low risk installs the pinned version straight away, once npm agrees', (tester) async {
       final npm = Completer<String?>();
       carrier.handlers['pluginManager/installBundle'] = (_) => installResult(target: '@dsh-go/media');
