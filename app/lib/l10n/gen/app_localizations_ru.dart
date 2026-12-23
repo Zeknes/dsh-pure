@@ -29100,10 +29100,6 @@ class L10nRu extends L10n {
   String get androidShellRootBackend => 'Root';
 
   @override
-  String get androidShellErrorRootPluginRequired =>
-      'Плагин Root выключен или удалён. Включите его снова или вернитесь к Shizuku / ADB.';
-
-  @override
   String get androidShellErrorRootCancelled => 'Разрешение Root отменено';
 
   @override
@@ -29129,6 +29125,10 @@ class L10nRu extends L10n {
   @override
   String get selfUpdateRootHint =>
       'Устанавливает от UID 0 только проверенные обновления этого приложения. Root-менеджер может запросить разрешение.';
+
+  @override
+  String get androidShellErrorRootUnavailable =>
+      'Плагин Root выключен или удалён. Включите его снова или вернитесь к Shizuku / ADB.';
 
   @override
   String get phoneRuntimeUpgradeBase =>

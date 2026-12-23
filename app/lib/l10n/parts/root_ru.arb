@@ -51,7 +51,6 @@
   "selfUpdateRootRiskBody": "Это обновление с проверенной подписью будет установлено напрямую от UID 0, без системного окна установки. Root-менеджер может сначала запросить разрешение.",
   "selfUpdateRootRiskAction": "Установить через Root",
   "androidShellRootBackend": "Root",
-  "androidShellErrorRootPluginRequired": "Плагин Root выключен или удалён. Включите его снова или вернитесь к Shizuku / ADB.",
   "androidShellErrorRootCancelled": "Разрешение Root отменено",
   "androidShellErrorRootStartFailed": "Канал Root не запустился; проверьте, выдал ли Root-менеджер доступ",
   "androidShellRootHint": "Бэкенд Root выполняет команды от UID 0, каждую нужно подтвердить; доступен, только пока включён плагин Root.",
@@ -59,5 +58,6 @@
   "androidShellRootAvailable": "Плагин Root включён",
   "selfUpdateRoot": "Root",
   "selfUpdateSecurityNoteRoot": "Все способы ограничены подписью и политикой безопасности системы и не гарантируют пропуск проверки. Способ Root предоставляет включённый плагин Root; при ошибке способ сам не меняется.",
-  "selfUpdateRootHint": "Устанавливает от UID 0 только проверенные обновления этого приложения. Root-менеджер может запросить разрешение."
+  "selfUpdateRootHint": "Устанавливает от UID 0 только проверенные обновления этого приложения. Root-менеджер может запросить разрешение.",
+  "androidShellErrorRootUnavailable": "Плагин Root выключен или удалён. Включите его снова или вернитесь к Shizuku / ADB."
 }

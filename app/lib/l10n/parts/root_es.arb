@@ -51,7 +51,6 @@
   "selfUpdateRootRiskBody": "Esta actualización con firma verificada se instalará directamente como UID 0, sin el aviso de instalación del sistema. Tu gestor de root puede pedir permiso antes.",
   "selfUpdateRootRiskAction": "Instalar con root",
   "androidShellRootBackend": "Root",
-  "androidShellErrorRootPluginRequired": "El plugin de root se desactivó o se quitó. Vuelve a activarlo o cambia a Shizuku / ADB.",
   "androidShellErrorRootCancelled": "Se canceló el permiso root",
   "androidShellErrorRootStartFailed": "El canal root no arrancó; comprueba que el gestor de root concedió el acceso",
   "androidShellRootHint": "El backend root ejecuta comandos como UID 0 y cada uno se confirma; solo está disponible mientras un plugin de root esté activo.",
@@ -59,5 +58,6 @@
   "androidShellRootAvailable": "Plugin de root activo",
   "selfUpdateRoot": "Root",
   "selfUpdateSecurityNoteRoot": "Todas las vías respetan la firma y la política de seguridad del sistema, y ninguna garantiza saltarse el análisis. La vía root la ofrece un plugin de root activo; un fallo nunca cambia de vía por sí solo.",
-  "selfUpdateRootHint": "Instala como UID 0 solo actualizaciones verificadas de esta app. Tu gestor de root puede pedir permiso."
+  "selfUpdateRootHint": "Instala como UID 0 solo actualizaciones verificadas de esta app. Tu gestor de root puede pedir permiso.",
+  "androidShellErrorRootUnavailable": "El plugin de root se desactivó o se quitó. Vuelve a activarlo o cambia a Shizuku / ADB."
 }

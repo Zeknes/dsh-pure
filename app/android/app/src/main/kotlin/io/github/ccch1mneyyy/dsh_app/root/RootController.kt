@@ -114,7 +114,7 @@ class RootController internal constructor(
             maxOutputBytes: Int,
             stillWanted: () -> Boolean,
         ): Map<String, Any?> {
-            if (!gate.current().unlocked) throw RootDaemonException(RootAccessGate.REASON_PLUGIN_REQUIRED)
+            if (!gate.current().unlocked) throw RootDaemonException(RootAccessGate.REASON_ROOT_UNAVAILABLE)
             val result = daemon.executeCommand(jobId, command, timeoutMs, cwd, maxOutputBytes, stillWanted)
             authorized = true
             return result
@@ -123,7 +123,7 @@ class RootController internal constructor(
         override fun cancelJob(jobId: String) = daemon.cancelJob(jobId)
 
         override fun fsCall(op: String, params: Map<String, Any?>, stillWanted: () -> Boolean): Map<String, Any?> {
-            if (!gate.current().unlocked) throw RootDaemonException(RootAccessGate.REASON_PLUGIN_REQUIRED)
+            if (!gate.current().unlocked) throw RootDaemonException(RootAccessGate.REASON_ROOT_UNAVAILABLE)
             val result = daemon.call(op, params, stillWanted = stillWanted)
             authorized = true
             return result
@@ -208,7 +208,7 @@ class RootController internal constructor(
         if (!g.unlocked) {
             return mapOf(
                 "ok" to false,
-                "errorCode" to (g.reasonCode ?: RootAccessGate.REASON_PLUGIN_REQUIRED),
+                "errorCode" to (g.reasonCode ?: RootAccessGate.REASON_ROOT_UNAVAILABLE),
                 "status" to status(),
             )
         }
@@ -226,7 +226,7 @@ class RootController internal constructor(
             }
             if (!stillUnlocked) {
                 daemon.disconnect()
-                return mapOf("ok" to false, "errorCode" to RootAccessGate.REASON_PLUGIN_REQUIRED, "status" to status())
+                return mapOf("ok" to false, "errorCode" to RootAccessGate.REASON_ROOT_UNAVAILABLE, "status" to status())
             }
             val bridgeOk = syncBridgeWithState(gate.current())
             emitGateStatus()
@@ -251,7 +251,7 @@ class RootController internal constructor(
         if (enabled && !g.unlocked) {
             return mapOf(
                 "ok" to false,
-                "errorCode" to (g.reasonCode ?: RootAccessGate.REASON_PLUGIN_REQUIRED),
+                "errorCode" to (g.reasonCode ?: RootAccessGate.REASON_ROOT_UNAVAILABLE),
                 "status" to status(),
             )
         }
@@ -268,7 +268,7 @@ class RootController internal constructor(
             val latest = gate.current()
             return mapOf(
                 "ok" to false,
-                "errorCode" to (latest.reasonCode ?: RootAccessGate.REASON_PLUGIN_REQUIRED),
+                "errorCode" to (latest.reasonCode ?: RootAccessGate.REASON_ROOT_UNAVAILABLE),
                 "status" to status(),
             )
         }
@@ -288,7 +288,7 @@ class RootController internal constructor(
         if (next != RootApprovalPolicy.ASK_EVERY_TIME && !g.unlocked) {
             return mapOf(
                 "ok" to false,
-                "errorCode" to (g.reasonCode ?: RootAccessGate.REASON_PLUGIN_REQUIRED),
+                "errorCode" to (g.reasonCode ?: RootAccessGate.REASON_ROOT_UNAVAILABLE),
                 "status" to status(),
             )
         }
@@ -327,7 +327,7 @@ class RootController internal constructor(
             val latest = gate.current()
             return mapOf(
                 "ok" to false,
-                "errorCode" to (latest.reasonCode ?: RootAccessGate.REASON_PLUGIN_REQUIRED),
+                "errorCode" to (latest.reasonCode ?: RootAccessGate.REASON_ROOT_UNAVAILABLE),
                 "status" to status(),
             )
         }

@@ -51,7 +51,6 @@
   "selfUpdateRootRiskBody": "This signature-checked update will be installed directly as UID 0, without the system's install prompt. Your root manager may ask first.",
   "selfUpdateRootRiskAction": "Install with Root",
   "androidShellRootBackend": "Root",
-  "androidShellErrorRootPluginRequired": "The Root plugin was turned off or removed. Turn it back on, or switch back to Shizuku / ADB.",
   "androidShellErrorRootCancelled": "Root access was cancelled",
   "androidShellErrorRootStartFailed": "The Root channel didn't start; check that the root manager granted access",
   "androidShellRootHint": "The Root backend runs commands as UID 0, each still confirmed; it's available only while a Root plugin is enabled.",
@@ -59,5 +58,6 @@
   "androidShellRootAvailable": "Root plugin enabled",
   "selfUpdateRoot": "Root",
   "selfUpdateSecurityNoteRoot": "Every route is bound by signing and the system's security policy, and none promises to skip scans. The Root route comes from an enabled Root plugin; a failure never switches routes on its own.",
-  "selfUpdateRootHint": "Installs only verified updates of this app, as UID 0. Your root manager may ask for access."
+  "selfUpdateRootHint": "Installs only verified updates of this app, as UID 0. Your root manager may ask for access.",
+  "androidShellErrorRootUnavailable": "The Root plugin was turned off or removed. Turn it back on, or switch back to Shizuku / ADB."
 }

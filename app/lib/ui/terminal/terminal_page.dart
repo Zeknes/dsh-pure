@@ -347,7 +347,7 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
     return trimmed.split('/').last;
   }
 
-  static const _revokedReasons = {'revoked', 'rootPluginRequired', 'safeMode', 'runtimeMaintenance'};
+  static const _revokedReasons = {'revoked', 'rootUnavailable', 'safeMode', 'runtimeMaintenance'};
 
   static bool _isRevokedTab(TerminalTab? tab) =>
       tab != null && tab.phase == TerminalPhase.ended && _revokedReasons.contains(tab.info?.error);

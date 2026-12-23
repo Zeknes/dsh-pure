@@ -40,7 +40,7 @@ String androidShellErrorText(L10n l10n, String code) => switch (code) {
   'nativeUnavailable' => l10n.androidShellErrorNativeUnavailable,
   'invalidResponse' => l10n.androidShellErrorInvalidResponse,
   'stopFailed' => l10n.androidShellErrorStopFailed,
-  'rootPluginRequired' => l10n.androidShellErrorRootPluginRequired,
+  'rootUnavailable' => l10n.androidShellErrorRootUnavailable,
   'rootCancelled' => l10n.androidShellErrorRootCancelled,
   'rootStartFailed' => l10n.androidShellErrorRootStartFailed,
   _ => l10n.androidShellErrorUnknown,
@@ -309,7 +309,7 @@ class _AndroidShellPageState extends ConsumerState<AndroidShellPage> {
           PhoneNote(
             key: const ValueKey('android-shell-root-locked'),
             tone: NoteTone.warn,
-            text: l10n.androidShellErrorRootPluginRequired,
+            text: l10n.androidShellErrorRootUnavailable,
           ),
         if (shizuku && !_status.shizuku.granted)
           ListPageCard(margin: _margin, children: [authorize])

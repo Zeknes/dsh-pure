@@ -48752,12 +48752,6 @@ abstract class L10n {
   /// **'Root'**
   String get androidShellRootBackend;
 
-  /// No description provided for @androidShellErrorRootPluginRequired.
-  ///
-  /// In zh, this message translates to:
-  /// **'Root 插件已停用或卸载。重新启用它，或切回 Shizuku / ADB。'**
-  String get androidShellErrorRootPluginRequired;
-
   /// No description provided for @androidShellErrorRootCancelled.
   ///
   /// In zh, this message translates to:
@@ -48805,6 +48799,12 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'仅以 UID 0 安装校验通过的本应用更新，Root 管理器可能会请求授权。'**
   String get selfUpdateRootHint;
+
+  /// No description provided for @androidShellErrorRootUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'Root 插件已停用或卸载。重新启用它，或切回 Shizuku / ADB。'**
+  String get androidShellErrorRootUnavailable;
 
   /// No description provided for @phoneRuntimeUpgradeBase.
   ///

@@ -55,7 +55,7 @@ class AndroidShellController internal constructor(
         }
         val reason = when {
             !config.first -> "disabled"
-            config.second == "root" && !unlocked -> "rootPluginRequired"
+            config.second == "root" && !unlocked -> "rootUnavailable"
             link != null -> null
             config.second == "shizuku" && shizukuStatus["installed"] != true -> "shizukuMissing"
             config.second == "shizuku" && shizukuStatus["running"] != true -> "shizukuStopped"
@@ -77,7 +77,7 @@ class AndroidShellController internal constructor(
     fun configure(enabled: Boolean, backend: String): Map<String, Any?> {
         if (backend !in setOf("shizuku", "adb", "root")) return mapOf("ok" to false, "errorCode" to "invalidArguments")
         if (enabled && backend == "root" && !runCatching { refreshRootUnlocked() }.getOrDefault(false)) {
-            return mapOf("ok" to false, "errorCode" to "rootPluginRequired")
+            return mapOf("ok" to false, "errorCode" to "rootUnavailable")
         }
         val changed = synchronized(guard) {
             if (this.enabled == enabled && this.backend == backend) false else {
@@ -114,7 +114,7 @@ class AndroidShellController internal constructor(
         val wanted = { synchronized(guard) { enabled && generation == selection.first && backend == selection.second } }
         return try {
             if (selection.second == "root" && !runCatching { refreshRootUnlocked() }.getOrDefault(false)) {
-                return mapOf("ok" to false, "errorCode" to "rootPluginRequired")
+                return mapOf("ok" to false, "errorCode" to "rootUnavailable")
             }
             val connection = connection(selection.second, port, wanted)
             val link = connection.link ?: return mapOf("ok" to false, "errorCode" to connection.errorCode)
@@ -145,7 +145,7 @@ class AndroidShellController internal constructor(
         try {
             if (!wanted()) return result(lease, ShellProtocol.failure("cancelled"))
             if (lease.backend == "root" && !runCatching { refreshRootUnlocked() }.getOrDefault(false)) {
-                return result(lease, ShellProtocol.failure("rootPluginRequired"))
+                return result(lease, ShellProtocol.failure("rootUnavailable"))
             }
             val connection = connection(lease.backend, null, ::wanted)
             val link = connection.link ?: return result(lease, ShellProtocol.failure(connection.errorCode ?: "connectFailed"))

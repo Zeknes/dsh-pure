@@ -27950,10 +27950,6 @@ class L10nEn extends L10n {
   String get androidShellRootBackend => 'Root';
 
   @override
-  String get androidShellErrorRootPluginRequired =>
-      'The Root plugin was turned off or removed. Turn it back on, or switch back to Shizuku / ADB.';
-
-  @override
   String get androidShellErrorRootCancelled => 'Root access was cancelled';
 
   @override
@@ -27980,6 +27976,10 @@ class L10nEn extends L10n {
   @override
   String get selfUpdateRootHint =>
       'Installs only verified updates of this app, as UID 0. Your root manager may ask for access.';
+
+  @override
+  String get androidShellErrorRootUnavailable =>
+      'The Root plugin was turned off or removed. Turn it back on, or switch back to Shizuku / ADB.';
 
   @override
   String get phoneRuntimeUpgradeBase =>

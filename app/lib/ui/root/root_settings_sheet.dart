@@ -23,7 +23,7 @@ Future<void> showRootSettingsSheet(BuildContext context) =>
 
 String rootErrorText(L10n l10n, String code) => switch (code) {
   'denied' => l10n.rootTerminalDenied,
-  'rootPluginRequired' || 'safeMode' || 'runtimeMaintenance' => l10n.rootTerminalRevokedTitle,
+  'rootUnavailable' || 'safeMode' || 'runtimeMaintenance' => l10n.rootTerminalRevokedTitle,
   _ => l10n.rootSettingsFailed(code),
 };
 

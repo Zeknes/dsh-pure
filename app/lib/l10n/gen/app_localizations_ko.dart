@@ -26817,9 +26817,6 @@ class L10nKo extends L10n {
   String get androidShellRootBackend => 'Root';
 
   @override
-  String get androidShellErrorRootPluginRequired => 'Root 플러그인이 꺼지거나 삭제되었습니다. 다시 켜거나 Shizuku / ADB로 바꾸세요.';
-
-  @override
   String get androidShellErrorRootCancelled => 'Root 허용이 취소되었습니다';
 
   @override
@@ -26843,6 +26840,9 @@ class L10nKo extends L10n {
 
   @override
   String get selfUpdateRootHint => '검증된 이 앱의 업데이트만 UID 0으로 설치합니다. Root 관리자가 허용을 요청할 수 있습니다.';
+
+  @override
+  String get androidShellErrorRootUnavailable => 'Root 플러그인이 꺼지거나 삭제되었습니다. 다시 켜거나 Shizuku / ADB로 바꾸세요.';
 
   @override
   String get phoneRuntimeUpgradeBase =>

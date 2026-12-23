@@ -644,7 +644,7 @@ class TerminalWorkspace extends Notifier<TerminalWorkspaceState> {
         'terminal/limit-reached' => TerminalCopy.limit,
         'TERMINAL_DISABLED' => TerminalCopy.disabledOnHost,
         'root/denied' => TerminalCopy.rootDenied,
-        'root/rootPluginRequired' || 'root/safeMode' || 'root/runtimeMaintenance' => TerminalCopy.rootRevoked,
+        'root/rootUnavailable' || 'root/safeMode' || 'root/runtimeMaintenance' => TerminalCopy.rootRevoked,
         _ => TerminalCopy.startFailed,
       };
       _update(id, (t) => t.copyWith(phase: TerminalPhase.failed, message: message));

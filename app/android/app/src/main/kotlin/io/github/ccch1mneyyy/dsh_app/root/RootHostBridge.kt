@@ -373,7 +373,7 @@ internal class RootHostBridge(
         stillWanted: () -> Boolean,
     ): Map<String, Any?> {
         if (!backend.isGateUnlocked()) {
-            return errorReply(reqId, "rootPluginRequired", "Host root capability is locked")
+            return errorReply(reqId, "rootUnavailable", "Host root capability is locked")
         }
         if (method == "root.status") {
             return resultReply(reqId, backend.statusPayload())

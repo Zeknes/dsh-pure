@@ -57,7 +57,7 @@ class ShellRootBackendTest {
         assertEquals(mapOf("available" to false, "connected" to false, "starting" to false), backend.status())
         val lockedConn = backend.connect { true }
         assertNull(lockedConn.link)
-        assertEquals("rootPluginRequired", lockedConn.errorCode)
+        assertEquals("rootUnavailable", lockedConn.errorCode)
         assertEquals(0, spawns.get())
 
         unlocked.set(true)
@@ -176,7 +176,7 @@ class ShellRootBackendTest {
             unlocked.set(false)
             val blockedRes = controller.configure(true, "root")
             assertEquals(false, blockedRes["ok"])
-            assertEquals("rootPluginRequired", blockedRes["errorCode"])
+            assertEquals("rootUnavailable", blockedRes["errorCode"])
 
             val disableRes = controller.configure(false, "root")
             assertEquals(true, disableRes["ok"])

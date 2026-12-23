@@ -290,7 +290,7 @@ internal class RootPtyManager(
         shellPath: String? = null,
         cwd: String? = null,
     ): Map<String, Any?> {
-        if (!isGateUnlocked()) throw RootPtyException(RootAccessGate.REASON_PLUGIN_REQUIRED)
+        if (!isGateUnlocked()) throw RootPtyException(RootAccessGate.REASON_ROOT_UNAVAILABLE)
         if (!id.matches(ID_REGEX)) throw RootPtyException("invalidArguments")
         if (id in closedIds) throw RootPtyException("terminalClosed")
         sessions[id]?.let { return it.infoMap() }
@@ -348,7 +348,7 @@ internal class RootPtyManager(
         synchronized(sessions) {
             if (!isGateUnlocked() || id in closedIds || activeCount() >= MAX_PTYS) {
                 destroyProcess(proc)
-                throw RootPtyException(if (!isGateUnlocked()) RootAccessGate.REASON_PLUGIN_REQUIRED else "maxPtysReached")
+                throw RootPtyException(if (!isGateUnlocked()) RootAccessGate.REASON_ROOT_UNAVAILABLE else "maxPtysReached")
             }
             val existing = sessions.putIfAbsent(id, session)
             if (existing != null) {
@@ -377,7 +377,7 @@ internal class RootPtyManager(
     }
 
     fun attach(id: String): Map<String, Any?> {
-        if (!isGateUnlocked()) throw RootPtyException(RootAccessGate.REASON_PLUGIN_REQUIRED)
+        if (!isGateUnlocked()) throw RootPtyException(RootAccessGate.REASON_ROOT_UNAVAILABLE)
         val session = sessions[id] ?: throw RootPtyException("notFound")
         val attachId = UUID.randomUUID().toString()
         val snapBytes: ByteArray

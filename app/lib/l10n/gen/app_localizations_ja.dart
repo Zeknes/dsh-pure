@@ -26770,9 +26770,6 @@ class L10nJa extends L10n {
   String get androidShellRootBackend => 'Root';
 
   @override
-  String get androidShellErrorRootPluginRequired => 'Root プラグインがオフまたは削除されました。再び有効にするか、Shizuku / ADB に戻してください。';
-
-  @override
   String get androidShellErrorRootCancelled => 'Root の許可がキャンセルされました';
 
   @override
@@ -26796,6 +26793,9 @@ class L10nJa extends L10n {
 
   @override
   String get selfUpdateRootHint => '検証済みのこのアプリの更新だけを UID 0 でインストールします。Root マネージャーが許可を求める場合があります。';
+
+  @override
+  String get androidShellErrorRootUnavailable => 'Root プラグインがオフまたは削除されました。再び有効にするか、Shizuku / ADB に戻してください。';
 
   @override
   String get phoneRuntimeUpgradeBase =>

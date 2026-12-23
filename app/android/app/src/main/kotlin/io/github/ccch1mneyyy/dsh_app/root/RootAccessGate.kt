@@ -136,7 +136,7 @@ class RootAccessGate internal constructor(
         val nextState: GateState
         synchronized(lock) {
             if (gen < appliedGen) {
-                return cachedState ?: GateState(false, emptySet(), REASON_PLUGIN_REQUIRED, revision)
+                return cachedState ?: GateState(false, emptySet(), REASON_ROOT_UNAVAILABLE, revision)
             }
             appliedGen = gen
             val prev = cachedState
@@ -163,7 +163,7 @@ class RootAccessGate internal constructor(
                 cachedFiles = scan.fingerprints
                 val revokedReason = if (prev?.unlocked == true && !nextState.unlocked) {
                     revocationEpoch++
-                    nextState.reasonCode ?: REASON_PLUGIN_REQUIRED
+                    nextState.reasonCode ?: REASON_ROOT_UNAVAILABLE
                 } else {
                     null
                 }
@@ -219,44 +219,18 @@ class RootAccessGate internal constructor(
         val resolvedProfile = resolveFile(rootfs, PROFILE_GUEST_PATH)
         if (resolvedProfile == null) {
             tracked[rawProfile] = statProvider(rawProfile)
-            return ScanResult(false, emptySet(), REASON_PLUGIN_REQUIRED, false, tracked)
+            return ScanResult(false, emptySet(), REASON_ROOT_UNAVAILABLE, false, tracked)
         }
         tracked[resolvedProfile] = statProvider(resolvedProfile)
         if (rawProfile != resolvedProfile) tracked[rawProfile] = statProvider(rawProfile)
 
         val profileBytes = readBounded(resolvedProfile, MAX_PROFILE_BYTES)
-            ?: return ScanResult(false, emptySet(), REASON_PLUGIN_REQUIRED, false, tracked)
+            ?: return ScanResult(false, emptySet(), REASON_ROOT_UNAVAILABLE, false, tracked)
         val profileJson = runCatching { JSONObject(String(profileBytes, Charsets.UTF_8)) }.getOrNull()
-            ?: return ScanResult(false, emptySet(), REASON_PLUGIN_REQUIRED, false, tracked)
+            ?: return ScanResult(false, emptySet(), REASON_ROOT_UNAVAILABLE, false, tracked)
 
-        val bundles = profileJson.optJSONObject("dsh")?.optJSONObject("profile")?.optJSONArray("bundles").toStringList()
-        val depsJson = profileJson.optJSONObject("dependencies")
-        val deps = LinkedHashSet<String>()
-        depsJson?.keys()?.forEach { deps += it }
-
-        val candidates = bundles.filter { pkg ->
-            pkg in deps && pkg !in CORE_BUNDLES && isValidPackageName(pkg)
-        }.distinct()
-
-        val providers = LinkedHashSet<String>()
-        for (pkg in candidates) {
-            val guestPath = "/root/.dsh/profiles/web/node_modules/$pkg/package.json"
-            val rawPkgFile = File(rootfs, guestPath.removePrefix("/"))
-            val resolvedPkg = resolveFile(rootfs, guestPath)
-            if (resolvedPkg == null) {
-                tracked[rawPkgFile] = statProvider(rawPkgFile)
-                continue
-            }
-            tracked[resolvedPkg] = statProvider(resolvedPkg)
-            if (rawPkgFile != resolvedPkg) tracked[rawPkgFile] = statProvider(rawPkgFile)
-
-            val pkgBytes = readBounded(resolvedPkg, MAX_PACKAGE_BYTES) ?: continue
-            val pkgJson = runCatching { JSONObject(String(pkgBytes, Charsets.UTF_8)) }.getOrNull() ?: continue
-            if (matchesHostRootManifest(pkg, pkgJson)) {
-                providers += pkg
-            }
-        }
-
+        // A readable profile means the runtime is installed; root availability no longer
+        // depends on an enabled host-root plugin.
         return ScanResult(
             unlocked = true,
             providers = providers,
@@ -314,23 +288,14 @@ class RootAccessGate internal constructor(
     }
 
     companion object {
-        const val CAPABILITY_HOST_ROOT = "host-root"
         const val PROFILE_GUEST_PATH = "/root/.dsh/profiles/web/package.json"
-        const val REASON_PLUGIN_REQUIRED = "rootPluginRequired"
+        const val REASON_ROOT_UNAVAILABLE = "rootUnavailable"
         const val REASON_SAFE_MODE = "safeMode"
         const val REASON_RUNTIME_MAINTENANCE = "runtimeMaintenance"
         const val MAX_PROFILE_BYTES = 1024 * 1024
-        const val MAX_PACKAGE_BYTES = 64 * 1024
-        const val MAX_DSHGO_BYTES = 16 * 1024
         // Impossible sentinel ensures GuestFiles.resolve never maps symlinks onto shared storage.
         internal const val NO_PHONE_ROOT = "/\u0000"
 
-        private val CORE_BUNDLES = setOf(
-            "@deepseek-ai/dsh-base",
-            "@deepseek-ai/dsh-web-app",
-            "@deepseek-ai/dsh-client-ui-exec-host",
-        )
-        private val NPM_PKG_REGEX = Regex("^(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*$")
 
         @Volatile private var instance: RootAccessGate? = null
 
@@ -365,26 +330,6 @@ class RootAccessGate internal constructor(
                 File(TawcrootLinks.storeOf(rootfs), "link").canonicalFile.toPath()
             }.getOrNull()
             return linkStore != null && canonicalPath.startsWith(linkStore) && canonicalPath != linkStore
-        }
-
-        internal fun isValidPackageName(name: String): Boolean {
-            if (name.isEmpty() || name.length > 214) return false
-            if (".." in name || '\u0000' in name || name.any { it.isISOControl() }) return false
-            return NPM_PKG_REGEX.matches(name)
-        }
-
-        internal fun matchesHostRootManifest(expectedPkg: String, json: JSONObject): Boolean {
-            if (json.optString("name") != expectedPkg) return false
-            val dshGo = json.optJSONObject("dshGo") ?: return false
-            if (dshGo.toString().toByteArray(Charsets.UTF_8).size > MAX_DSHGO_BYTES) return false
-            if (dshGo.optInt("v", 0) != 1) return false
-            val contributes = dshGo.optJSONObject("contributes") ?: return false
-            if (contributes.length() == 0) return false
-            val caps = dshGo.optJSONArray("capabilities") ?: return false
-            for (i in 0 until caps.length()) {
-                if (caps.optString(i) == CAPABILITY_HOST_ROOT) return true
-            }
-            return false
         }
 
         internal fun defaultStat(file: File): FileFingerprint? {

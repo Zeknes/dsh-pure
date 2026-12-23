@@ -51,7 +51,6 @@
   "selfUpdateRootRiskBody": "서명을 확인한 이 업데이트를 UID 0으로 바로 설치하며, 시스템 설치 확인 창은 뜨지 않습니다. Root 관리자가 먼저 허용을 요청할 수 있습니다.",
   "selfUpdateRootRiskAction": "Root로 설치",
   "androidShellRootBackend": "Root",
-  "androidShellErrorRootPluginRequired": "Root 플러그인이 꺼지거나 삭제되었습니다. 다시 켜거나 Shizuku / ADB로 바꾸세요.",
   "androidShellErrorRootCancelled": "Root 허용이 취소되었습니다",
   "androidShellErrorRootStartFailed": "Root 채널을 시작하지 못했습니다. Root 관리자가 허용했는지 확인하세요",
   "androidShellRootHint": "Root 백엔드는 UID 0으로 명령을 실행하며 하나씩 확인해야 합니다. Root 플러그인이 켜져 있을 때만 쓸 수 있습니다.",
@@ -59,5 +58,6 @@
   "androidShellRootAvailable": "Root 플러그인 켜짐",
   "selfUpdateRoot": "Root",
   "selfUpdateSecurityNoteRoot": "모든 방식은 서명과 시스템 보안 정책을 따르며 검사 생략을 보장하지 않습니다. Root 방식은 켜져 있는 Root 플러그인이 제공하며, 실패해도 방식을 자동으로 바꾸지 않습니다.",
-  "selfUpdateRootHint": "검증된 이 앱의 업데이트만 UID 0으로 설치합니다. Root 관리자가 허용을 요청할 수 있습니다."
+  "selfUpdateRootHint": "검증된 이 앱의 업데이트만 UID 0으로 설치합니다. Root 관리자가 허용을 요청할 수 있습니다.",
+  "androidShellErrorRootUnavailable": "Root 플러그인이 꺼지거나 삭제되었습니다. 다시 켜거나 Shizuku / ADB로 바꾸세요."
 }

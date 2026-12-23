@@ -26682,9 +26682,6 @@ class L10nZh extends L10n {
   String get androidShellRootBackend => 'Root';
 
   @override
-  String get androidShellErrorRootPluginRequired => 'Root 插件已停用或卸载。重新启用它，或切回 Shizuku / ADB。';
-
-  @override
   String get androidShellErrorRootCancelled => 'Root 授权已取消';
 
   @override
@@ -26707,6 +26704,9 @@ class L10nZh extends L10n {
 
   @override
   String get selfUpdateRootHint => '仅以 UID 0 安装校验通过的本应用更新，Root 管理器可能会请求授权。';
+
+  @override
+  String get androidShellErrorRootUnavailable => 'Root 插件已停用或卸载。重新启用它，或切回 Shizuku / ADB。';
 
   @override
   String get phoneRuntimeUpgradeBase => '新引擎和现有 Linux 环境可能不兼容，更新已暂停，原有环境和工具都完好。\n\n请先完整备份再联系维护者迁移，千万别直接重置或卸载 App。';

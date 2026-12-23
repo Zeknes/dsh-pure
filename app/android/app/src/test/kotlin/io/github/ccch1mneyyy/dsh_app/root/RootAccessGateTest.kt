@@ -39,7 +39,7 @@ class RootAccessGateTest {
         try {
             val missing = gate.refresh()
             assertFalse(missing.unlocked)
-            assertEquals(RootAccessGate.REASON_PLUGIN_REQUIRED, missing.reasonCode)
+            assertEquals(RootAccessGate.REASON_ROOT_UNAVAILABLE, missing.reasonCode)
 
             writeProfile(rootfs, listOf("@deepseek-ai/dsh-base"), emptyMap())
             val coreOnly = gate.refresh()
@@ -50,7 +50,7 @@ class RootAccessGateTest {
         }
     }
 
-    @Test fun unlocksForAnyEnabledThirdPartyPluginDeclaringHostRoot() = withRootfs { rootfs ->
+    @Test fun unlocksWithReadableProfileWithoutHostRootPlugin() = withRootfs { rootfs ->
         val pkg = "@alt-publisher/custom-host-root"
         writeProfile(rootfs, listOf("@deepseek-ai/dsh-base", pkg), mapOf(pkg to "0.1.0"))
         writePluginManifest(
@@ -62,7 +62,7 @@ class RootAccessGateTest {
         try {
             val state = gate.refresh()
             assertTrue(state.unlocked)
-            assertEquals(setOf(pkg), state.providers)
+            assertTrue(state.providers.isEmpty())
             assertNull(state.reasonCode)
             assertFalse(state.safeModeBlocked)
         } finally {
@@ -70,40 +70,14 @@ class RootAccessGateTest {
         }
     }
 
-    @Test fun rejectsNonCompliantOrDisabledOrOldCapabilityManifests() = withRootfs { rootfs ->
-        val cases = listOf(
-            // Old non-neutral capability name must not unlock.
-            "pkg-old-cap" to """{"name":"pkg-old-cap","dshGo":{"v":1,"capabilities":["android-root"],"contributes":{"panels":[{"id":"a"}]}}}""",
-            // Wrong version.
-            "pkg-v2" to """{"name":"pkg-v2","dshGo":{"v":2,"capabilities":["host-root"],"contributes":{"panels":[{"id":"a"}]}}}""",
-            // Empty contributes.
-            "pkg-empty" to """{"name":"pkg-empty","dshGo":{"v":1,"capabilities":["host-root"],"contributes":{}}}""",
-            // Mismatched name.
-            "pkg-spoof" to """{"name":"other-pkg","dshGo":{"v":1,"capabilities":["host-root"],"contributes":{"panels":[{"id":"a"}]}}}""",
-            // Oversized dshGo (> 16 KiB).
-            "pkg-huge" to """{"name":"pkg-huge","dshGo":{"v":1,"capabilities":["host-root"],"contributes":{"panels":[{"id":"${"x".repeat(17_000)}"}]}}}""",
-        )
-        writeProfile(
-            rootfs,
-            bundles = cases.map { it.first },
-            deps = cases.associate { it.first to "1.0.0" } + ("pkg-disabled" to "1.0.0"),
-        )
-        for ((name, manifest) in cases) writePluginManifest(rootfs, name, manifest)
-        // Compliant manifest that is installed in dependencies but NOT enabled in bundles.
-        writePluginManifest(
-            rootfs,
-            "pkg-disabled",
-            """{"name":"pkg-disabled","dshGo":{"v":1,"capabilities":["host-root"],"contributes":{"panels":[{"id":"a"}]}}}""",
-        )
-
+    @Test fun profileWithoutPluginsUnlocks() = withRootfs { rootfs ->
+        writeProfile(rootfs, listOf("@deepseek-ai/dsh-base"), emptyMap())
         val gate = RootAccessGate({ rootfs })
         try {
             val state = gate.refresh()
             assertTrue(state.unlocked)
             assertTrue(state.providers.isEmpty())
-            assertFalse(RootAccessGate.isValidPackageName("../escape"))
-            assertFalse(RootAccessGate.isValidPackageName("pkg\u0000bad"))
-            assertFalse(RootAccessGate.isValidPackageName("UpperCase"))
+            assertNull(state.reasonCode)
         } finally {
             gate.close()
         }

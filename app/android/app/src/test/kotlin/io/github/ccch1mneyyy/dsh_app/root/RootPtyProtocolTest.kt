@@ -220,9 +220,9 @@ class RootPtyProtocolTest {
             // Locked gate refuses create without spawning su.
             try {
                 manager.create("t1")
-                fail("Expected rootPluginRequired")
+                fail("Expected rootUnavailable")
             } catch (e: RootPtyException) {
-                assertEquals(RootAccessGate.REASON_PLUGIN_REQUIRED, e.code)
+                assertEquals(RootAccessGate.REASON_ROOT_UNAVAILABLE, e.code)
             }
             assertTrue(processes.isEmpty())
 

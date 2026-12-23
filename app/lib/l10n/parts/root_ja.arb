@@ -51,7 +51,6 @@
   "selfUpdateRootRiskBody": "署名を確認したこの更新を UID 0 で直接インストールし、システムのインストール確認は表示されません。先に Root マネージャーが許可を求める場合があります。",
   "selfUpdateRootRiskAction": "Root でインストール",
   "androidShellRootBackend": "Root",
-  "androidShellErrorRootPluginRequired": "Root プラグインがオフまたは削除されました。再び有効にするか、Shizuku / ADB に戻してください。",
   "androidShellErrorRootCancelled": "Root の許可がキャンセルされました",
   "androidShellErrorRootStartFailed": "Root チャネルを開始できませんでした。Root マネージャーの許可を確認してください",
   "androidShellRootHint": "Root バックエンドは UID 0 でコマンドを実行し、1 件ずつ確認が必要です。Root プラグインが有効なときだけ使えます。",
@@ -59,5 +58,6 @@
   "androidShellRootAvailable": "Root プラグイン有効",
   "selfUpdateRoot": "Root",
   "selfUpdateSecurityNoteRoot": "どの方法も署名とシステムのセキュリティポリシーに従い、スキャンの省略は保証されません。Root 経路は有効な Root プラグインが提供し、失敗しても自動で経路を変えません。",
-  "selfUpdateRootHint": "検証済みのこのアプリの更新だけを UID 0 でインストールします。Root マネージャーが許可を求める場合があります。"
+  "selfUpdateRootHint": "検証済みのこのアプリの更新だけを UID 0 でインストールします。Root マネージャーが許可を求める場合があります。",
+  "androidShellErrorRootUnavailable": "Root プラグインがオフまたは削除されました。再び有効にするか、Shizuku / ADB に戻してください。"
 }

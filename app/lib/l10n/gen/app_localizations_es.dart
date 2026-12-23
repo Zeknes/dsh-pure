@@ -28297,10 +28297,6 @@ class L10nEs extends L10n {
   String get androidShellRootBackend => 'Root';
 
   @override
-  String get androidShellErrorRootPluginRequired =>
-      'El plugin de root se desactivó o se quitó. Vuelve a activarlo o cambia a Shizuku / ADB.';
-
-  @override
   String get androidShellErrorRootCancelled => 'Se canceló el permiso root';
 
   @override
@@ -28327,6 +28323,10 @@ class L10nEs extends L10n {
   @override
   String get selfUpdateRootHint =>
       'Instala como UID 0 solo actualizaciones verificadas de esta app. Tu gestor de root puede pedir permiso.';
+
+  @override
+  String get androidShellErrorRootUnavailable =>
+      'El plugin de root se desactivó o se quitó. Vuelve a activarlo o cambia a Shizuku / ADB.';
 
   @override
   String get phoneRuntimeUpgradeBase =>

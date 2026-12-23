@@ -51,7 +51,6 @@
   "selfUpdateRootRiskBody": "将以 UID 0 直接安装这个已校验签名的更新，不再弹出系统安装确认。Root 管理器可能会先请求授权。",
   "selfUpdateRootRiskAction": "用 Root 安装",
   "androidShellRootBackend": "Root",
-  "androidShellErrorRootPluginRequired": "Root 插件已停用或卸载。重新启用它，或切回 Shizuku / ADB。",
   "androidShellErrorRootCancelled": "Root 授权已取消",
   "androidShellErrorRootStartFailed": "Root 通道没有启动，看看 Root 管理器是否已授权",
   "androidShellRootHint": "Root 后端以 UID 0 运行命令，仍需逐条确认；只在 Root 插件启用时可用。",
@@ -59,5 +58,6 @@
   "androidShellRootAvailable": "Root 插件已启用",
   "selfUpdateRoot": "Root",
   "selfUpdateSecurityNoteRoot": "所有方式都受签名和系统安全策略限制，不保证跳过扫描。Root 路线由已启用的 Root 插件提供，失败也不会自动换路线。",
-  "selfUpdateRootHint": "仅以 UID 0 安装校验通过的本应用更新，Root 管理器可能会请求授权。"
+  "selfUpdateRootHint": "仅以 UID 0 安装校验通过的本应用更新，Root 管理器可能会请求授权。",
+  "androidShellErrorRootUnavailable": "Root 插件已停用或卸载。重新启用它，或切回 Shizuku / ADB。"
 }
