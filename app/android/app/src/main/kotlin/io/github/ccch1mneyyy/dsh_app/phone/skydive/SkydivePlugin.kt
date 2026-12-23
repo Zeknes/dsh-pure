@@ -155,7 +155,7 @@ class SkydivePlugin :
                 }
             }
             "startSession" -> {
-                val params = parseStartParams(call, forceOnce = false)
+                val params = call.skydiveStartParams(forceOnce = false)
                 runAsync(shortControl = false, result = result) {
                     controller.startSession(params)
                 }
@@ -163,7 +163,7 @@ class SkydivePlugin :
             "runOnceTask" -> {
                 val id = call.argument<Number>("requestId")?.toLong()
                 val cancelled = AtomicBoolean()
-                val params = parseStartParams(call, forceOnce = true).copy(taskCancellation = cancelled)
+                val params = call.skydiveStartParams(forceOnce = true).copy(taskCancellation = cancelled)
                 if (id != null) taskCancellations[id] = cancelled
                 runAsync(shortControl = false, result = result) {
                     try {
@@ -229,38 +229,32 @@ class SkydivePlugin :
         }
     }
 
-    private fun parseStartParams(call: MethodCall, forceOnce: Boolean): SkydiveController.StartParams {
-        val once = forceOnce || call.argument<Boolean>("once") == true
-        val maxDur = when (val raw = call.argument<Any>("maxDurationSec")) {
-            is Int -> raw
-            is Long -> raw.toInt()
-            is Double -> raw.toInt()
-            else -> if (once) 180 else 0
-        }
-        return SkydiveController.StartParams(
-            accessToken = call.argument<String>("accessToken").orEmpty(),
-            accountId = call.argument<String>("accountId").orEmpty(),
-            prompt = call.argument<String>("prompt").orEmpty(),
-            captureMode = call.argument<String>("captureMode") ?: SkydiveController.MODE_BACKGROUND_VIRTUAL,
-            speed = call.argument<String>("speed") ?: "default",
-            model = call.argument<String>("model"),
-            reasoning = call.argument<String>("reasoning") ?: "low",
-            once = once,
-            maxDurationSec = maxDur.coerceIn(0, 3_600),
-            initialPackage = call.argument<String>("initialPackage"),
-            allowSettings = call.argument<Boolean>("allowSettings") == true,
-            uiContext = call.argument<Boolean>("uiContext") != false,
-            voiceEnabled = call.argument<Boolean>("voiceEnabled") == true,
-            voicePlayback = call.argument<Boolean>("voicePlayback") != false,
-            pointerEnabled = !once && call.argument<Boolean>("pointerEnabled") != false,
-            pointerGlides = call.argument<Boolean>("pointerGlides") != false,
-            drawingEnabled = call.argument<Boolean>("drawingEnabled") != false,
-            overlayEnabled = call.argument<Boolean>("overlayEnabled") != false,
-        )
-    }
-
     companion object {
         const val METHOD_CHANNEL = "dsh/phone/skydive"
         const val EVENT_CHANNEL = "dsh/phone/skydive/events"
     }
+}
+
+internal fun MethodCall.skydiveStartParams(forceOnce: Boolean): SkydiveController.StartParams {
+    val once = forceOnce || argument<Boolean>("once") == true
+    return SkydiveController.StartParams(
+        accessToken = argument<String>("accessToken").orEmpty(),
+        accountId = argument<String>("accountId").orEmpty(),
+        prompt = argument<String>("prompt").orEmpty(),
+        captureMode = argument<String>("captureMode") ?: SkydiveController.MODE_BACKGROUND_VIRTUAL,
+        speed = argument<String>("speed") ?: "default",
+        model = argument<String>("model"),
+        reasoning = argument<String>("reasoning") ?: "low",
+        once = once,
+        maxDurationSec = argument<Number>("maxDurationSec")?.toLong()?.coerceAtLeast(0L) ?: 0L,
+        initialPackage = argument<String>("initialPackage"),
+        allowSettings = argument<Boolean>("allowSettings") == true,
+        uiContext = argument<Boolean>("uiContext") != false,
+        voiceEnabled = argument<Boolean>("voiceEnabled") == true,
+        voicePlayback = argument<Boolean>("voicePlayback") != false,
+        pointerEnabled = !once && argument<Boolean>("pointerEnabled") != false,
+        pointerGlides = argument<Boolean>("pointerGlides") != false,
+        drawingEnabled = argument<Boolean>("drawingEnabled") != false,
+        overlayEnabled = argument<Boolean>("overlayEnabled") != false,
+    )
 }

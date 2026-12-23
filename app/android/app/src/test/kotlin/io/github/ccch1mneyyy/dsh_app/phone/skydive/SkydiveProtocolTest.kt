@@ -1,6 +1,7 @@
 package io.github.ccch1mneyyy.dsh_app.phone.skydive
 
 import io.github.ccch1mneyyy.dsh_app.phone.Json
+import io.flutter.plugin.common.MethodCall
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.BufferedInputStream
@@ -10,6 +11,16 @@ import java.net.SocketException
 import java.util.concurrent.atomic.AtomicReference
 
 class SkydiveProtocolTest {
+    @Test fun singleShotDeadlineIsOptionalAndNotTruncatedToOneHour() {
+        val once = MethodCall("runOnceTask", emptyMap<String, Any>()).skydiveStartParams(forceOnce = true)
+        assertTrue(once.once)
+        assertEquals(0L, once.maxDurationSec)
+        for (seconds in listOf<Number>(0, 90, 7200, 3_000_000_000L)) {
+            val call = MethodCall("startSession", mapOf("once" to true, "maxDurationSec" to seconds))
+            assertEquals(seconds.toLong(), call.skydiveStartParams(forceOnce = false).maxDurationSec)
+        }
+    }
+
     private val validAnswerSdp = listOf(
         "v=0",
         "o=- 1 2 IN IP4 127.0.0.1",

@@ -2,6 +2,7 @@ package io.github.ccch1mneyyy.dsh_app.phone.skydive
 
 import org.junit.Assert.*
 import org.junit.Test
+import java.util.concurrent.TimeUnit
 
 class SkydiveReconnectTest {
     @Test fun reconnectBackoffScheduleAndMaxAttempts() {
@@ -239,7 +240,7 @@ class SkydiveReconnectTest {
         assertNull(coord.registerInFlight("peer5"))
     }
 
-    @Test fun commandBatchAbortsRemainingCommandsWhenConfirmDeniedOrTimedOut() {
+    @Test fun commandBatchAbortsRemainingCommandsWhenConfirmDenied() {
         val gate = SkydiveConfirmGate()
         val executedIds = mutableListOf<String>()
         var ackedResults: List<SkydiveCommandResult>? = null
@@ -254,7 +255,6 @@ class SkydiveReconnectTest {
         runSkydiveCommandBatch(
             stampedUpdates = stamped,
             confirmGate = gate,
-            confirmTimeoutMs = 5_000L,
             isTransportCurrent = { true },
             isSafetyPaused = { false },
             sampleEnvironment = { false to "com.example.shop" },
@@ -282,6 +282,39 @@ class SkydiveReconnectTest {
         assertTrue(results.all { it.status == "failed" && it.code == "denied" })
     }
 
+    @Test fun confirmationWaitsWithoutATimerUntilTheUserAnswersOrTheSessionCloses() {
+        for (close in listOf(false, true)) {
+            val gate = SkydiveConfirmGate()
+            val prompt = SkydiveCommandUpdate("ready", "c", null, SkydiveCommand.Confirm("继续？"))
+            var ack = emptyList<SkydiveCommandResult>()
+            val worker = Thread {
+                runSkydiveCommandBatch(
+                    stampedUpdates = gate.stampBatchAndApplyCancellations(listOf(prompt)),
+                    confirmGate = gate,
+                    isTransportCurrent = { true }, isSafetyPaused = { false },
+                    sampleEnvironment = { false to null },
+                    onConfirmRequest = { _, _ -> }, onConfirmResolved = { _, _, _ -> },
+                    onTaskTitle = {}, onDrawingCommand = { _, _ -> null },
+                    onExecuteActionCommand = { _, _, _, _, _ -> error("no action requested") },
+                    onEmitAction = { _, _, _, _, _, _ -> }, onSendAck = { ack = it },
+                    onTerminalStopOrHangup = { _, _ -> },
+                )
+            }.apply { isDaemon = true; start() }
+            try {
+                val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+                while (worker.state != Thread.State.WAITING && System.nanoTime() < until) Thread.yield()
+                assertEquals(Thread.State.WAITING, worker.state)
+                if (close) gate.reset() else gate.resolve("c", approved = true)
+                worker.join(3000)
+                assertFalse(worker.isAlive)
+                if (close) assertEquals("confirmation_cancelled", ack.single().code)
+                else assertEquals("succeeded", ack.single().status)
+            } finally {
+                worker.interrupt()
+            }
+        }
+    }
+
     @Test fun commandBatchForcesEnvironmentResampleAfterConfirmApproved() {
         val gate = SkydiveConfirmGate()
         var foregroundAtAction: String? = null
@@ -297,7 +330,6 @@ class SkydiveReconnectTest {
         runSkydiveCommandBatch(
             stampedUpdates = stamped,
             confirmGate = gate,
-            confirmTimeoutMs = 5_000L,
             isTransportCurrent = { true },
             isSafetyPaused = { false },
             sampleEnvironment = {
@@ -339,7 +371,6 @@ class SkydiveReconnectTest {
         runSkydiveCommandBatch(
             stampedUpdates = batch1,
             confirmGate = gate,
-            confirmTimeoutMs = 60_000L,
             isTransportCurrent = { true },
             isSafetyPaused = { false },
             sampleEnvironment = { false to "com.example.app" },
@@ -371,7 +402,6 @@ class SkydiveReconnectTest {
         runSkydiveCommandBatch(
             stampedUpdates = batchA,
             confirmGate = gate,
-            confirmTimeoutMs = 60_000L,
             isTransportCurrent = { true },
             isSafetyPaused = { false },
             sampleEnvironment = { false to "com.example.app" },
@@ -391,7 +421,6 @@ class SkydiveReconnectTest {
         runSkydiveCommandBatch(
             stampedUpdates = batchB,
             confirmGate = gate,
-            confirmTimeoutMs = 5_000L,
             isTransportCurrent = { true },
             isSafetyPaused = { false },
             sampleEnvironment = { false to "com.example.app" },
@@ -423,7 +452,6 @@ class SkydiveReconnectTest {
             runSkydiveCommandBatch(
                 stampedUpdates = gate.stampBatchAndApplyCancellations(batch),
                 confirmGate = gate,
-                confirmTimeoutMs = 1L,
                 isTransportCurrent = { true },
                 isSafetyPaused = { false },
                 sampleEnvironment = { error("no control requires a foreground sample") },
@@ -479,7 +507,6 @@ class SkydiveReconnectTest {
         runSkydiveCommandBatch(
             stampedUpdates = stamped,
             confirmGate = gate,
-            confirmTimeoutMs = 5_000L,
             isTransportCurrent = { coord.isCurrent("peer1", gen1) },
             isSafetyPaused = { false },
             sampleEnvironment = { false to "com.example.app" },

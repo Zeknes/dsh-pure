@@ -907,7 +907,6 @@ class SkydiveController extends Notifier<SkydiveState> {
         return false;
       }
       _subscribeEvents();
-      final effectiveMaxDurationSec = maxDurationSec ?? (once ? 180 : 0);
       final initialMessages = trimmedPrompt.isNotEmpty
           ? <SkydiveMessage>[
               SkydiveMessage(
@@ -944,7 +943,7 @@ class SkydiveController extends Notifier<SkydiveState> {
         speed: state.speed,
         reasoning: state.reasoning,
         once: once,
-        maxDurationSec: effectiveMaxDurationSec,
+        maxDurationSec: maxDurationSec ?? 0,
         initialPackage: initialPackage,
         allowSettings: state.allowSettings,
         uiContext: state.uiContext,

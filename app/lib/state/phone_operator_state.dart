@@ -142,7 +142,7 @@ Future<Map<String, Object>?> runSkydiveExperimentalOperatorTask(
   try {
     final trimmedHint = hint?.trim();
     final prompt = trimmedHint != null && trimmedHint.isNotEmpty ? '$goal\n补充提示：$trimmedHint' : goal;
-    final maxDurationSec = (budget.inMilliseconds / 1000).ceil().clamp(1, 600);
+    final maxDurationSec = (budget.inMilliseconds / 1000).ceil();
     final result = await channel.runOnceTask(
       requestId: requestId,
       accessToken: creds.accessToken,

@@ -71,7 +71,7 @@ class SkydiveController(
         val model: String? = null,
         val reasoning: String = "low",
         val once: Boolean = false,
-        val maxDurationSec: Int = 0,
+        val maxDurationSec: Long = 0,
         val initialPackage: String? = null,
         val allowSettings: Boolean = false,
         val uiContext: Boolean = true,
@@ -577,13 +577,11 @@ class SkydiveController(
 
     /**
      * Single-shot task execution for `PhoneOperatorBridge` experimental channel:
-     * starts a `once=true` Skydive session and blocks until `computer.stop`, timeout,
+     * starts a `once=true` Skydive session and blocks until `computer.stop`, an explicit deadline,
      * safety block, error, or cancellation via [stopSession].
      */
     fun runOnceTask(params: StartParams): Map<String, Any?> {
-        val boundedSec = if (params.maxDurationSec > 0) params.maxDurationSec else DEFAULT_ONCE_MAX_DURATION_SEC
-        val onceParams = params.copy(once = true, maxDurationSec = boundedSec)
-        val (started, session) = startSessionInternal(onceParams)
+        val (started, session) = startSessionInternal(params.copy(once = true))
         if (started["ok"] != true || session == null) {
             val errCode = started["errorCode"] as? String ?: "start_failed"
             val errMsg = started["errorMessage"] as? String ?: "启动 Skydive 失败"
@@ -597,16 +595,12 @@ class SkydiveController(
                 "errorMessage" to errMsg,
             )
         }
-        val waitSec = (onceParams.maxDurationSec.coerceAtLeast(15) + 20).toLong()
-        val finished = try {
-            session.completionLatch.await(waitSec, TimeUnit.SECONDS)
+        // The session watchdog owns any explicit deadline. Teardown also wakes cancelled tasks.
+        try {
+            session.completionLatch.await()
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             teardownSession(session, completed = false, stopReason = "cancelled", errorCode = "cancelled", errorMessage = "任务已取消")
-            true
-        }
-        if (!finished) {
-            teardownSession(session, completed = false, stopReason = "timeout", errorCode = "timeout", errorMessage = "达到单次任务最大时长")
         }
         val summary = session.completionRef.get() ?: CompletionSummary(
             completed = false,
@@ -1644,7 +1638,6 @@ class SkydiveController(
         runSkydiveCommandBatch(
             stampedUpdates = stampedUpdates,
             confirmGate = session.confirmGate,
-            confirmTimeoutMs = CONFIRM_TIMEOUT_MS,
             isTransportCurrent = ::isStillCurrent,
             isSafetyPaused = { session.safetyPaused },
             sampleEnvironment = { sampleEnvironment(session) },
@@ -2254,7 +2247,7 @@ class SkydiveController(
                         )
                     }
                 }
-            }, maxSec.toLong(), TimeUnit.SECONDS)
+            }, maxSec, TimeUnit.SECONDS)
             session.watchdogFuture = watchdog
             if (session.stopping.get()) {
                 watchdog.cancel(false)
@@ -2778,9 +2771,7 @@ class SkydiveController(
         private const val DEFAULT_MAX_LONG_EDGE = 1056
         private const val DEFAULT_FPS = 20
         private const val DEFAULT_BITRATE = 2_500_000
-        private const val DEFAULT_ONCE_MAX_DURATION_SEC = 180
         private const val DISCONNECT_GRACE_MS = 7_000L
-        private const val CONFIRM_TIMEOUT_MS = 60_000L
         private const val ICE_GATHER_TIMEOUT_MS = 5_000L
         private const val MAX_VIDEO_FRAME_BYTES = 8 * 1024 * 1024
     }

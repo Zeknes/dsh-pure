@@ -581,7 +581,7 @@ void main() {
           goal: '查看电池',
           hint: '快速',
           background: true,
-          budget: const Duration(seconds: 30),
+          budget: const Duration(milliseconds: 635001),
           cancellation: cancel,
         ),
       );
@@ -603,6 +603,7 @@ void main() {
       expect(skydiveCalls.map((c) => c.method), ['runOnceTask']);
       final args = skydiveCalls.single.arguments as Map;
       expect(args['captureMode'], 'background_virtual');
+      expect(args['maxDurationSec'], 636);
       final firstId = args['requestId'];
       expect(firstId, isNotNull);
 
@@ -853,6 +854,29 @@ void main() {
       );
       expect(await first, isTrue);
       expect(fakeChannel.startCount, 1);
+    });
+
+    test('single-shot sessions default to no deadline and forward explicit durations', () async {
+      SharedPreferences.setMockInitialValues({});
+      final channel = _CountingStartSkydiveChannel();
+      final container = ProviderContainer(
+        overrides: [
+          skydiveChannelProvider.overrideWithValue(channel),
+          skydiveAuthServiceProvider.overrideWithValue(
+            _DelayedAuthService(
+              Future.value(const SkydiveCredentials(accessToken: 'test', accountId: 'test', expiresAt: 9999999999)),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final ctrl = container.read(skydiveStateProvider.notifier);
+      await ctrl.ensureLoaded();
+      expect(await ctrl.startSession(prompt: '查看电量', once: true), isTrue);
+      expect(channel.lastMaxDurationSec, 0);
+      await ctrl.stopSession();
+      expect(await ctrl.startSession(prompt: '查看电量', once: true, maxDurationSec: 7200), isTrue);
+      expect(channel.lastMaxDurationSec, 7200);
     });
 
     test('voice toggle enforces VoiceBridge permission flow and allows blank prompt in live voice mode', () async {

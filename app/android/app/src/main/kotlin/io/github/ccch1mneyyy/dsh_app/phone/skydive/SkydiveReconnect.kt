@@ -2,7 +2,6 @@ package io.github.ccch1mneyyy.dsh_app.phone.skydive
 
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -230,7 +229,7 @@ fun isRecoverableDisconnect(code: String?, once: Boolean): Boolean {
  * command execution worker. Tracks both explicit cancelled `commandId`s (from preview
  * cancel ops) and a monotonic `cancelEpoch` (from `computer.cancel_confirmation`) so
  * cancellations arriving before `commandExecutor` begins awaiting a `Confirm` wake
- * immediately with `confirmation_cancelled` instead of blocking for 60 seconds.
+ * immediately with `confirmation_cancelled` instead of waiting for a user decision.
  */
 internal class SkydiveConfirmGate(
     private val maxCancelledIds: Int = MAX_CANCELLED_IDS,
@@ -590,7 +589,6 @@ internal class SkydiveTransportCoordinator<T : Any> {
 internal fun runSkydiveCommandBatch(
     stampedUpdates: List<SkydiveConfirmGate.StampedUpdate>,
     confirmGate: SkydiveConfirmGate,
-    confirmTimeoutMs: Long,
     isTransportCurrent: () -> Boolean,
     isSafetyPaused: () -> Boolean,
     sampleEnvironment: () -> Pair<Boolean, String?>,
@@ -674,22 +672,19 @@ internal fun runSkydiveCommandBatch(
                 failCode = "confirmation_cancelled"
             } else {
                 onConfirmRequest(update.commandId, promptText)
-                val completedInTime = try {
-                    pending.latch.await(confirmTimeoutMs, TimeUnit.MILLISECONDS)
+                try {
+                    pending.latch.await()
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                     pending.cancel()
-                    false
                 }
                 confirmGate.clearIfSame(pending)
                 if (!isTransportCurrent()) return
                 approved = pending.approvedRef.get()
                 failCode = when {
-                    pending.cancelled.get() -> "confirmation_cancelled"
-                    approved == true -> null
-                    approved == false -> "denied"
-                    !completedInTime -> "confirmation_timeout"
-                    else -> "confirmation_cancelled"
+                    pending.cancelled.get() || approved == null -> "confirmation_cancelled"
+                    approved -> null
+                    else -> "denied"
                 }
             }
             if (!isTransportCurrent()) return
