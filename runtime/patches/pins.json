@@ -907,7 +907,7 @@
     "dsh-schedule.diff": {
       "0.3.0-rc.2": {
         "node_modules/@deepseek-ai/dsh-schedule/lib/index.js": {
-          "after": "1fcbc3589fa2b4616f7af19ab3949dfa0fd46353ade83d41cd783dd7d2fd9a07",
+          "after": "3e75916ee6ede57279b7b1d6ae6786944b9d0ca362755b140cf5e680a20bca4f",
           "before": "0f088872a0f7295565b90c6eb7e93f6c5afd810b2904b41df795cecc0403c52f"
         }
       }
@@ -915,7 +915,7 @@
     "dsh-session-auto-resume.diff": {
       "0.3.0-rc.2": {
         "node_modules/@deepseek-ai/dsh-session-auto-resume/lib/index.js": {
-          "after": "5384e171f24c6ae0777aed7cbf630f8fb231ed8c541e5169a422d2d196386c26",
+          "after": "df53e866811d61b9b409bda53f93b23fdb5af2c22d095ee3b2895171f40f7aad",
           "before": "d2f3edf58d59578b6c2d99ed32663a264347bc9d8448804e7b108e6638059bf8"
         }
       }

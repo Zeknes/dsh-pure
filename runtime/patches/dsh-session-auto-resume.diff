@@ -98,7 +98,7 @@
  			if (event.type === "turn/start") {
  				const status = this.items.get(session.id)?.status;
  				if (status === "awaiting-decision" || status === "queued") {
-@@ -361,15 +384,53 @@
+@@ -361,214 +384,252 @@
  				});
  			}
  		}
@@ -155,6 +155,206 @@
 +					continue;
 +				}
 +				if (this.ctx.agents.get(sessionId)?.status === "running") continue;
- 				const policy = "resume";
+-				const policy = marker.awaitingDecision === true && selected === "resume" ? "ask" : selected;
++				const policy = "resume";
  				if (policy === "off") {
  					this.mark(sessionId, () => void 0);
+ 					continue;
+ 				}
+ 				this.items.set(sessionId, {
+ 					sessionId,
+ 					...marker.title === void 0 ? {} : { title: marker.title },
+ 					status: policy === "ask" ? "awaiting-decision" : "queued"
+ 				});
+ 				if (policy === "resume") this.queue.push(sessionId);
+ 				else this.mark(sessionId, (current) => current && {
+ 					...current,
+ 					awaitingDecision: true
+ 				});
+ 			}
+ 		}
+ 		pump() {
+ 			while (!this.stopping && this.workers.size < this.config.concurrency) {
+ 				const sessionId = this.queue.shift();
+ 				if (sessionId === void 0) return;
+ 				const worker = this.resume(sessionId).finally(() => {
+ 					this.workers.delete(worker);
+ 					this.pump();
+ 				});
+ 				this.workers.add(worker);
+ 			}
+ 		}
+ 		async resume(sessionId) {
+ 			if (this.items.get(sessionId)?.status !== "queued") return;
+ 			this.update(sessionId, { status: "resuming" });
+ 			try {
+ 				const outcome = await this.ctx.agents.withoutInitiator(async () => {
+ 					const resolved = await this.ctx.sessionController.resolveAgent(sessionId);
+ 					if ("error" in resolved) throw resolved.error;
+ 					const superseded = () => this.stopping || this.continued.has(sessionId) || resolved.agent.status === "running";
+ 					if (superseded()) return "skipped";
+ 					if (!wasInterrupted(this.turns.stateOf(resolved.agent.session))) return "finished";
+ 					const armed = await this.armSettle();
+ 					if (superseded()) return "skipped";
+ 					if (!armed) return "unarmed";
+ 					resolved.agent.followup(createUserMessage({
+ 						content: [{
+ 							type: "text",
+ 							text: CONTINUATION_TEXT
+ 						}],
+ 						source: { kind: "session-auto-resume" }
+ 					}));
+ 					try {
+ 						return await this.ctx.sessions.flush(resolved.agent.session) ? "delivered" : "unsaved";
+ 					} catch (error) {
+ 						this.ctx.logger.warn(`session-auto-resume: flushing session "${sessionId}" failed`, error);
+ 						return "unsaved";
+ 					}
+ 				});
+ 				if (outcome === "skipped") {
+ 					this.items.delete(sessionId);
+ 					this.publish();
+ 				} else if (outcome === "finished") {
+ 					this.forget(sessionId);
+ 					this.publish();
+ 				} else if (outcome === "unarmed") this.update(sessionId, {
+ 					status: "failed",
+ 					error: "the restoration start could not be stored"
+ 				});
+ 				else if (outcome === "delivered") this.update(sessionId, { status: "resumed" });
+ 				else {
+ 					const error = `session persistence did not acknowledge the continuation message of session "${sessionId}"`;
+ 					this.ctx.logger.warn(`session-auto-resume: ${error}; the message may be missing from the stored log`);
+ 					this.update(sessionId, {
+ 						status: "resumed",
+ 						error,
+ 						errorCode: UNFLUSHED_CODE
+ 					});
+ 				}
+ 			} catch (error) {
+ 				const errorCode = codeOf(error);
+ 				if (errorCode === "session/not-found") {
+ 					this.ctx.logger.debug(`session-auto-resume: session "${sessionId}" no longer exists; its marker is forgotten`);
+ 					this.forget(sessionId);
+ 					this.publish();
+ 					return;
+ 				}
+ 				this.ctx.logger.warn(`session-auto-resume: resuming session "${sessionId}" failed`, error);
+ 				if (errorCode !== "session/writer-held") this.mark(sessionId, () => void 0);
+ 				this.update(sessionId, {
+ 					status: "failed",
+ 					error: error instanceof Error ? error.message : String(error),
+ 					...errorCode === void 0 ? {} : { errorCode }
+ 				});
+ 			} finally {
+ 				this.continued.delete(sessionId);
+ 			}
+ 		}
+ 		/**
+ 		* Restart the settle interval; a process that stops before it fires leaves an unsettled run.
+ 		* @returns whether the unsettled state is stored.
+ 		*/
+ 		armSettle() {
+ 			let unsettled = Promise.resolve(true);
+ 			if (this.settleTimer !== void 0) {
+ 				clearTimeout(this.settleTimer);
+ 				unsettled = this.store(async (domain) => {
+ 					if (domain.global.get().settled) await domain.global.set({ settled: false });
+ 				});
+ 			}
+ 			this.settleTimer = setTimeout(() => {
+ 				this.write((domain) => domain.global.set({ settled: true }));
+ 			}, this.config.settleMs);
+ 			return unsettled;
+ 		}
+ 		/** Change the status of an item `resume` owns; nothing removes an item while it is `resuming`. */
+ 		update(sessionId, change) {
+ 			const item = this.items.get(sessionId);
+ 			this.items.set(sessionId, {
+ 				sessionId,
+ 				...item?.title === void 0 ? {} : { title: item.title },
+ 				...change
+ 			});
+ 			if (change.status === "resumed" || change.status === "failed") this.saveReport();
+ 			this.publish();
+ 		}
+ 		/** Store this run's settled items, or delete the report once none remain. */
+ 		saveReport() {
+ 			const items = [];
+ 			for (const item of this.items.values()) if (item.status === "resumed" || item.status === "failed") items.push({
+ 				...item,
+ 				status: item.status
+ 			});
+ 			const report = {
+ 				startedAt: this.startedAt,
+ 				items
+ 			};
+ 			this.write(async (domain) => {
+ 				const table = domain.table("runs");
+ 				if (items.length > 0) await table.put(this.runId, report);
+ 				else if (table.get(this.runId) !== void 0) await table.delete(this.runId);
+ 			});
+ 		}
+ 		/** Drop a candidate from the view and its marker from storage. */
+ 		forget(sessionId) {
+ 			this.items.delete(sessionId);
+ 			this.mark(sessionId, () => void 0);
+ 		}
+ 		/**
+ 		* Store a Session's next marker, or delete it when `next` returns undefined;
+ 		* an unchanged marker is not written.
+ 		* @param next - the next marker, computed from the stored one when the write runs.
+ 		*/
+ 		mark(sessionId, next) {
+ 			this.write(async (domain) => {
+ 				const table = domain.table("running");
+ 				const current = table.get(sessionId);
+ 				const marker = next(current);
+ 				if (marker === void 0) {
+ 					if (current !== void 0) await table.delete(sessionId);
+ 				} else if (current === void 0 || current.title !== marker.title || current.awaitingDecision !== marker.awaitingDecision) await table.put(sessionId, marker);
+ 			});
+ 		}
+ 		/**
+ 		* Queue one storage write. Writes stop with the service: Host teardown can
+ 		* close storage concurrently, and the Session's projected latest Turn, not
+ 		* a marker, decides at restoration whether a marked Session continues.
+ 		*/
+ 		write(operation) {
+ 			this.store(operation);
+ 		}
+ 		/**
+ 		* Queue one storage write like {@link write}.
+ 		* @returns whether the write was stored; false when it failed or the service is stopping.
+ 		*/
+ 		store(operation) {
+ 			if (this.stopping) return Promise.resolve(false);
+ 			const stored = this.writes.then(async () => {
+ 				const domain = this.domain;
+ 				if (domain === void 0) return false;
+ 				await operation(domain);
+ 				return true;
+ 			}).catch((error) => {
+ 				this.ctx.logger.warn("session-auto-resume: storage write failed", error);
+ 				return false;
+ 			});
+ 			this.writes = stored.then(() => void 0);
+ 			return stored;
+ 		}
+ 		publish() {
+ 			const earlierRuns = [...this.earlier].map(([runId, report]) => ({
+ 				runId,
+ 				startedAt: report.startedAt,
+ 				items: [...report.items]
+ 			})).sort((a, b) => a.startedAt - b.startedAt);
+ 			this.view = {
+ 				...this.view,
+ 				items: [...this.items.values()],
+ 				earlierRuns
+ 			};
+ 			for (const listener of this.listeners) listener();
+ 		}
+ 	};
+ })();
+ //#endregion
+ export { SessionAutoResume as default };
