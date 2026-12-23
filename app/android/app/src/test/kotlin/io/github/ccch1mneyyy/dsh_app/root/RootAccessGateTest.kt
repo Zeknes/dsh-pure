@@ -43,7 +43,7 @@ class RootAccessGateTest {
 
             writeProfile(rootfs, listOf("@deepseek-ai/dsh-base"), emptyMap())
             val coreOnly = gate.refresh()
-            assertFalse(coreOnly.unlocked)
+            assertTrue(coreOnly.unlocked)
             assertTrue(coreOnly.providers.isEmpty())
         } finally {
             gate.close()
@@ -99,7 +99,7 @@ class RootAccessGateTest {
         val gate = RootAccessGate({ rootfs })
         try {
             val state = gate.refresh()
-            assertFalse(state.unlocked)
+            assertTrue(state.unlocked)
             assertTrue(state.providers.isEmpty())
             assertFalse(RootAccessGate.isValidPackageName("../escape"))
             assertFalse(RootAccessGate.isValidPackageName("pkg\u0000bad"))

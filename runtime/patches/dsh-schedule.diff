@@ -170,7 +170,7 @@
  				await tasks.put(request.id, task);
  				this.emitChanged();
  				this.runtime?.requestDrive();
-@@ -2577,6 +2592,78 @@
+@@ -2577,6 +2592,10 @@
  				return this.entry(task);
  			});
  		}

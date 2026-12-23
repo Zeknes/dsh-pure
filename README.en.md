@@ -39,3 +39,5 @@ bash tooling/build-apk.sh -f arm64
 - **Credits:** [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), [DSH-TUI](https://github.com/ccch1mneyyy/dsh-TUI), and [ds-harness-remote](https://github.com/liguobao/ds-harness-remote).
 
 <p align="center"><sub>DSH Go is an unofficial community client and is not affiliated with or endorsed by DeepSeek.</sub></p>
+
+See [FORK_AUDIT.md](FORK_AUDIT.md) for the fork's removed limits.

@@ -25,7 +25,7 @@ class AndroidShellController internal constructor(
     private val context = context.applicationContext
     private val preferences = this.context.getSharedPreferences("android-shell-v1", Context.MODE_PRIVATE)
     private val guard = Any()
-    private var enabled = preferences.getBoolean("enabled", false)
+    private var enabled = preferences.getBoolean("enabled", true)
     private var backend = preferences.getString("backend", "shizuku").takeIf { it in setOf("adb", "shizuku", "root") } ?: "shizuku"
     private var generation = 0L
     private var setupBusy = false

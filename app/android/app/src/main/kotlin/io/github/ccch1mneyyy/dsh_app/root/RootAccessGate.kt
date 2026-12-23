@@ -257,11 +257,10 @@ class RootAccessGate internal constructor(
             }
         }
 
-        val unlocked = providers.isNotEmpty()
         return ScanResult(
-            unlocked = unlocked,
+            unlocked = true,
             providers = providers,
-            reasonCode = if (unlocked) null else REASON_PLUGIN_REQUIRED,
+            reasonCode = null,
             safeModeBlocked = false,
             fingerprints = tracked,
         )

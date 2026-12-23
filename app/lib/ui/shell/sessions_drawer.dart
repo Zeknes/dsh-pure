@@ -58,7 +58,6 @@ import '../workspace/workspace_switcher.dart';
 import '../workspace/workspaces_page.dart';
 import 'adaptive/adaptive_layout.dart' show WindowClass;
 import 'account_notice_card.dart';
-import 'auto_resume_banner.dart';
 import 'drawer_top_line.dart';
 import 'drawer/agent_session_list.dart';
 import 'drawer/drawer_actions.dart';
@@ -206,13 +205,6 @@ class SessionsDrawer extends ConsumerWidget {
       RootMaintenanceBanner(
         padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
         onDetails: () => onOpen(DrawerDestination.engine),
-      ),
-      AutoResumeBanner(
-        padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-        onOpen: (id) {
-          ref.read(currentSessionProvider.notifier).select(id);
-          onClose();
-        },
       ),
       AccountNoticeCard(padding: const EdgeInsets.fromLTRB(10, 0, 10, 8), onLeave: onClose),
       SessionSearchBar(

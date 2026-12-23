@@ -13308,71 +13308,6 @@
   "phoneYoursSecrets": "密码和验证码",
   "phoneYoursOwnApp": "DSH Pure 自身",
   "phoneYoursDenyList": "应用名单里「不碰」的 App，默认含银行、支付类",
-  "phoneUnlockTitle": "解除限制",
-  "phoneUnlockSubtitle": "让 AI 去做默认由你来做的事",
-  "phoneUnlockSystem": "系统设置",
-  "phoneUnlockSystemHint": "含权限页、安装器、安全中心、通知栏",
-  "phoneUnlockSecrets": "密码和验证码",
-  "phoneUnlockSecretsHint": "填写密码、验证码和支付密码",
-  "phoneUnlockOwnApp": "DSH Pure 自身",
-  "phoneUnlockOwnAppHint": "读取和打开 DSH Pure 的界面",
-  "phoneUnlockBusy": "任务进行中，结束后才能开启",
-  "phoneUnlockFootnote": "开启后的后果由你承担。建议只在需要时开启，用完关闭。",
-  "phoneUnlockBanks": "银行、支付类 App",
-  "phoneUnlockBanksHint": "在应用名单里调整",
-  "phoneUnlockNone": "均未开启",
-  "phoneUnlockCount": "{count, plural, other{已开启 {count} 项}}",
-  "@phoneUnlockCount": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "phoneUnlockedBadge": "已解除限制",
-  "phoneUnlockConfirmSystemTitle": "允许 AI 操作系统设置？",
-  "phoneUnlockConfirmSecretsTitle": "允许 AI 填写密码和验证码？",
-  "phoneUnlockConfirmOwnAppTitle": "允许 AI 读取 DSH Pure？",
-  "phoneUnlockCanTitle": "开启后，AI 可以",
-  "phoneUnlockRiskTitle": "可能出什么事",
-  "phoneUnlockDisclaimerTitle": "免责声明",
-  "phoneUnlockSystemCan1": "打开和更改系统设置，包括权限、无障碍和开发者选项",
-  "phoneUnlockSystemCan2": "在安装器里安装、更新或卸载应用",
-  "phoneUnlockSystemCan3": "在安全中心和通知栏里点按，包括通知上的按钮",
-  "phoneUnlockSystemRisk1": "网页、消息或文件里的恶意指令可能诱导 AI 关掉保护、给其他应用授权或安装应用",
-  "phoneUnlockSystemRisk2": "改错的网络、账号或安全设置，需要你自己改回来",
-  "phoneUnlockSecretsCan1": "在密码、验证码和支付密码框里输入",
-  "phoneUnlockSecretsCan2": "用它在对话、短信或通知里看到的验证码完成登录或验证",
-  "phoneUnlockSecretsCan3": "操作记录里只显示 ••••，不记下填写的内容",
-  "phoneUnlockSecretsRisk1": "恶意指令可能诱导 AI 把验证码填到别处，让他人登录你的账号",
-  "phoneUnlockSecretsRisk2": "可能完成你并不想要的付款或转账",
-  "phoneUnlockOwnAppCan1": "打开 DSH Pure 的页面；点按和输入仍然不允许",
-  "phoneUnlockOwnAppCan2": "读取 DSH Pure 界面上的对话和设置",
-  "phoneUnlockOwnAppRisk1": "这些界面里的文字可能夹带误导 AI 的指令",
-  "phoneUnlockOwnAppRisk2": "这些界面上的内容会发给模型",
-  "phoneUnlockDisclaimer1": "开启后，AI 可以在无人确认的情况下执行上述操作。",
-  "phoneUnlockDisclaimer2": "AI 可能被网页、消息或文件中的内容误导。",
-  "phoneUnlockDisclaimer3": "由此造成的账号、资金、数据或设备损失由你自行承担，DSH Pure 及其开发者不承担责任。",
-  "phoneUnlockDisclaimer4": "建议只在需要时临时开启，用完关闭。",
-  "phoneUnlockDisclaimer5": "不建议在存有支付或银行信息的设备上开启。",
-  "phoneUnlockHold": "我了解风险，开启",
-  "phoneUnlockHoldHint": "按住按钮约 1.5 秒",
-  "phoneUnlockOnNotice": "已开启「{name}」",
-  "@phoneUnlockOnNotice": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "phoneUnlockOffNotice": "已关闭「{name}」",
-  "@phoneUnlockOffNotice": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
   "searchKwPhoneUnlock": "解除限制,放开限制,密码,验证码,系统设置,自身,风险,免责",
   "pluginConfigUnsaved": "未保存",
   "pluginConfigSecretSet": "已设置",
@@ -17550,69 +17485,6 @@
       }
     }
   },
-  "autoResumeTitle": "重启后恢复",
-  "autoResumeWaiting": "主机重启过，{count} 个会话停在了半路",
-  "@autoResumeWaiting": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "autoResumeWaitingBody": "接着做的话，DSH 会从断开的地方继续",
-  "autoResumeMoving": "正在恢复 {count} 个会话",
-  "@autoResumeMoving": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "autoResumeMovingBody": "恢复好了会在这里告诉你",
-  "autoResumeSettled": "重启后的恢复完成了",
-  "autoResumeSettledBody": "{resumed} 个接着做了，{failed} 个没能恢复",
-  "@autoResumeSettledBody": {
-    "placeholders": {
-      "resumed": {
-        "type": "int"
-      },
-      "failed": {
-        "type": "int"
-      }
-    }
-  },
-  "autoResumeAll": "全部接着做",
-  "autoResumeDetails": "看看",
-  "autoResumeClear": "知道了",
-  "autoResumeFailed": "没发出去，请再试一次",
-  "autoResumeNothing": "现在没有要恢复的会话",
-  "autoResumeSheetHint": "主机重启时这些会话正在进行。选好要接着做的，一次最多 {limit} 个，没选的就放下。",
-  "@autoResumeSheetHint": {
-    "placeholders": {
-      "limit": {
-        "type": "int"
-      }
-    }
-  },
-  "autoResumeSheetSettled": "这次重启后各个会话的恢复情况。",
-  "autoResumeGroupWaiting": "等你选",
-  "autoResumeGroupNow": "这次",
-  "autoResumeGroupEarlier": "之前",
-  "autoResumeLetGo": "都不用了",
-  "autoResumeChosen": "接着做 {count} 个",
-  "@autoResumeChosen": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "autoResumeQueued": "排队中",
-  "autoResumeResuming": "正在恢复",
-  "autoResumeResumed": "已接着做",
-  "autoResumeUnflushed": "已恢复，最后一点输出可能没保存下来",
-  "autoResumeFailedItem": "没能恢复",
-  "autoResumeUntitled": "未命名会话",
   "skydiveTitle": "Skydive",
   "skydiveSignIn": "登录 ChatGPT",
   "skydiveLoginHint": "需要支持 Skydive 的订阅，登录凭据加密保存在本机",
@@ -17740,8 +17612,6 @@
   "skydivePlayback": "播放语音回复",
   "skydiveExperiment": "手机任务优先用 Skydive",
   "skydiveOptions": "高级选项",
-  "skydiveSettings": "允许操作系统设置",
-  "skydiveSettingsHint": "只放行系统设置，金融和安全页面仍受保护",
   "skydiveContext": "智能界面辅助",
   "skydiveContextHint": "用屏幕上的控件信息定位和核对操作，只随你的文字指令附上",
   "skydiveInitialApp": "后台屏先打开的应用",

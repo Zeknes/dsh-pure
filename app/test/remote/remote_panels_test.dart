@@ -4,7 +4,6 @@ import 'package:dsh_app/state/cot_translation_state.dart';
 import 'package:dsh_app/state/goal_dock_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/ui/plugins/connectors_page.dart';
-import 'package:dsh_app/ui/shell/auto_resume_banner.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -124,29 +123,6 @@ void main() {
     expect(relay.argsOf('mcpManager/probe').single, {'name': 'writer'});
     expect(find.text('draft_tool'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('recovery banner sends one decision for an existing Remote connection', (tester) async {
-    await client.mux.ready();
-    relay.handlers['sessionAutoResume/decide'] = (_) => null;
-    await show(tester, AutoResumeBanner(onOpen: (_) {}));
-    relay.streams.send('sessionAutoResume/watch', {
-      'previousRun': 'unsettled',
-      'selectionLimit': 3,
-      'items': [
-        {'sessionId': 's1', 'status': 'awaiting-decision'},
-      ],
-      'earlierRuns': [],
-    });
-    await pumpFrames(tester);
-    await tester.tap(find.text('全部接着做'));
-    await pumpFrames(tester);
-    expect(relay.argsOf('sessionAutoResume/decide').single, {
-      'decision': {
-        'resume': ['s1'],
-        'dismiss': [],
-      },
-    });
   });
 
   test('translation probe distinguishes a disabled bundle from a failed request', () async {
