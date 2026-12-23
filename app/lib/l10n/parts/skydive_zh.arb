@@ -126,8 +126,6 @@
   "skydivePlayback": "播放语音回复",
   "skydiveExperiment": "手机任务优先用 Skydive",
   "skydiveOptions": "高级选项",
-  "skydiveSettings": "允许操作系统设置",
-  "skydiveSettingsHint": "只放行系统设置，金融和安全页面仍受保护",
   "skydiveContext": "智能界面辅助",
   "skydiveContextHint": "用屏幕上的控件信息定位和核对操作，只随你的文字指令附上",
   "skydiveInitialApp": "后台屏先打开的应用",

@@ -91,8 +91,6 @@
   "skydivePlayback": "音声の返事を再生",
   "skydiveExperiment": "スマホのタスクで Skydive を優先",
   "skydiveOptions": "詳細設定",
-  "skydiveSettings": "システム設定の操作を許可",
-  "skydiveSettingsHint": "許可するのはシステム設定だけです。金融やセキュリティの画面は引き続き保護されます",
   "skydiveContext": "スマート画面アシスト",
   "skydiveContextHint": "画面上の部品情報で操作の位置を特定し確認します。文字の指示にだけ添えて送ります",
   "skydiveInitialApp": "バックグラウンド画面で最初に開くアプリ",

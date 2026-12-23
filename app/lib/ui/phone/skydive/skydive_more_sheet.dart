@@ -10,7 +10,7 @@ class _MoreSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(
       skydiveStateProvider.select(
-        (s) => (active: s.sessionActive, settings: s.allowSettings, context: s.uiContext, mode: s.captureMode),
+        (s) => (active: s.sessionActive, context: s.uiContext, mode: s.captureMode),
       ),
     );
     final ctrl = ref.read(skydiveStateProvider.notifier);
@@ -33,13 +33,6 @@ class _MoreSheet extends ConsumerWidget {
                   children: [
                     SheetGroup(
                       children: [
-                        _SwitchRow(
-                          switchKey: const ValueKey('skydive-allow-settings-switch'),
-                          title: l10n.skydiveSettings,
-                          subtitle: l10n.skydiveSettingsHint,
-                          value: s.settings,
-                          onChanged: ctrl.setAllowSettings,
-                        ),
                         _SwitchRow(
                           switchKey: const ValueKey('skydive-ui-context-switch'),
                           title: l10n.skydiveContext,

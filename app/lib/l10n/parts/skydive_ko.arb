@@ -91,8 +91,6 @@
   "skydivePlayback": "음성 답변 재생",
   "skydiveExperiment": "휴대폰 작업에 Skydive 우선 사용",
   "skydiveOptions": "고급 옵션",
-  "skydiveSettings": "시스템 설정 조작 허용",
-  "skydiveSettingsHint": "시스템 설정만 허용해요. 금융·보안 화면은 계속 보호돼요",
   "skydiveContext": "스마트 화면 보조",
   "skydiveContextHint": "화면의 컨트롤 정보로 조작 위치를 찾고 확인해요. 글로 쓴 지시에만 함께 보내요",
   "skydiveInitialApp": "백그라운드 화면에서 먼저 열 앱",

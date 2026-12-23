@@ -95,7 +95,6 @@ class SkydiveState {
     this.captureMode = SkydiveCaptureMode.backgroundVirtual,
     this.speed = SkydiveSpeed.standard,
     this.reasoning = SkydiveReasoning.low,
-    this.allowSettings = false,
     this.uiContext = true,
     this.drawingEnabled = true,
     this.pointerEnabled = true,
@@ -136,7 +135,6 @@ class SkydiveState {
   final SkydiveCaptureMode captureMode;
   final SkydiveSpeed speed;
   final SkydiveReasoning reasoning;
-  final bool allowSettings;
   final bool uiContext;
   final bool drawingEnabled;
   final bool pointerEnabled;
@@ -180,7 +178,6 @@ class SkydiveState {
     SkydiveCaptureMode? captureMode,
     SkydiveSpeed? speed,
     SkydiveReasoning? reasoning,
-    bool? allowSettings,
     bool? uiContext,
     bool? drawingEnabled,
     bool? pointerEnabled,
@@ -219,7 +216,6 @@ class SkydiveState {
     captureMode: captureMode ?? this.captureMode,
     speed: speed ?? this.speed,
     reasoning: reasoning ?? this.reasoning,
-    allowSettings: allowSettings ?? this.allowSettings,
     uiContext: uiContext ?? this.uiContext,
     drawingEnabled: drawingEnabled ?? this.drawingEnabled,
     pointerEnabled: pointerEnabled ?? this.pointerEnabled,
@@ -260,7 +256,6 @@ class SkydiveController extends Notifier<SkydiveState> {
   static const _prefCaptureMode = 'skydive_capture_mode_v1';
   static const _prefSpeed = 'skydive_speed_v1';
   static const _prefReasoning = 'skydive_reasoning_v1';
-  static const _prefAllowSettings = 'skydive_allow_settings_v1';
   static const _prefUiContext = 'skydive_ui_context_v1';
   static const _prefDrawingEnabled = 'skydive_drawing_enabled_v1';
   static const _prefPointerEnabled = 'skydive_pointer_enabled_v1';
@@ -303,7 +298,6 @@ class SkydiveController extends Notifier<SkydiveState> {
     var captureMode = SkydiveCaptureMode.backgroundVirtual;
     var speed = SkydiveSpeed.standard;
     var reasoning = SkydiveReasoning.low;
-    var allowSettings = false;
     var uiContext = true;
     var drawingEnabled = true;
     var pointerEnabled = true;
@@ -318,7 +312,6 @@ class SkydiveController extends Notifier<SkydiveState> {
       captureMode = SkydiveCaptureMode.parse(prefs.getString(_prefCaptureMode));
       speed = SkydiveSpeed.parse(prefs.getString(_prefSpeed));
       reasoning = SkydiveReasoning.parse(prefs.getString(_prefReasoning));
-      allowSettings = prefs.getBool(_prefAllowSettings) ?? false;
       uiContext = prefs.getBool(_prefUiContext) ?? true;
       drawingEnabled = prefs.getBool(_prefDrawingEnabled) ?? true;
       pointerEnabled = prefs.getBool(_prefPointerEnabled) ?? true;
@@ -345,7 +338,6 @@ class SkydiveController extends Notifier<SkydiveState> {
       captureMode: captureMode,
       speed: speed,
       reasoning: reasoning,
-      allowSettings: allowSettings,
       uiContext: uiContext,
       drawingEnabled: drawingEnabled,
       pointerEnabled: pointerEnabled,
@@ -670,11 +662,6 @@ class SkydiveController extends Notifier<SkydiveState> {
     await _savePref((prefs) => prefs.setString(_prefReasoning, reasoning.wire));
   }
 
-  Future<void> setAllowSettings(bool allow) async {
-    state = state.copyWith(allowSettings: allow);
-    await _savePref((prefs) => prefs.setBool(_prefAllowSettings, allow));
-  }
-
   Future<void> setUiContext(bool enabled) async {
     state = state.copyWith(uiContext: enabled);
     await _savePref((prefs) => prefs.setBool(_prefUiContext, enabled));
@@ -945,7 +932,6 @@ class SkydiveController extends Notifier<SkydiveState> {
         once: once,
         maxDurationSec: maxDurationSec ?? 0,
         initialPackage: initialPackage,
-        allowSettings: state.allowSettings,
         uiContext: state.uiContext,
         voiceEnabled: voiceLive,
         voicePlayback: state.voicePlayback,

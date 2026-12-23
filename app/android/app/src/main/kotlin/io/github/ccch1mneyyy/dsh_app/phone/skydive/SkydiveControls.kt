@@ -3,12 +3,10 @@ package io.github.ccch1mneyyy.dsh_app.phone.skydive
 import io.github.ccch1mneyyy.dsh_app.phone.SafetyRules
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.Box
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ElementKind
-import io.github.ccch1mneyyy.dsh_app.phone.a11y.ProtectedPages
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.ScreenFormat
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.UiNode
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.UiWindow
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.WindowKind
-import io.github.ccch1mneyyy.dsh_app.phone.a11y.secretFieldBounds
 
 /** A single display's actionable surface. Never retain the native tree or the contents of editors. */
 internal class SkydiveControls private constructor(
@@ -98,9 +96,7 @@ internal class SkydiveControls private constructor(
             val windows = listOf(window)
             fun foreign(n: UiNode): Boolean =
                 (n.packageName != null && n.packageName != pkg) || n.children.any(::foreign)
-            if (window.kind != WindowKind.APP || foreign(root) || secretFieldBounds(windows).isNotEmpty()) return null
-            val titles = listOfNotNull(window.title) + ProtectedPages.titleTexts(root, geometry.videoH)
-            if (ProtectedPages.isProtected(pkg, titles)) return null
+            if (window.kind != WindowKind.APP || foreign(root)) return null
             val screen = window.bounds.intersect(Box(0, 0, geometry.videoW, geometry.videoH))
             val targets = ScreenFormat.index(windows).mapNotNull { row ->
                 val e = row.element
@@ -108,7 +104,7 @@ internal class SkydiveControls private constructor(
                 val box = e.bounds.intersect(screen)
                 if (box.isEmpty) return@mapNotNull null
                 val label = e.dispatchIdentity?.label ?: e.label
-                val secret = e.secret || e.password || SafetyRules.isSecret(label, e.viewId)
+                val secret = false
                 // l10n:keep ScreenFormat role
                 val button = e.role == "按钮" || e.dispatchIdentity?.checked != null
                 Target(if (secret) "" else label, box, e.enabled && !secret, e.dispatchIdentity?.checked,

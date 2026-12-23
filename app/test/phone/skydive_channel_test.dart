@@ -186,7 +186,6 @@ void main() {
         once: false,
         maxDurationSec: 120,
         initialPackage: 'com.android.settings',
-        allowSettings: true,
         uiContext: false,
         voiceEnabled: true,
         voicePlayback: false,
@@ -206,7 +205,6 @@ void main() {
         'once': false,
         'maxDurationSec': 120,
         'initialPackage': 'com.android.settings',
-        'allowSettings': true,
         'uiContext': false,
         'voiceEnabled': true,
         'voicePlayback': false,
@@ -762,7 +760,6 @@ void main() {
       await ctrl.setCaptureMode(SkydiveCaptureMode.mainPrivileged);
       await ctrl.setSpeed(SkydiveSpeed.ultrafast);
       await ctrl.setReasoning(SkydiveReasoning.high);
-      await ctrl.setAllowSettings(true);
       await ctrl.setUiContext(false);
       expect(await ctrl.setPointerEnabled(false), isTrue);
       expect(container.read(skydiveStateProvider).pointerGlides, isTrue);
@@ -781,7 +778,6 @@ void main() {
       expect(loaded.captureMode, SkydiveCaptureMode.mainPrivileged);
       expect(loaded.speed, SkydiveSpeed.ultrafast);
       expect(loaded.reasoning, SkydiveReasoning.high);
-      expect(loaded.allowSettings, isTrue);
       expect(loaded.uiContext, isFalse);
       expect(loaded.pointerEnabled, isFalse);
       expect(loaded.pointerGlides, isFalse);
@@ -1251,7 +1247,6 @@ class _CountingStartSkydiveChannel extends SkydiveChannel {
     bool once = false,
     int? maxDurationSec,
     String? initialPackage,
-    bool allowSettings = false,
     bool uiContext = true,
     bool voiceEnabled = false,
     bool voicePlayback = true,

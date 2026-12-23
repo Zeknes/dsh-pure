@@ -91,8 +91,6 @@
   "skydivePlayback": "Play spoken replies",
   "skydiveExperiment": "Prefer Skydive for phone tasks",
   "skydiveOptions": "Advanced options",
-  "skydiveSettings": "Allow actions in Settings",
-  "skydiveSettingsHint": "Settings only. Financial and security screens stay protected.",
   "skydiveContext": "Smart UI assistance",
   "skydiveContextHint": "Finds and checks controls from what is on screen. Sent only with your typed requests.",
   "skydiveInitialApp": "Opens first on the background screen",

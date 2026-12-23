@@ -73,7 +73,6 @@ class SkydiveController(
         val once: Boolean = false,
         val maxDurationSec: Long = 0,
         val initialPackage: String? = null,
-        val allowSettings: Boolean = false,
         val uiContext: Boolean = true,
         val voiceEnabled: Boolean = false,
         val voicePlayback: Boolean = true,
@@ -85,7 +84,7 @@ class SkydiveController(
         val taskCancellation: AtomicBoolean? = null,
     ) {
         override fun toString(): String =
-            "StartParams(captureMode=$captureMode, speed=$speed, model=$model, reasoning=$reasoning, once=$once, maxDurationSec=$maxDurationSec, initialPackage=$initialPackage, allowSettings=$allowSettings, uiContext=$uiContext, voiceEnabled=$voiceEnabled, voicePlayback=$voicePlayback, drawingEnabled=$drawingEnabled, overlayEnabled=$overlayEnabled)"
+            "StartParams(captureMode=$captureMode, speed=$speed, model=$model, reasoning=$reasoning, once=$once, maxDurationSec=$maxDurationSec, initialPackage=$initialPackage, uiContext=$uiContext, voiceEnabled=$voiceEnabled, voicePlayback=$voicePlayback, drawingEnabled=$drawingEnabled, overlayEnabled=$overlayEnabled)"
     }
 
     /** How a text still being written wants to look, and where it wants to be if it has said so. */
@@ -496,7 +495,7 @@ class SkydiveController(
             // Validate explicit initialPackage before allocating displays.
             val initPkg = params.initialPackage?.trim()?.takeIf { it.isNotEmpty() }
             if (initPkg != null) {
-                val initVerdict = checkLaunchQuerySafety(safetyGuard, initPkg, params.allowSettings)
+                val initVerdict = checkLaunchQuerySafety(safetyGuard, initPkg)
                 if (initVerdict is SkydiveSafetyGuard.Verdict.Block) {
                     throw SessionStartException("safety_blocked", initVerdict.reason)
                 }
@@ -533,7 +532,7 @@ class SkydiveController(
                     },
                     passThroughWindow = annotationOverlay::isPassThroughWindow,
                     topPackage = { session.topPackage },
-                    allowed = { safetyGuard.checkPackage(it, params.allowSettings) is SkydiveSafetyGuard.Verdict.Allow },
+                    allowed = { safetyGuard.checkPackage(it) is SkydiveSafetyGuard.Verdict.Allow },
                     onVisibleChange = { since ->
                         val rtc = session.transport.currentActive()?.first
                         if (rtc != null && !rtc.sentFrameSince(since)) requestKeyFrame(session)
@@ -640,7 +639,7 @@ class SkydiveController(
         val resuming = session.safetyPaused
         if (resuming) {
             val (locked, topPkg) = sampleEnvironment(session)
-            val verdict = session.safetyGuard.checkEnvironment(locked, topPkg, session.params.allowSettings)
+            val verdict = session.safetyGuard.checkEnvironment(locked, topPkg)
             if (verdict is SkydiveSafetyGuard.Verdict.Block) {
                 return mapOf("ok" to false, "errorCode" to verdict.rule, "errorMessage" to verdict.reason)
             }
@@ -858,7 +857,7 @@ class SkydiveController(
             if (!initialPkg.isNullOrEmpty()) putString(Proto.SKYDIVE_INITIAL_PKG, initialPkg)
             putStringArrayList(
                 Proto.SKYDIVE_DENY_PACKAGES,
-                ArrayList(session.safetyGuard.blockedLaunchPackages(session.params.allowSettings)),
+                ArrayList(session.safetyGuard.blockedLaunchPackages()),
             )
         }
         val reply = borrow.channel.execute(req)
@@ -907,7 +906,7 @@ class SkydiveController(
                     putStringArray(Proto.SKYDIVE_APP_CANDIDATES, SkydiveAppAliases.resolve(initialPkg).toTypedArray())
                     putStringArrayList(
                         Proto.SKYDIVE_DENY_PACKAGES,
-                        ArrayList(session.safetyGuard.blockedLaunchPackages(session.params.allowSettings)),
+                        ArrayList(session.safetyGuard.blockedLaunchPackages()),
                     )
                 })
             }.getOrNull()?.getString(Proto.SKYDIVE_TOP_PKG)?.let { session.topPackage = it }
@@ -927,7 +926,6 @@ class SkydiveController(
                 session.physW,
                 session.physH,
                 session.safetyGuard,
-                session.params.allowSettings,
             )
             if (res.ok && !res.detail.isNullOrBlank()) {
                 session.topPackage = res.detail
@@ -1937,7 +1935,7 @@ class SkydiveController(
         topPackage: String?,
     ): SkydiveSafetyGuard.Verdict {
         if (isLocked) {
-            return session.safetyGuard.checkEnvironment(true, topPackage, session.params.allowSettings)
+            return session.safetyGuard.checkEnvironment(true, topPackage)
         }
         if (action is ResolvedAction.Key) {
             val keyVerdict = session.safetyGuard.checkKeyCode(action.keyCode)
@@ -1949,26 +1947,25 @@ class SkydiveController(
             return SkydiveSafetyGuard.Verdict.Allow
         }
         if (action is ResolvedAction.LaunchApp) {
-            return checkLaunchQuerySafety(session.safetyGuard, action.app, session.params.allowSettings)
+            return checkLaunchQuerySafety(session.safetyGuard, action.app)
         }
         if (action is ResolvedAction.Sleep || action is ResolvedAction.Stop || action is ResolvedAction.NoOp) {
             return SkydiveSafetyGuard.Verdict.Allow
         }
-        return session.safetyGuard.checkEnvironment(false, topPackage, session.params.allowSettings)
+        return session.safetyGuard.checkEnvironment(false, topPackage)
     }
 
     private fun checkLaunchQuerySafety(
         guard: SkydiveSafetyGuard,
         query: String,
-        allowSettings: Boolean,
     ): SkydiveSafetyGuard.Verdict {
         val trimmed = query.trim()
         if (PACKAGE_REGEX.matches(trimmed)) {
-            val v = guard.checkPackage(trimmed, allowSettings)
+            val v = guard.checkPackage(trimmed)
             if (v is SkydiveSafetyGuard.Verdict.Block) return v
         }
         for (candidate in SkydiveAppAliases.resolve(trimmed)) {
-            val v = guard.checkPackage(candidate, allowSettings)
+            val v = guard.checkPackage(candidate)
             if (v is SkydiveSafetyGuard.Verdict.Block) return v
         }
         return SkydiveSafetyGuard.Verdict.Allow
@@ -2032,7 +2029,7 @@ class SkydiveController(
 
     private fun injectAction(session: ActiveSession, action: ResolvedAction): ActionExecOutcome {
         if (session.params.captureMode == MODE_MAIN_A11Y) {
-            val r = a11yExecutor.execute(action, session.physW, session.physH, session.safetyGuard, session.params.allowSettings)
+            val r = a11yExecutor.execute(action, session.physW, session.physH, session.safetyGuard)
             // Re-sample before the next input, not while the previous tap's transition is starting.
             return ActionExecOutcome(r.ok, r.errorCode)
         }
@@ -2049,7 +2046,7 @@ class SkydiveController(
                     putStringArray(Proto.SKYDIVE_APP_CANDIDATES, SkydiveAppAliases.resolve(action.app).toTypedArray())
                     putStringArrayList(
                         Proto.SKYDIVE_DENY_PACKAGES,
-                        ArrayList(session.safetyGuard.blockedLaunchPackages(session.params.allowSettings)),
+                        ArrayList(session.safetyGuard.blockedLaunchPackages()),
                     )
                 })
             }.getOrNull() ?: return ActionExecOutcome(false, "ipc_error")
@@ -2186,7 +2183,7 @@ class SkydiveController(
                         ),
                     )
                 } else if (!session.safetyPaused && topPkg != null) {
-                    val verdict = session.safetyGuard.checkPackage(topPkg, session.params.allowSettings)
+                    val verdict = session.safetyGuard.checkPackage(topPkg)
                     // On main screen right after launch, allow the model to navigate away from own_app
                     // via launch_app/home rather than immediately killing the session before step 1.
                     val allowOwnAppStartupGrace =

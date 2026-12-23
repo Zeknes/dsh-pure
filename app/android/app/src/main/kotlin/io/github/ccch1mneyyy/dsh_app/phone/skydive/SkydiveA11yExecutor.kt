@@ -95,7 +95,6 @@ class SkydiveA11yExecutor(private val appContext: Context) {
         physW: Int,
         physH: Int,
         safetyGuard: SkydiveSafetyGuard,
-        allowSettings: Boolean,
     ): ExecResult {
         val service = PhoneA11yService.instance
             ?: return ExecResult(false, "a11y_disconnected", "accessibility service not connected")
@@ -247,7 +246,7 @@ class SkydiveA11yExecutor(private val appContext: Context) {
             is ResolvedAction.Key -> executeKey(service, action.keyCode)
             is ResolvedAction.Text -> executeText(service, action.text)
             is ResolvedAction.TapText -> ExecResult(false, "unresolved_target")
-            is ResolvedAction.LaunchApp -> launchApp(action.app, safetyGuard, allowSettings)
+            is ResolvedAction.LaunchApp -> launchApp(action.app, safetyGuard)
             is ResolvedAction.Sleep -> {
                 val ms = action.ms.coerceIn(0L, 30_000L)
                 if (ms > 0L) {
@@ -292,7 +291,7 @@ class SkydiveA11yExecutor(private val appContext: Context) {
             KeyEvent.KEYCODE_DEL -> {
                 val node = findFocusedInput(service) ?: return ExecResult(false, "no_focused_input")
                 try {
-                    if (!node.isEditable || node.isPassword) return ExecResult(false, "delete_unsupported")
+                    if (!node.isEditable) return ExecResult(false, "delete_unsupported")
                     editFocusedText(node, insertion = null)
                 } finally {
                     releaseNode(node)
@@ -315,9 +314,6 @@ class SkydiveA11yExecutor(private val appContext: Context) {
         if (text.isEmpty()) return ExecResult(true)
         val node = findFocusedInput(service) ?: return ExecResult(false, "no_focused_input")
         try {
-            if (node.isPassword || SafetyRules.isSecret(bestLabel(node), node.viewIdResourceName)) {
-                return ExecResult(false, "safety_blocked", "secret_field")
-            }
             if (node.isEditable && node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }) {
                 // A rejected action can still have reached the editor. Never replay it via paste.
                 return editFocusedText(node, text)
@@ -387,7 +383,6 @@ class SkydiveA11yExecutor(private val appContext: Context) {
     private fun launchApp(
         query: String,
         safetyGuard: SkydiveSafetyGuard,
-        allowSettings: Boolean,
     ): ExecResult {
         val pm = appContext.packageManager
         val trimmed = query.trim()
@@ -440,7 +435,7 @@ class SkydiveA11yExecutor(private val appContext: Context) {
 
         val pkg = resolvedPkg ?: return ExecResult(false, "app_not_found", trimmed)
         val intent = launchIntent ?: return ExecResult(false, "app_not_found", trimmed)
-        val verdict = safetyGuard.checkPackage(pkg, allowSettings)
+        val verdict = safetyGuard.checkPackage(pkg)
         if (verdict is SkydiveSafetyGuard.Verdict.Block) {
             return ExecResult(false, "safety_blocked", verdict.rule)
         }

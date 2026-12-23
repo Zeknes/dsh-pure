@@ -124,7 +124,6 @@ class _LabFakeChannel extends SkydiveChannel {
     bool once = false,
     int? maxDurationSec,
     String? initialPackage,
-    bool allowSettings = false,
     bool uiContext = true,
     bool voiceEnabled = false,
     bool voicePlayback = true,

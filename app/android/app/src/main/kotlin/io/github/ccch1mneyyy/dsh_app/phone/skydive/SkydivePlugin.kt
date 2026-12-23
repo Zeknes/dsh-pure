@@ -248,7 +248,6 @@ internal fun MethodCall.skydiveStartParams(forceOnce: Boolean): SkydiveControlle
         once = once,
         maxDurationSec = argument<Number>("maxDurationSec")?.toLong()?.coerceAtLeast(0L) ?: 0L,
         initialPackage = argument<String>("initialPackage"),
-        allowSettings = argument<Boolean>("allowSettings") == true,
         uiContext = argument<Boolean>("uiContext") != false,
         voiceEnabled = argument<Boolean>("voiceEnabled") == true,
         voicePlayback = argument<Boolean>("voicePlayback") != false,
