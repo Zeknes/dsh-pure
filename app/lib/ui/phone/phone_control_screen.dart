@@ -391,14 +391,6 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
                 )
               : Switch(value: status.enabled, onChanged: feelToggle(toggle)),
         ),
-        if (state.policies?.unlocks.isNotEmpty ?? false)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: UnlockedTag(onTap: () => _push(const PhoneUnlockPage())),
-            ),
-          ),
         if (status.taskInterruption.visible) ...[
           const SizedBox(height: 12),
           // An earlier process's records are only a hint; storage states still refuse calls.

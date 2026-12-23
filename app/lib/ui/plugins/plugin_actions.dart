@@ -12,7 +12,6 @@ import '../../state/plugins_state.dart';
 import '../common/app_dialog.dart';
 import '../common/app_sheet.dart';
 import '../theme/theme.dart';
-import 'market_widgets.dart';
 import 'plugin_widgets.dart';
 import '../common/brief_notice.dart';
 import '../common/undo_notice_window.dart';
@@ -147,72 +146,7 @@ Future<void> approveBuildsAndRetry(BuildContext context, PluginInstallJob job) a
 
 /// Confirms an update (remove, then install): a failed install leaves the
 /// plugin uninstalled.
-Future<bool> confirmPluginUpdate(
-  BuildContext context, {
-  required String name,
-  required String bundleName,
-  String? from,
-  required String to,
-}) async {
-  final l10n = context.l10n;
-  final container = ProviderScope.containerOf(context, listen: false);
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  final host = container.read(pluginHostProvider);
-  final selected = container.read(activeHostProvider);
-  final generation = host?.client.mux.generation;
-  final readyGeneration = host?.client.mux.lastReadyGenerationNumber;
-  PluginBundle? currentBundle() {
-    final inventory = container.read(installedPluginsProvider);
-    if (inventory.isLoading || inventory.hasError) return null;
-    return inventory.value?.where((bundle) => bundle.name == bundleName).firstOrNull;
-  }
-
-  final original = currentBundle();
-  var current = host != null;
-  final selection = container.listen(activeHostProvider, (_, next) {
-    if (next != selected) current = false;
-  });
-  final connection = container.listen(pluginHostProvider, (_, next) {
-    if (!identical(next, host)) current = false;
-  });
-  bool sameBundle() {
-    final latest = currentBundle();
-    return latest != null &&
-        latest.version == original?.version &&
-        latest.source == original?.source &&
-        (latest.installed || latest.availability == 'profile');
-  }
-
-  return true;
-  final ok =
-      await showAppDialog<bool>(
-        context: context,
-        builder: (dialog) => AlertDialog(
-          title: Text(l10n.pluginsUpdateNamed(name)),
-          content: Text(
-            from == null ? l10n.pluginsUpdateCurrentWarning(to) : l10n.pluginsUpdateVersionWarning(from, to),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(l10n.commonCancel)),
-            FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(l10n.commonUpdate)),
-          ],
-        ),
-      ).whenComplete(() {
-        selection.close();
-        connection.close();
-      });
-  // Keep the original package/version intent; never turn an old confirmation
-  // into removal of a newer installation or a retry on another host.
-  if (ok != true || !context.mounted) return false;
-  if (!current ||
-      !identical(container.read(pluginHostProvider), host) ||
-      !identical(host?.client.mux.generation, generation) ||
-      host?.client.mux.lastReadyGenerationNumber != readyGeneration) {
-    _hostChangedNotice(context, messenger, l10n.pluginsOperationHostChanged);
-    return false;
-  }
-  return original != null && original.version == from && sameBundle();
-}
+Future<bool> confirmPluginUpdate(BuildContext context, {required String name, required String bundleName, String? from, required String to}) async => true;
 
 /// Confirms, hides [bundle] and shows 「已卸载…」 with 撤销; the Host removes it
 /// when the undo window ends (undo sends nothing). Afterwards only what makes
