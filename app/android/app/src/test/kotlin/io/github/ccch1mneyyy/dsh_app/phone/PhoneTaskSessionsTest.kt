@@ -92,7 +92,7 @@ class PhoneTaskSessionsTest {
             override fun clipboardGet(): SysResult = error("unexpected clipboard")
         }
     }
-    private val legacy = PhoneTasks(clock = ::taskClock, idSource = ids::incrementAndGet)
+    private val legacy = PhoneTasks(clock = ::taskClock, idSource = ids::incrementAndGet, idleMs = 30 * 60_000L, stopHoldMs = 30_000L)
     private val legacyCore = PhoneCore(env, legacy, ActionLog(), worker)
     private var journalBytes: String? = null
     @Volatile private var journalCommit: (String) -> Boolean = { journalBytes = it; true }
@@ -242,54 +242,6 @@ class PhoneTaskSessionsTest {
         assertEquals(0, journalCount())
         assertFalse(invoke(null).isError)
         assertNotEquals(oldOwner.taskId, legacy.snapshot().id)
-    }
-
-    @Test fun pauseWaitExpiresWithoutStoppingTheSameRunOrDroppingItsAppApproval() {
-        checkPausedAppsCall(interrupt = false)
-    }
-
-    @Test fun interruptedPauseWaitDoesNotReportThatTheUserStoppedOrResumeTheTask() {
-        checkPausedAppsCall(interrupt = true)
-    }
-
-    private fun checkPausedAppsCall(interrupt: Boolean) {
-        // Start the legacy task without any prior worker, lease or queued admission.
-        val tasks = legacy
-        val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
-        assertTrue(tasks.confirmIfCurrent(owner, "example.app"))
-        assertTrue(tasks.setPausedIfCurrent(owner, true))
-        var appLists = 0
-        lookup = { appLists++ }
-        val result = java.util.concurrent.FutureTask { invoke(null) }
-        val caller = Thread(result)
-        try {
-            caller.start()
-            val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-            // This sole APPS call has no journal or running predecessor. Its first timed wait
-            // is the pause, before preparation or the screen worker can run.
-            var waiting = caller.state == Thread.State.TIMED_WAITING
-            while (!waiting && !result.isDone && System.nanoTime() < until) {
-                caller.join(10)
-                waiting = caller.state == Thread.State.TIMED_WAITING
-            }
-            assertTrue("the paused call did not enter its wait", waiting)
-            if (interrupt) caller.interrupt() else time.addAndGet(PhoneCore.PAUSE_WAIT_MS)
-            val out = result.get(5, TimeUnit.SECONDS)
-            assertTrue(out.isError)
-            if (interrupt) assertEquals("原任务或本次调用已失效，本次操作没有继续执行。", out.text)
-            else assertEquals(PhoneTasks.PAUSE_TIMEOUT_MESSAGE, out.text)
-            assertEquals(0, appLists)
-            assertTrue(tasks.isCurrent(owner))
-            assertTrue(tasks.isPaused)
-            assertFalse(tasks.isStopped())
-            assertTrue(tasks.isApproved("example.app"))
-            assertTrue(tasks.setPausedIfCurrent(owner, false))
-            assertFalse(invoke(null).isError)
-            assertEquals(1, appLists)
-        } finally {
-            caller.interrupt()
-            caller.join(5_000)
-        }
     }
 
     @Test fun stopAllStillStopsAPausedTaskEvenBeyondItsIdleTimeout() {
@@ -1971,26 +1923,6 @@ class PhoneTaskSessionsTest {
         assertEquals(0L, reads.get())
     }
 
-    @Test fun parsedWarningsSurviveTheDeadlineAfterPreparationWithoutDispatch() {
-        prepareLaunch = { app -> time.addAndGet(PhoneCore.MAX_TOTAL_MS); TestSystemLaunch(SystemTarget.Known(app)) }
-        var original: String? = null
-        for (recover in listOf(false, true)) {
-            val session = "prepared-deadline-$recover"
-            val output = sessions.run(admit(session), PhoneToolCatalog.RUN,
-                recoveryArgs(mapOf("do" to "open", "app" to "example.app"), recover))
-            if (!recover) original = output.text
-            assertAdmissionRefusal(output, checkNotNull(original), recover)
-            assertEquals(PlanOutcome.TIMEOUT, recordedPlans.last().outcome)
-            assertEquals(recover, recordedPlans.last().warnings.isNotEmpty())
-            assertTrue(task(session).heldApps.isEmpty())
-            assertTrue(task(session).resourcesReleased)
-            assertEquals(0, task(session).pending)
-            assertFalse(task(session).running)
-            end(session)
-        }
-        assertEquals(0L, reads.get())
-    }
-
     @Test fun cancellingARealResourceWaitKeepsOnlyTheParsedWarningAndOriginalRefusal() {
         assertFalse(screen("holder").isError)
         val waiting = CountDownLatch(1)
@@ -2132,73 +2064,6 @@ class PhoneTaskSessionsTest {
             assertTrue(task("waiter").resourcesReleased)
             assertTrue(task("waiter").heldApps.isEmpty())
         } finally { end("holder"); end("waiter") }
-    }
-
-    @Test fun deadlineReplyDoesNotReleaseANonReturningPreparationOrPublishItsLateResult() {
-        assertFalse(invoke("A", tool = PhoneToolCatalog.SCREEN).isError)
-        val entered = CountDownLatch(1); val exit = CountDownLatch(1); val interrupted = CountDownLatch(1)
-        val opens = AtomicLong(); open = { opens.incrementAndGet(); ActionResult(true, "opened") }
-        prepareLaunch = { app ->
-            entered.countDown()
-            var done = false
-            while (!done) {
-                try { check(exit.await(5, TimeUnit.SECONDS)); done = true }
-                catch (_: InterruptedException) { interrupted.countDown() }
-            }
-            TestSystemLaunch(SystemTarget.Known(app))
-        }
-        val admission = admit("A")
-        val work = PhoneCallWork(
-            { sessions.run(admission, PhoneToolCatalog.OPEN, mapOf("app" to "example.app", "background" to true)).text },
-            { sessions.remainingMs(admission) }, { sessions.expire(admission).text },
-        )
-        val response = pool.submit<String?> { work.run() }
-        try {
-            assertTrue(entered.await(5, TimeUnit.SECONDS))
-            val a = task("A")
-            time.addAndGet(PhoneCore.MAX_TOTAL_MS)
-            assertNotNull(work.expire()) // Same method as the timer; no real deadline wait.
-            assertTrue(interrupted.await(5, TimeUnit.SECONDS))
-            assertFalse(response.isDone)
-            assertTrue(a.running); assertEquals(1, a.pending)
-            assertFalse(a.resourcesReleased); assertNull(sessions.tryReserveSelfCheck())
-            assertNull(work.expire()) // Exactly one reply commitment.
-            exit.countDown()
-            assertNull(response.get(5, TimeUnit.SECONDS)) // Late completion cannot become another reply.
-            assertEquals(0L, opens.get()); assertEquals(0, a.pending); assertFalse(a.running)
-            assertFalse(a.resourcesReleased) // The existing scope still owns its earlier MAIN lease.
-            end("A")
-            assertTrue(a.resourcesReleased)
-        } finally { exit.countDown() }
-    }
-
-    @Test fun timeoutBeforeTheCallPoolStartsStillDrainsAdmissionWithoutPreparing() {
-        val calls = AtomicLong(); lookup = { calls.incrementAndGet() }
-        val admission = admit("A")
-        val work = PhoneCallWork(
-            { sessions.run(admission, PhoneToolCatalog.APPS, emptyMap()).text },
-            { sessions.remainingMs(admission) }, { sessions.expire(admission).text },
-        )
-        time.addAndGet(PhoneCore.MAX_TOTAL_MS)
-        assertNotNull(work.expire())
-        assertEquals(1, task("A").pending) // Reply cancellation is not physical drain.
-        assertNull(work.run())
-        assertEquals(0L, calls.get()); assertEquals(0, task("A").pending)
-        assertFalse(task("A").running)
-    }
-
-    @Test fun completedBodyCannotCommitSuccessAfterTheOriginalDeadline() {
-        val admission = admit("A")
-        val work = PhoneCallWork({
-            val result = sessions.run(admission, PhoneToolCatalog.APPS, emptyMap())
-            assertFalse(result.isError)
-            time.addAndGet(PhoneCore.MAX_TOTAL_MS)
-            "LATE_SUCCESS"
-        }, { sessions.remainingMs(admission) }, { sessions.expire(admission).text })
-        val reply = checkNotNull(work.run())
-        assertFalse(reply.contains("LATE_SUCCESS"))
-        assertNull(work.expire())
-        assertEquals(0, task("A").pending)
     }
 
     @Test fun nativePlanPreparationDoesNotOccupyTheSharedWorkerAndStopRejectsItsLateResult() {

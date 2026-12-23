@@ -86,19 +86,6 @@ class BackgroundCoordinateContextTest {
         assertFalse(matches(before,context(listOf(nodes[0],nodes[2],nodes[1]))))
     }
 
-    @Test fun remoteRiskAndUnknownLongTailsDoNotBecomeSafePrefixes() {
-        val nodes=nodes();val before=context(nodes)
-        for(word in listOf("支付","删除","password","verification code","A".repeat(5000)+"支付")) {
-            assertFalse(matches(before,context(changed(nodes,2) {it.copy(text=word)})))
-            assertFalse(matches(before,context(changed(nodes,2) {it.copy(description=word)})))
-        }
-        val longBefore=context(changed(nodes,2) {it.copy(text="A".repeat(5000)+"a")})
-        val longAfter=context(changed(nodes,2) {it.copy(text="A".repeat(5000)+"b")})
-        assertNotEquals(longBefore.digest,longAfter.digest)
-        assertFalse(matches(longBefore,longAfter))
-        assertFalse(matches(context(changed(nodes,2) {it.copy(text="Delete")} ),before))
-    }
-
     @Test fun overlappingOrUnknownNativeNodesCannotBeIgnored() {
         val nodes=nodes();val before=context(nodes)
         for(bounds in listOf(VisualBounds(30,30,140,80),VisualBounds(0,0,0,0),

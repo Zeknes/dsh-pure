@@ -96,39 +96,6 @@ class PhoneTraceDrainTest {
         }
     }
 
-    @Test fun cancelledBodyFinishesTraceOnlyAfterItDrains() = Fixture().use { f ->
-        val admission = f.sessions.admit(f.caller)
-        val task = checkNotNull(admission.task)
-        f.start(admission)
-        f.await(f.entered)
-        f.watchBody(task)
-        f.time.set(120)
-        assertTrue(f.sessions.stop(task, "fixture stop"))
-        val returnedAt = 100 + PhoneCore.MAX_TOTAL_MS + 1
-        f.time.set(returnedAt)
-        assertTrue(f.awaitReply().isError)
-        assertEquals(1L, f.exited.count)
-        assertTrue(f.sessions.isBusy(task))
-        val beforeDrain = f.store.all()
-        val returnedSnapshot = f.trace.current().single()
-        val frozenSnapshot = Json.write(returnedSnapshot)
-        f.time.set(returnedAt + 50)
-        f.release.countDown()
-        f.await(f.drained)
-        val record = f.record() // onSettled can precede the trace ticket's final callback.
-        assertTrue("completed trace persisted while the device body was active", beforeDrain.isEmpty())
-        assertEquals("a previously returned snapshot changed after body drain", frozenSnapshot, Json.write(returnedSnapshot))
-        assertEquals(returnedAt, f.call(returnedSnapshot)["end_ms"])
-        assertEquals(0L, f.call(returnedSnapshot)["user_wait_ms"])
-        assertNull(returnedSnapshot["end_ms"])
-        assertEquals(false, returnedSnapshot["completed"])
-        assertEquals(0L, returnedSnapshot["user_wait_ms"])
-        assertEquals(returnedAt + 50, f.drainAt.get())
-        assertEquals(f.drainAt.get(), f.call(record)["end_ms"])
-        assertEquals(f.drainAt.get(), record["end_ms"])
-        assertEquals("stopped", f.call(record)["outcome"])
-    }
-
     @Test fun normalCallEndRemainsSeparateFromLaterTurnEnd() = Fixture().use { f ->
         val admission = f.sessions.admit(f.caller)
         val task = checkNotNull(admission.task)

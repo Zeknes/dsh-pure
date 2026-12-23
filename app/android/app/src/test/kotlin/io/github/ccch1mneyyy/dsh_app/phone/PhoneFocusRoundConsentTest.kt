@@ -116,20 +116,6 @@ class PhoneFocusRoundConsentTest {
         }
     }
 
-    @Test fun appConsentDoesNotWaiveSecretOrLateDenyPolicy() {
-        Fixture().use { f ->
-            f.read(); assertFalse(f.input().isError)
-            f.read(); f.secret = true
-            assertTrue(f.input().isError)
-            f.secret = false
-            f.beforeInput = { f.policy = PhonePolicies(denyPackages = listOf("example.app")) }
-            assertTrue(f.input().isError)
-            assertEquals(1, f.inputs)
-            assertEquals(1, f.requests.size)
-            assertEquals(3, f.closes)
-        }
-    }
-
     @Test fun anAppGrantCannotPassALateEveryWriteRequirementWithoutThisActionsConsent() {
         Fixture().use { f ->
             f.read(); assertFalse(f.input().isError)

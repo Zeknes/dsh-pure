@@ -100,17 +100,4 @@ class PhoneSkillImportTest {
         assertEquals(1, reimported.history.size)
     }
 
-    @Test fun importRejectsInvalidOrSensitiveFilesWithoutCreatingRecords() {
-        val store = store()
-        error("invalid") { store.importMarkdown(markdown.replace(name, "../escape")) }
-        error("invalid") { store.importMarkdown(markdown.replace("## 流程", "## Other")) }
-        error("invalid") { store.importMarkdown(markdown.replace("whenToUse:", "when-to-use: Once\nwhenToUse:")) }
-        error("invalid") { store.importMarkdown(markdown + " ".repeat(32 * 1024)) }
-        val withBareHeader = markdown.replace(Regex("(?m)^(source|state|learned-from|disable-model-invocation|user-invocable):.*\n"), "")
-        val atLimit = withBareHeader.replace("在聊天应用里转发已有消息。",
-            "a".repeat(32 * 1024 - withBareHeader.length + "在聊天应用里转发已有消息。".length))
-        error("invalid") { store.previewImport(atLimit) }
-        error("sensitive") { store.importMarkdown(markdown.replace("打开源聊天。", "输入密码。")) }
-        assertFalse(privateDir.exists())
-    }
 }

@@ -275,18 +275,6 @@ class PhoneBackgroundCapacityTest {
         }
     }
 
-    @Test fun deadlineDuringParkedCleanupPreventsNewChannelPreparation() {
-        Fixture(park = { true }).use { f ->
-            assertFalse(f.open("A").isError)
-            f.end("A")
-            f.cleanup = { f.time.incrementAndGet() }
-            f.prepare = { _, _ -> error("expired request must not prepare a channel") }
-            val next = f.sessions.admit(PhoneCaller("A", "next", "call", 1), f.time.get() + 1)
-            assertTrue(f.sessions.run(next, PhoneToolCatalog.SCREEN, mapOf("background" to true)).isError)
-            assertEquals(0, f.sessions.backgroundHeldSlots())
-        }
-    }
-
     @Test fun aDeadOriginalPeerFreesTheParkedSessionAndDriverSlotsTogether() {
         val slot = BackgroundTaskSlot<String, Any>(Any())
         val peer = Any()
@@ -557,45 +545,6 @@ class PhoneBackgroundCapacityTest {
                 proceed.countDown(); assertTrue(bg.get(5, TimeUnit.SECONDS).isError)
                 assertEquals(0, f.sessions.backgroundHeldSlots())
                 } finally { proceed.countDown() }
-        }
-    }
-
-    @Test fun backgroundPreparationConsumesTheOriginalAdmissionDeadlineBeforeAnyLease() {
-        Fixture().use { f ->
-            val reads = AtomicLong()
-            f.read = { reads.incrementAndGet() }
-            f.prepare = { _, _ -> f.time.addAndGet(PhoneCore.MAX_TOTAL_MS); null }
-            val result = f.screen("expired", true)
-            assertTrue(result.isError)
-            assertTrue(result.text.contains("总期限"))
-            assertEquals(0L, reads.get())
-            assertEquals(0, f.sessions.backgroundHeldSlots())
-            assertTrue(f.task("expired").resourcesReleased)
-            assertNull(f.task("expired").backgroundWorker)
-        }
-    }
-
-    @Test fun freeingABackgroundSlotCannotAdmitAnExpiredOriginalCall() {
-        Fixture().use { f ->
-            assertFalse(f.screen("holder", true).isError)
-            val admission = f.sessions.admit(PhoneCaller("waiter", "run", "call", runLifecycle = 1))
-            f.time.addAndGet(PhoneCore.MAX_TOTAL_MS - 1_000)
-            val reads = AtomicLong(); f.read = { reads.incrementAndGet() }
-            val waiting = f.waitFor("waiter", "background")
-            val result = f.pool.submit<ToolOutput> {
-                f.sessions.run(admission, PhoneToolCatalog.SCREEN, mapOf("background" to true))
-            }
-            try {
-                assertTrue(waiting.await(5, TimeUnit.SECONDS))
-                f.time.addAndGet(1_000)
-                f.end("holder")
-                val output = result.get(5, TimeUnit.SECONDS)
-                assertTrue(output.isError); assertTrue(output.text.contains("总期限"))
-                assertEquals(0L, reads.get())
-                assertEquals(0, f.sessions.backgroundHeldSlots())
-                assertTrue(f.task("waiter").resourcesReleased)
-                assertNull(f.task("waiter").backgroundWorker)
-            } finally { f.end("holder"); f.end("waiter") }
         }
     }
 

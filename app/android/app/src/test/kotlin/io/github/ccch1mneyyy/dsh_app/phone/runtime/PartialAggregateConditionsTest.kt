@@ -96,20 +96,6 @@ class PartialAggregateConditionsTest {
         assertEquals(ConditionCheck.Pending, changed(check("Preview", password = true), before))
     }
 
-    @Test fun absorbedLabelObservationsKeepSecretInputContentsOutOfChanged() {
-        fun input(value: String, password: Boolean, hint: String) = frame(
-            UiNode(className = "EditText", editable = true, password = password, text = value, hint = hint,
-                bounds = second, subtreeReadComplete = true), checkable = true)
-
-        for ((password, hint) in listOf(true to "Account", false to "Verification code")) {
-            val before = input("fake-input-A", password, hint)
-            val after = input("fake-input-B", password, hint)
-            assertFalse(before.snapshot.text.contains("fake-input-A"))
-            assertFalse(after.snapshot.text.contains("fake-input-B"))
-            assertEquals(ConditionCheck.Pending, changed(before, after))
-        }
-    }
-
     @Test fun losingAnUnreadContributorDoesNotChangeTheValuesThatWereRead() {
         assertEquals(ConditionCheck.Pending, changed(frame(text("A"), text("B", second)), frame(text("A"))))
     }

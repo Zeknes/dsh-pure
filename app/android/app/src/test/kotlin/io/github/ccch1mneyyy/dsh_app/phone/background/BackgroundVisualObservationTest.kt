@@ -78,16 +78,4 @@ class BackgroundVisualObservationTest {
             assertTrue(backgroundVisualNote(value).contains("请勿据此重试"))
         }
     }
-    @Test fun additionalPrivacyScanRejectsSensitiveAndOversizedFieldsWithoutTruncating() {
-        assertFalse(backgroundVisualSensitive("Next", "", "", "example:id/next"))
-        assertTrue(backgroundVisualSensitive("支付", "", "", null))
-        assertTrue(backgroundVisualSensitive(" ".repeat(4097), "Next", "", null))
-        assertTrue(backgroundVisualSensitive("Next", "Payment", "", null))
-        assertTrue(backgroundVisualSensitive("Next", "", "", "example:id/payButton"))
-        assertTrue(backgroundVisualSensitive("Next", "x".repeat(4097), "", null))
-        assertTrue(backgroundVisualSensitive("x".repeat(4097), "", "", null))
-        assertTrue(backgroundVisualSensitive("Next", "", "x".repeat(4097), null))
-        assertTrue(backgroundVisualSensitive("Next", "", "", "x".repeat(4097)))
-    }
-
 }

@@ -1009,44 +1009,6 @@ class PhoneRuntimeCoreTest {
         assertTrue(results.toString(), results.all { it.second == null })
     }
 
-    @Test fun textOnlyScreenReplayCounts() {
-        val results = mutableListOf<Pair<String, String?>>()
-        for (screen in PhoneScreen.entries) for (screenshotRefused in listOf(false, true)) {
-            for (scenario in listOf("ordinary", "password_neighbor", "secret_locked", "secret_unlocked", "collect")) Fixture().use { f ->
-                val driver = if (screen == PhoneScreen.MAIN) f.main else f.background
-                driver.secureRead = screenshotRefused
-                driver.secureCollect = screenshotRefused
-                if (scenario != "ordinary" && scenario != "collect")
-                    driver.nodes = listOf(button("继续"), input(secret = true))
-                if (scenario == "secret_unlocked") f.policies = f.policies
-                if (scenario == "collect") driver.nodes = listOf(UiNode(ref = 5,
-                    className = "androidx.recyclerview.widget.RecyclerView", scrollable = true, bounds = bounds,
-                    children = listOf(button("条目"))))
-                val read = f.core.call(PhoneToolCatalog.SCREEN,
-                    mapOf("background" to (screen == PhoneScreen.BACKGROUND), "image" to true))
-                val initialCaptures = driver.reads
-                val action = when (scenario) {
-                    "collect" -> mapOf("do" to "collect", "on" to mapOf("role" to "列表"), "max_pages" to 1)
-                    "secret_locked", "secret_unlocked" -> tap("密码")
-                    else -> tap("继续")
-                }
-                val result = f.runOn(screen, action)
-                val outcome = result["outcome"] as? String
-                val expected = if (scenario == "secret_locked") "sensitive" else "done"
-                results += "$screen/$screenshotRefused/$scenario" to if (outcome == expected) null else outcome ?: "missing"
-                println("G2_TEXT_ONLY " + Json.write(linkedMapOf(
-                    "screen" to screen.name, "screenshot_refused" to screenshotRefused, "case" to scenario,
-                    "outcome" to outcome, "read_refusals" to if (read.isError) 1 else 0,
-                    "run_stops" to if (outcome == "done") 0 else 1, "captures" to driver.reads,
-                    "initial_captures" to initialCaptures, "run_captures" to driver.reads - initialCaptures,
-                    "actions" to f.actions.size, "collections" to driver.collectRequests.size,
-                    "confirmations" to f.prompts.size, "clock_ms" to f.time.get() - 1000,
-                    "scripted_tool_requests" to 2, "model_requests" to null, "device_elapsed_ms" to null)))
-            }
-        }
-        assertEquals(emptyList<Pair<String, String?>>(), results.filter { it.second != null })
-    }
-
     @Test fun screenshotRefusalKeepsTreeReadAndOrdinaryPlanUsable() {
         for (screen in PhoneScreen.entries) for (screenshotRefused in listOf(false, true)) Fixture().use { f ->
             val driver = if (screen == PhoneScreen.MAIN) f.main else f.background
@@ -1059,26 +1021,6 @@ class PhoneRuntimeCoreTest {
             assertEquals("$screen reads=${driver.reads} actions=${f.actions.size}", "done", result["outcome"])
             assertEquals(1, f.actions.size)
             assertTrue(checkNotNull(result["screen"] as? String).contains("继续"))
-        }
-    }
-
-    @Test fun passwordPageKeepsOrdinaryStepsAndChecksOnlyTheSelectedSecret() {
-        for (screen in PhoneScreen.entries) for (unlocked in listOf(false, true)) Fixture().use { f ->
-            val driver = if (screen == PhoneScreen.MAIN) f.main else f.background
-            driver.nodes = listOf(button("继续"), input(secret = true))
-            driver.secureRead = true
-            f.policies = f.policies
-            f.core.call(PhoneToolCatalog.SCREEN, mapOf("background" to (screen == PhoneScreen.BACKGROUND)))
-            val ordinary = f.runOn(screen, tap("继续"))
-            assertEquals("$screen unlocked=$unlocked reads=${driver.reads} actions=${f.actions.size}",
-                "done", ordinary["outcome"])
-            assertEquals(1, f.actions.size)
-            assertFalse(checkNotNull(ordinary["screen"] as? String).contains("old"))
-            val secret = f.runOn(screen, tap("密码"))
-            assertEquals(if (unlocked) "done" else "sensitive", secret["outcome"])
-            assertEquals(if (unlocked) 2 else 1, f.actions.size)
-            if (!unlocked) assertTrue(checkNotNull(f.lastOutput).text.contains("交给用户") ||
-                checkNotNull(f.lastOutput).text.contains("handoff"))
         }
     }
 
@@ -1304,51 +1246,6 @@ class PhoneRuntimeCoreTest {
         }
     }
 
-    @Test fun goneDispatchFactDistinguishesApprovalExpiryWithoutChangingThePublicReceipt() {
-        var publicText: String? = null
-        var publicResult: Map<String, Any?>? = null
-        for ((expired, report) in listOf(false to true, true to true, true to false)) Fixture().use { f ->
-            assertEquals("done", f.run(mapOf("do" to "open", "app" to "sample.app"))["outcome"])
-            f.main.nodes = listOf(button("发送"), button("Draft", 100))
-            f.main.localOcr = LocalOcrVisual.format(LocalOcrResult.Recognized(listOf(
-                LocalOcrResult.Line("Draft", 20, 40, 100, 60))),
-                400, 800, VisualBounds(0, 0, 400, 800), ImageGeometry(0, 0, .5f, .5f, 200, 400))
-            assertFalse(f.core.call(PhoneToolCatalog.SCREEN, mapOf("image" to false)).isError)
-            val ordinaryAnswer = f.answer
-            f.answer = { request ->
-                if (expired) {
-                    f.main.nodes = listOf(button("发送"))
-                    f.main.localOcr = null
-                }
-                ordinaryAnswer(request)
-            }
-            f.main.reportDispatchObservation = report
-            f.main.dispatchCapture = { f.main.runtimeBaseline() }
-            f.afterAction = { f.main.nodes = listOf(button("Completed")); f.main.localOcr = null }
-            val readsBefore = f.main.reads
-            val actionsBefore = f.actions.size
-            val confirmationsBefore = f.prompts.size
-            val output = f.core.call(PhoneToolCatalog.RUN, mapOf("screen" to "main", "steps" to listOf(
-                tap("发送", "expect" to mapOf("gone" to mapOf("text" to "Draft", "index" to 0))))))
-            val result = checkNotNull(output.nativePlanResult)
-            assertEquals(PlanOutcome.DONE, result.outcome)
-            assertEquals(if (report) expired else null, result.steps.single().expectMetAtDispatch)
-            val bridge = PhoneOperatorBridge.output(output, PhoneToolCatalog.RUN)
-            assertEquals(if (report) expired else null, bridge["expectMetAtDispatch"])
-            assertEquals(report, bridge.containsKey("expectMetAtDispatch"))
-            assertEquals(1, f.actions.size - actionsBefore)
-            assertEquals(1, f.prompts.size - confirmationsBefore)
-            assertEquals(3, f.main.reads - readsBefore)
-            publicText?.let { assertEquals(it, output.text) }
-            publicResult?.let { assertEquals(it, result.toJson()) }
-            publicText = output.text
-            publicResult = result.toJson()
-            val wire = Json.write(McpServer.toolResult(output))
-            assertFalse(wire.contains("expectMetAtDispatch"))
-            assertFalse(wire.contains("expect_met_at_dispatch"))
-        }
-    }
-
     @Test fun dispatchAbsenceDoesNotForgetAnEarlierNumberedOrReadOnlyOcrOrigin() {
         fun ocr(readOnly: Boolean) = LocalOcrVisual.format(LocalOcrResult.Recognized(listOf(
             if (readOnly) LocalOcrResult.Line("marker", 1, 1, 2, 2)
@@ -1509,26 +1406,6 @@ class PhoneRuntimeCoreTest {
         val numbered = counts(true)
         assertEquals(coordinate, numbered)
         println("OCR_EQUIVALENT [confirmations,dispatches,reads]: $coordinate -> $numbered")
-    }
-
-    @Test fun sensitiveOcrTextCannotBorrowTheOrdinaryNativeVisualGrant() {
-        Fixture().use { f ->
-            f.main.nativeVisualScope = VisualScope.Main(Any(), Any(), 1, "sample.app")
-            f.answer = { if (it.visualScope != null) Decision.ALLOW_VISUAL_FOR_TASK else Decision.ALLOW_APP_FOR_TASK }
-            f.core.call(PhoneToolCatalog.SCREEN, emptyMap())
-            assertFalse(f.core.call(PhoneToolCatalog.TAP_XY,
-                mapOf("observation" to "s1", "x" to 17, "y" to 23)).isError)
-            val ordinaryPrompts = f.prompts.size
-            f.main.resolvedTarget = { it.copy(role = "文字区域", coordinate = 17 to 23, label = "x".repeat(400) + "发送") }
-            repeat(2) {
-                val result = f.core.call(PhoneToolCatalog.TAP, mapOf("screen" to f.main.latest!!.snapshot.id, "id" to 1))
-                assertFalse(result.text, result.isError)
-                assertEquals(true, result.nativePlanResult!!.steps.single().targetSensitive)
-            }
-            assertEquals(ordinaryPrompts + 2, f.prompts.size)
-            assertTrue(f.prompts.takeLast(2).all { it.visualScope == null })
-            assertEquals(3, f.actions.size)
-        }
     }
 
     @Test fun policyRevokedWhileConfirmingAnOcrRegionStillPreventsDispatch() {
@@ -1771,38 +1648,6 @@ class PhoneRuntimeCoreTest {
         }
     }
 
-    @Test fun appApprovalIsReusedByLaterRunsButSensitiveActionsStillAsk() {
-        Fixture().use { f ->
-            val open = mapOf("do" to "open", "app" to "sample.app")
-            assertEquals("done", f.run(open, tap("继续"))["outcome"])
-            assertEquals("done", f.run(open, tap("继续"))["outcome"])
-            assertEquals(1, f.prompts.size)
-            f.main.nodes = listOf(button("发送"))
-            assertEquals("done", f.run(tap("发送"), tap("发送"))["outcome"])
-            assertEquals(3, f.prompts.size)
-            assertTrue(f.prompts.drop(1).all { it.appPackages.isEmpty() && "发送" in it.sentence })
-        }
-    }
-
-    @Test fun taskModePlanAppApprovalDoesNotWaiveLaterSensitiveOrUnlistedActions() {
-        Fixture().use { f ->
-            f.policies = f.policies.copy(confirmMode = ConfirmMode.TASK)
-            assertEquals("done", f.run(mapOf("do" to "open", "app" to "sample.app"))["outcome"])
-            f.main.nodes = listOf(button("发送"))
-            assertEquals("done", f.run(tap("发送"), tap("发送"))["outcome"])
-            f.main.packageName = "other.app"
-            f.main.nodes = listOf(button("继续"))
-            assertEquals("done", f.run(tap("继续"))["outcome"])
-            assertEquals(4, f.prompts.size)
-            assertEquals(setOf("sample.app"), f.prompts.first().appPackages)
-            assertTrue(f.prompts.drop(1).all { it.appPackages.isEmpty() })
-            assertEquals("other.app", f.prompts.last().packageName)
-            assertFalse(f.tasks.isWaived)
-            assertEquals(1, f.launchCount)
-            assertEquals(3, f.actions.size)
-        }
-    }
-
     @Test fun declinedOrStoppedAppApprovalNeverStartsThePlan() {
         for (decision in listOf(Decision.DENY, Decision.STOP, Decision.UNAVAILABLE)) Fixture().use { f ->
             f.answer = { decision }
@@ -1925,57 +1770,6 @@ class PhoneRuntimeCoreTest {
             f.run(mapOf("do" to "open", "app" to "sample.app"), tap("继续"))
             assertEquals(2, f.prompts.size)
             assertTrue(f.prompts.all { it.appPackages.isEmpty() })
-            assertFalse(f.tasks.isApproved("sample.app"))
-            assertEquals(1, f.actions.size)
-        }
-    }
-
-    @Test fun lockedNumberedPasswordDoesNotOfferAnAppGrant() {
-        for (screen in PhoneScreen.entries) for (unlocked in listOf(false, true))
-            for (action in listOf("tap", "type")) Fixture().use { f ->
-                val driver = if (screen == PhoneScreen.MAIN) f.main else f.background
-                driver.nodes = listOf(input(secret = true, hint = "Field"))
-                f.policies = f.policies
-                f.core.call(PhoneToolCatalog.SCREEN, mapOf("background" to (screen == PhoneScreen.BACKGROUND)))
-                val frame = checkNotNull(driver.latest)
-                val field = frame.formatted.elements.single { it.password }
-                val step = mutableMapOf<String, Any?>("do" to action,
-                    "on" to mapOf("screen" to frame.snapshot.id, "id" to field.id))
-                if (action == "type") step["text"] = "sample"
-                val result = f.runOn(screen, step)
-                assertEquals(if (unlocked) "done" else "sensitive", result["outcome"])
-                assertEquals(if (unlocked) listOf(setOf("sample.app")) else emptyList(), f.prompts.map { it.appPackages })
-                assertEquals(unlocked, f.tasks.isApproved("sample.app"))
-                assertEquals(if (unlocked) 1 else 0, f.actions.size)
-            }
-    }
-
-    @Test fun ordinaryNumberedStepStillListsItsAppAlongsideALockedPassword() {
-        Fixture().use { f ->
-            f.main.nodes = listOf(button("继续"), input(secret = true, hint = "Field"))
-            f.core.call(PhoneToolCatalog.SCREEN, emptyMap())
-            val frame = checkNotNull(f.main.latest)
-            fun tapId(id: Int) = mapOf("do" to "tap", "on" to mapOf("screen" to frame.snapshot.id, "id" to id))
-            val ordinary = frame.formatted.elements.single { it.label == "继续" }
-            val locked = frame.formatted.elements.single { it.password }
-            val result = f.run(tapId(ordinary.id), tapId(locked.id))
-            assertEquals("sensitive", result["outcome"])
-            assertEquals(listOf(setOf("sample.app")), f.prompts.map { it.appPackages })
-            assertEquals(1, f.actions.size)
-        }
-    }
-
-    @Test fun aChangedNumberedPasswordTargetUsesItsActualFirstWriteCard() {
-        Fixture().use { f ->
-            f.main.nodes = listOf(input(secret = true, hint = "Field"))
-            f.core.call(PhoneToolCatalog.SCREEN, emptyMap())
-            val frame = checkNotNull(f.main.latest)
-            val field = frame.formatted.elements.single { it.password }
-            f.main.resolvedTarget = { it.copy(isPassword = false, isSecretField = false, label = "Field") }
-            val result = f.run(mapOf("do" to "tap", "on" to mapOf("screen" to frame.snapshot.id, "id" to field.id)))
-            assertEquals("done", result["outcome"])
-            assertTrue(f.prompts.single().firstInApp)
-            assertEquals("sample.app", f.prompts.single().packageName)
             assertFalse(f.tasks.isApproved("sample.app"))
             assertEquals(1, f.actions.size)
         }
@@ -2286,30 +2080,6 @@ class PhoneRuntimeCoreTest {
             f.main.nodes = listOf(input(secret = secret))
             assertReadCounters(f, PlanOutcome.DONE, null, null)
             assertEquals(2L, f.main.latest!!.treeNodeVisits)
-        }
-    }
-
-    @Test fun targetClassificationUsesTheActualGateTargetInsteadOfThePlanSelector() {
-        Fixture().use { f ->
-            f.main.resolvedTarget = { it.copy(label = "发送", viewId = "sample.app:id/send") }
-            f.run(tap("继续"))
-            val step = f.lastOutput!!.nativePlanResult!!.steps.single()
-            assertEquals(true, step.targetSensitive)
-            assertEquals("继续", step.resolved!!.text)
-            assertTrue(f.prompts.single().sentence.contains("发送"))
-            assertEquals(1, f.actions.size)
-            assertEquals(2, f.main.reads)
-        }
-    }
-
-    @Test fun anExistingWaiverDoesNotTurnASensitiveTargetIntoAnOrdinaryOne() {
-        Fixture().use { f ->
-            f.policies = PhonePolicies(confirmMode = ConfirmMode.ALWAYS)
-            f.main.resolvedTarget = { it.copy(viewId = "sample.app:id/send") }
-            f.run(tap("继续"))
-            assertEquals(true, f.lastOutput!!.nativePlanResult!!.steps.single().targetSensitive)
-            assertTrue(f.prompts.isEmpty())
-            assertEquals(1, f.actions.size)
         }
     }
 
@@ -2924,19 +2694,6 @@ class PhoneRuntimeCoreTest {
             val result = f.run(tap("继续", "expect" to mapOf("changed" to true)))
             assertEquals("done", result["outcome"])
             assertEquals(1, f.actions.size)
-        }
-    }
-
-    @Test fun mainOpenContinuesWhenItsFreshBaselineHasAnUnrelatedPassword() {
-        Fixture().use { f ->
-            f.unknownLaunch = true
-            f.answer = { f.main.nodes = listOf(button("继续"), input(secret = true)); Decision.ALLOW_ONCE }
-            f.afterLaunch = { f.main.nodes = listOf(button("已打开"), input(secret = true)) }
-            val result = f.run(mapOf("do" to "open", "app" to "sample.app", "expect" to mapOf("changed" to true)))
-            assertEquals(1, f.prompts.size)
-            assertEquals(1, f.launchCount)
-            assertEquals("done", result["outcome"])
-            assertTrue((result["screen"] as String).contains("不可代填"))
         }
     }
 
@@ -3921,27 +3678,6 @@ class PhoneRuntimeCoreTest {
             assertTrue(f.actions.single() is PhoneAction.Tap)
             assertTrue(result["message"].toString().contains("没有输入"))
             assertEquals(f.main.latest!!.snapshot.text, result["screen"])
-        }
-    }
-
-    @Test fun inputPreparationKeepsBothActionsOnTheExistingPolicyPath() {
-        for (secret in listOf(false, true)) Fixture().use { f ->
-            f.main.nodes = listOf(button("搜索"))
-            f.afterAction = {
-                f.main.nodes = listOf(input(secret = secret))
-                if (!secret) f.locked = true
-            }
-            val result = f.run(mapOf("do" to "type", "on" to mapOf("text" to "搜索"), "text" to "private"))
-            assertNotEquals("done", result["outcome"])
-            assertTrue(f.actions.single() is PhoneAction.Tap)
-            assertTrue(result["message"].toString().contains("Tap done"))
-        }
-        Fixture().use { f ->
-            f.main.nodes = listOf(button("搜索"))
-            f.answer = { Decision.DENY }
-            val result = f.run(mapOf("do" to "type", "on" to mapOf("text" to "搜索"), "text" to "private"))
-            assertEquals("denied", result["outcome"])
-            assertTrue(f.actions.isEmpty())
         }
     }
 

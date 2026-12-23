@@ -9,7 +9,7 @@ import org.junit.Test
 /** The turn's end as Dart reports it (`finishTask`): what it ends, and when it refuses. */
 class PhoneTasksFinishTest {
     private var now = 1_000L
-    private fun tasks() = PhoneTasks(clock = { now })
+    private fun tasks() = PhoneTasks(clock = { now }, idleMs = 30 * 60_000L, stopHoldMs = 30_000L)
 
     @Test fun theTurnsEndClosesTheRunningTask() {
         val t = tasks()

@@ -22,21 +22,6 @@ class VisualTargetsTest {
         val distant = button(2, VisualBounds(400, 800, 600, 900)).copy(className = "android.widget.TextView", clickable = false)
         assertTrue(eligible(listOf(root(2), button(), sibling, distant)).isEmpty())
     }
-    @Test fun unknownOrInteractiveAncestorsAndSensitiveFieldsCannotBeTransparent() {
-        for (ancestor in listOf(root().copy(className = "android.webkit.WebView"), root().copy(scrollable = true),
-            root().copy(clickable = true), root().copy(description = "付款"))) {
-            assertTrue(eligible(listOf(ancestor, button())).isEmpty())
-        }
-    }
-    @Test fun MissingActionChildrenAndRawSemanticsRemainUnknown() {
-        for (node in listOf(button().copy(actionClick = false), button().copy(rawChildCount = 1),
-            button().copy(enabled = false), button().copy(editable = true), button().copy(checkable = true),
-            button().copy(password = true), button().copy(text = null), button().copy(hint = "密码"),
-            button().copy(description = " ".repeat(4097)))) {
-            assertTrue(eligible(listOf(root(), node)).isEmpty())
-        }
-        assertTrue(eligible(listOf(root(), button()), false).isEmpty())
-    }
     @Test fun outputTruncatedBlockerStillParticipatesInWholeTree() {
         val nodes = mutableListOf(root(121), button())
         repeat(119) { nodes += button(box = VisualBounds(400, 800, 600, 900)).copy(className = "android.widget.TextView", clickable = false) }

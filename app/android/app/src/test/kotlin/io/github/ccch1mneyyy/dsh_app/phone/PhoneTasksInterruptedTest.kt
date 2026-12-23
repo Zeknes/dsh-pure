@@ -6,7 +6,7 @@ import org.junit.Test
 /** Stop-time facts, independent of whether a ticker delivered an active sample. */
 class PhoneTasksInterruptedTest {
     @Test fun activeStopReportsInterruptionEvenWhenTheLastDeliveredStateWasCold() {
-        val tasks = PhoneTasks(clock = { 1_000L })
+        val tasks = PhoneTasks(clock = { 1_000L }, stopHoldMs = 30_000L)
         val delivered = tasks.snapshot().toMap()
         tasks.begin()
         tasks.stop("screen off")
@@ -20,7 +20,7 @@ class PhoneTasksInterruptedTest {
 
     @Test fun coldAndIdleExplicitStopsHaveAHoldButDidNotInterruptATask() {
         var time = 0L
-        val tasks = PhoneTasks(clock = { time }, idleMs = 10)
+        val tasks = PhoneTasks(clock = { time }, idleMs = 10, stopHoldMs = 30_000L)
         tasks.stop("cold explicit stop")
         assertTrue(tasks.snapshot().stopped)
         assertFalse(tasks.snapshot().interrupted)
@@ -36,7 +36,7 @@ class PhoneTasksInterruptedTest {
     }
 
     @Test fun normalFinishThenImmediateStopDoesNotAdoptTheLastDeliveredActiveSample() {
-        val tasks = PhoneTasks(clock = { 1_000L })
+        val tasks = PhoneTasks(clock = { 1_000L }, stopHoldMs = 30_000L)
         tasks.begin()
         val delivered = tasks.snapshot()
         assertTrue(tasks.finish(delivered.id))
@@ -94,7 +94,7 @@ class PhoneTasksInterruptedTest {
             { assertNotNull(it.resumeForSnapshot(it.snapshot())) },
             { assertTrue(it.finish()) },
         )) {
-            val tasks = PhoneTasks(clock = { 1_000L })
+            val tasks = PhoneTasks(clock = { 1_000L }, stopHoldMs = 30_000L)
             val first = (tasks.begin() as PhoneTasks.Begin.Go).taskId
             tasks.stop("stop")
             assertTrue(tasks.snapshot().interrupted)
@@ -114,9 +114,9 @@ class PhoneTasksInterruptedTest {
 
     @Test fun pausedAndInFlightTasksRemainPubliclyActivePastTheIdleDeadline() {
         var time = 0L
-        val paused = PhoneTasks(clock = { time }, idleMs = 10)
+        val paused = PhoneTasks(clock = { time }, idleMs = 10, stopHoldMs = 30_000L)
         paused.begin(); paused.setPaused(true)
-        val running = PhoneTasks(clock = { time }, idleMs = 10)
+        val running = PhoneTasks(clock = { time }, idleMs = 10, stopHoldMs = 30_000L)
         val owner = (running.begin() as PhoneTasks.Begin.Go).owner
         running.callStarted()
         time = 11
@@ -139,7 +139,7 @@ class PhoneTasksInterruptedTest {
     }
 
     @Test fun oldCapturedStopIsHistoricalAndCannotChangeANewTasksCurrentBit() {
-        val tasks = PhoneTasks(clock = { 1_000L })
+        val tasks = PhoneTasks(clock = { 1_000L }, stopHoldMs = 30_000L)
         val old = (tasks.begin() as PhoneTasks.Begin.Go).owner
         val captured = tasks.stopForOwner(old, "stop")!!
         tasks.clearStop()

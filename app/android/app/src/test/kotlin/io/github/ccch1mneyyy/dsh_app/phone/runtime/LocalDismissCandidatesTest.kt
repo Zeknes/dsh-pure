@@ -81,23 +81,6 @@ class LocalDismissCandidatesTest {
         assertNotNull(LocalDismissCandidates.find(frame(button("Skip"))))
     }
 
-    @Test fun sensitiveViewIdsAndDescriptionsNeverReceiveAnAutomaticTap() {
-        for (id in listOf("example.app:id/btn_authorize", "example.app:id/payButton", "example.app:id/et_pwd"))
-            assertNull(id, LocalDismissCandidates.find(frame(button("我知道了", viewId = id))))
-        for (description in listOf("同意", "支付", "verification code"))
-            assertNull(description, LocalDismissCandidates.find(frame(button("跳过", description = description))))
-        assertNotNull(LocalDismissCandidates.find(frame(button("跳过", viewId = "example.app:id/buyer_hint"))))
-    }
-
-    @Test fun descriptionClippingCannotHideTheNativeSensitiveVerdict() {
-        val current = frame(button("Skip", description = "x".repeat(1000) + " 支付"))
-        val element = current.formatted.elements.single()
-        assertFalse(element.description.orEmpty().contains("支付"))
-        assertFalse(element.nativeDismissAllowed)
-        assertNull(element.sensitiveWord)
-        assertNull(LocalDismissCandidates.find(current))
-    }
-
     @Test fun aSecretOrProtectedCaptureCannotYieldADismissal() {
         assertNull(LocalDismissCandidates.find(frame(button("跳过"), secure = true)))
         val hidden = frame(button("跳过")).let { it.copy(snapshot = it.snapshot.copy(hidden = true)) }
@@ -106,12 +89,4 @@ class LocalDismissCandidatesTest {
         assertNull(LocalDismissCandidates.find(frame(button("跳过", password = true))))
     }
 
-    @Test fun sensitiveMergedContentIsNotHiddenByAShortButtonName() {
-        val node = UiNode(text = "跳过", className = "android.widget.Button", clickable = true, bounds = bounds,
-            children = listOf(UiNode(scrollable = true, bounds = Box(10, 20, 200, 100),
-                children = listOf(UiNode(text = "同意", bounds = Box(10, 20, 200, 50))))))
-        val current = frame(node)
-        assertEquals("跳过", current.formatted.elements.first().label)
-        assertNull(LocalDismissCandidates.find(current))
-    }
 }

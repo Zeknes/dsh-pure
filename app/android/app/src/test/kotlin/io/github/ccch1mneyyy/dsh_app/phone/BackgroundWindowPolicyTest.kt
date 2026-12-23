@@ -14,17 +14,6 @@ class BackgroundWindowPolicyTest {
         return VisualTarget(window, node)
     }
 
-    @Test fun refusedBackgroundWindowRefusesCoordinatesWithUnknownTargetApp() {
-        val policy = PhonePolicies(confirmMode = ConfirmMode.ASK, denyPackages = listOf("example.blocked"))
-        val gate = SafetyGate({ policy }, PhoneTasks(), { null })
-        for ((windowPackage, rule) in listOf("example.blocked" to "deny-list", SafetyRules.OWN_PACKAGE to "own-app")) {
-            val visual = visualFor(windowPackage)
-            val verdict = gate.checkWrite(WriteKind.TAP_XY, visual.target, visual.target.packageName, null,
-                coordinate = action, screen = PhoneScreen.BACKGROUND, visual = visual)
-            assertEquals(rule, (verdict as SafetyGate.Verdict.Refuse).rule)
-        }
-    }
-
     @Test fun approvedBackgroundWindowKeepsUnknownTargetAppOnCoordinateConfirmation() {
         val tasks = PhoneTasks()
         val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner

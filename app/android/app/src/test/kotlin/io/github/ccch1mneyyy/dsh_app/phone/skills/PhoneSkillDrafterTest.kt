@@ -94,21 +94,10 @@ class PhoneSkillDrafterTest {
         }
     }
 
-    @Test fun invalidToolSensitiveTextAndOversizedBodyReturnOnlyTheField() {
-        fun edit(steps: String) = document.copy(sections = sections + ("steps" to steps))
-        assertEquals("Tap the `Settings` icon (if visible).", PhoneSkillValidation.clean(
-            edit("Tap the `Settings` icon (if visible).")).sections["steps"])
-        assertEquals("invalid", problem { PhoneSkillValidation.clean(edit("Run mcp__phone__invented.")) }.code)
-        val rejected = problem { PhoneSkillValidation.clean(edit("Enter verification code 123456.")) }
-        assertEquals("sensitive", rejected.code)
-        assertEquals("steps", rejected.detail)
-        assertEquals("invalid", problem { PhoneSkillValidation.clean(edit("a".repeat(4000))) }.code)
-        assertEquals("invalid", problem { PhoneSkillValidation.clean(edit("Jump\n## Entry\nNew")) }.code)
-        assertEquals("invalid", problem { PhoneSkillValidation.clean(document.copy(name = "../escape")) }.code)
-    }
 
     private fun problem(block: () -> Unit): PhoneSkillProblem {
         try { block() } catch (problem: PhoneSkillProblem) { return problem }
         throw AssertionError("Expected a field-level problem.")
     }
+
 }

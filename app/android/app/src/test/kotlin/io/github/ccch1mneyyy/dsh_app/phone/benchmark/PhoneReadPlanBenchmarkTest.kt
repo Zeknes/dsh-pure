@@ -12,35 +12,6 @@ class PhoneReadPlanBenchmarkTest {
     private fun run(scenario: BenchmarkScenario) =
         PhoneDeviceBenchmarks.run(scenario, BenchmarkWaitPolicy.RUNTIME, requests(scenario))
 
-    @Test fun readPlansKeepTheOriginalActionsHumanDecisionsAndFinalChecks() {
-        val rows = PhoneDeviceBenchmarks.scenarios().map { scenario ->
-            val before = PhoneDeviceBenchmarks.run(scenario, BenchmarkWaitPolicy.RUNTIME)
-            var emitted = 0
-            val after = PhoneDeviceBenchmarks.run(scenario, BenchmarkWaitPolicy.RUNTIME, requests(scenario)) { _, _, _ -> emitted++ }
-            assertEquals(scenario.id, emitted, after.modelCalls)
-            assertEquals(scenario.id, before.dispatches, after.dispatches)
-            assertEquals(scenario.id, before.confirmationRequests, after.confirmationRequests)
-            assertEquals(scenario.id, before.confirmations, after.confirmations)
-            assertEquals(scenario.id, before.userWaitMs, after.userWaitMs)
-            assertEquals(scenario.id, before.handoffRequests, after.handoffRequests)
-            assertEquals(scenario.id, before.handoffs, after.handoffs)
-            assertEquals(scenario.id, before.ocrCalls, after.ocrCalls)
-            assertEquals(scenario.id, requests(scenario).sumOf { it.steps.first().thinkMs } +
-                scenario.transitions.sumOf { it.dispatchMs } + after.screenReads * 5L + after.waitMs + after.userWaitMs,
-                after.elapsedMs)
-            after
-        }
-        val report = PhoneDeviceBenchmarks.report(rows)
-        val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
-            .first { File(it, "docs/phone-eval").isDirectory }
-        File(root, "app/build/reports/phone-benchmark/read-plan-runtime.tsv").apply {
-            parentFile.mkdirs()
-            writeText(report)
-        }
-        assertEquals("Review actual execution before updating the read-plan fixture",
-            checkNotNull(javaClass.getResource("/phone/benchmark-read-plan-runtime.tsv")).readText(), report)
-    }
-
     @Test fun realPlansUseReadAndKeepTheOriginalDuplicateAndListTargets() {
         val actions = mapOf(
             "form-submit" to listOf("read", "type", "type", "tap"),

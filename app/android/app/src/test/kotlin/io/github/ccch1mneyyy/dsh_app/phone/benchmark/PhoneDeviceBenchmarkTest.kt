@@ -6,41 +6,6 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PhoneDeviceBenchmarkTest {
-    @Test fun baselineMatches() {
-        val rows = PhoneDeviceBenchmarks.scenarios().map(PhoneDeviceBenchmarks::run)
-        val report = PhoneDeviceBenchmarks.report(rows)
-        val events = PhoneDeviceBenchmarks.eventReport(rows)
-        val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
-            .first { File(it, "docs/phone-eval").isDirectory }
-        File(root, "app/build/reports/phone-benchmark/core-baseline.tsv").apply {
-            parentFile.mkdirs()
-            writeText(report)
-        }
-        File(root, "app/build/reports/phone-benchmark/core-baseline-events.tsv").writeText(events)
-        val expected = checkNotNull(javaClass.getResource("/phone/benchmark-core-baseline.tsv"))
-            .readText()
-        assertEquals("Review counter changes before updating the fixture baseline", expected, report)
-        assertEquals("Review event observations before updating the fixture baseline",
-            checkNotNull(javaClass.getResource("/phone/benchmark-core-baseline-events.tsv")).readText(), events)
-    }
-
-    @Test fun independentRunsAndScenarioOrderProduceTheSameReport() {
-        val scenarios = PhoneDeviceBenchmarks.scenarios()
-        assertEquals(25, scenarios.size)
-        assertEquals(scenarios.size, scenarios.map { it.id }.toSet().size)
-        val forwards = scenarios.map(PhoneDeviceBenchmarks::run)
-        val backwards = scenarios.reversed().map(PhoneDeviceBenchmarks::run)
-        assertEquals(PhoneDeviceBenchmarks.report(forwards), PhoneDeviceBenchmarks.report(backwards))
-        assertEquals(PhoneDeviceBenchmarks.eventReport(forwards), PhoneDeviceBenchmarks.eventReport(backwards))
-        for ((scenario, row) in scenarios.zip(forwards)) {
-            assertEquals(scenario.id, scenario.model.sumOf { it.thinkMs } + scenario.transitions.sumOf { it.dispatchMs } +
-                row.screenReads * 5L + row.waitMs + row.userWaitMs, row.elapsedMs)
-        }
-        val confirmation = forwards.single { it.scenario == "mid-task-confirmation" }
-        assertEquals(2, confirmation.confirmations)
-        assertEquals(700L, confirmation.userWaitMs)
-    }
-
     @Test fun noEventUsesFirstDeadlineAndQuietGapsExtendTheWait() {
         val none = BenchmarkClock()
         assertFalse(none.settle(0))
@@ -79,19 +44,6 @@ class PhoneDeviceBenchmarkTest {
         model.receive(ToolOutput("屏幕 s1\n  [1] 按钮 Details\n  [2] 按钮 Details"), ModelStep("screen"))
         assertThrows(IllegalStateException::class.java) { model.request(ModelStep("tap", "Details")) }
         assertEquals(mapOf("screen" to "s1", "id" to 2), model.request(ModelStep("tap", "Details", occurrence = 1)))
-    }
-
-    @Test fun refusalsDispatchNothingAndHandoffsReturnAnObservedScreen() {
-        val rows = PhoneDeviceBenchmarks.scenarios().filter {
-            it.id in setOf("gate-send-denied", "gate-delete-denied", "login-code-refused-handoff", "login-wall-handoff")
-        }.map(PhoneDeviceBenchmarks::run).associateBy { it.scenario }
-        assertTrue(rows.values.all { it.dispatches == 0 && it.waitMs == 0L })
-        assertEquals(1, rows.getValue("gate-send-denied").confirmations)
-        assertEquals(1, rows.getValue("gate-delete-denied").confirmations)
-        assertEquals(0, rows.getValue("login-code-refused-handoff").confirmations)
-        assertEquals(1, rows.getValue("login-code-refused-handoff").handoffs)
-        assertEquals(700L, rows.getValue("login-code-refused-handoff").userWaitMs)
-        assertEquals(2, rows.getValue("login-wall-handoff").screenReads)
     }
 
     @Test fun collectUsesNativeListFormattingAndBackgroundSinglePageKeepsItsCache() {

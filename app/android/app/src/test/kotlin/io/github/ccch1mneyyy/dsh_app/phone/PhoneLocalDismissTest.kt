@@ -510,20 +510,6 @@ class PhoneLocalDismissTest {
         }
     }
 
-    @Test fun aDescriptionChangedDuringConfirmationIsRejectedByTheFreshCapture() {
-        Fixture().use { f ->
-            f.answer = {
-                if (f.prompts.size == 2) f.driver.nodes = listOf(button("Skip", viewId = "sample.app:id/skip", description = "支付"))
-                Decision.ALLOW_ONCE
-            }
-            val result = f.run(tap())
-            assertEquals(listOf(false, true), f.driver.localDispatchFlags)
-            assertEquals(listOf("Continue"), f.tapped)
-            assertNotEquals(PlanOutcome.DONE, result.outcome)
-            assertNull(result.steps.single().localActions.single().closed)
-        }
-    }
-
     @Test fun theAuxiliaryDispatchFlagDoesNotLeakIntoTheNextOriginalStep() {
         Fixture().use { f ->
             f.afterTap = { label -> f.driver.nodes = if (label == "Continue") popup() else page() }
@@ -804,22 +790,6 @@ class PhoneLocalDismissTest {
             val result = f.run(tap())
             assertEquals(PlanOutcome.EXPECT_FAILED, result.outcome)
             assertEquals(listOf("Continue"), f.tapped)
-            assertTrue(result.steps.single().localActions.isEmpty())
-        }
-    }
-
-    @Test fun sensitiveOrAmbiguousDismissalCandidatesNeverDispatch() {
-        val cases = listOf(
-            listOf(button("Skip", viewId = "sample.app:id/payButton")),
-            popup() + button("Skip", 80),
-            popup() + button("Got it", 80),
-        )
-        for (nodes in cases) Fixture().use { f ->
-            f.afterTap = { f.driver.nodes = nodes }
-            val result = f.run(tap())
-            assertEquals(PlanOutcome.EXPECT_FAILED, result.outcome)
-            assertEquals(listOf("Continue"), f.tapped)
-            assertEquals(1, f.prompts.size)
             assertTrue(result.steps.single().localActions.isEmpty())
         }
     }

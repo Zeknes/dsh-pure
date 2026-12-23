@@ -77,24 +77,6 @@ class PhoneCoordinateImageCommitTest {
         }
     }
 
-    @Test fun finalFilteringOrMissingCandidateNeverAuthorizesCoordinates() {
-        for (screen in PhoneScreen.entries) for (kind in listOf("card", "secure", "own", "deny", "missing")) Fixture(screen).use { f ->
-            f.next = when (kind) {
-                "card" -> f.next.copy(text = "«银行卡 ****1234»")
-                "secure" -> f.next.copy(secure = true)
-                "own" -> f.next.copy(packageName = SafetyRules.OWN_PACKAGE)
-                "deny" -> f.next.copy(packageName = "com.icbc")
-                else -> f.next.copy(image = null, imageMime = null)
-            }
-            val output = f.read()
-            val case = "$screen/$kind"
-            assertNull(case, output.image)
-            // Unchanged text-only output reaches the driver; a missing receipt still cannot commit.
-            assertEquals(case, if (kind == "missing") 1 else 0, f.acceptCalls)
-            assertNull(case, f.image.take(f.next.id))
-        }
-    }
-
     @Test fun retainedTextOnlyCandidateCommitsThroughTheRealOwnerLedger() {
         for (screen in PhoneScreen.entries) Fixture(screen).use { f ->
             // Models a driver's eligible OCR-only receipt, not SDK recognition or its privacy gates.

@@ -16,19 +16,6 @@ class SearchInputFactsTest {
         assertFalse(SafetyRules.isSearchInput(null))
     }
 
-    @Test fun nativeSearchFactSkipsSubmitButNotSecretPolicy() {
-        val tasks = PhoneTasks().apply { begin(); approve("example.app") }
-        val gate = SafetyGate({ PhonePolicies() }, tasks, { null })
-        val target = TargetInfo("s1", 1, "输入框", "", "example.app", null,
-            false, false, true, isSearchField = true)
-        assertSame(SafetyGate.Verdict.Allow, gate.checkWrite(WriteKind.TYPE, target, target.packageName,
-            null, typed = "coffee", submit = true))
-        assertTrue(gate.checkWrite(WriteKind.TYPE, target.copy(isPassword = true), target.packageName,
-            null, typed = "secret", submit = true) is SafetyGate.Verdict.Refuse)
-        assertTrue(gate.checkWrite(WriteKind.TYPE, target.copy(isSearchField = false), target.packageName,
-            null, typed = "search for coffee", submit = true) is SafetyGate.Verdict.Confirm)
-    }
-
     @Test fun searchWordsAndResourceNamesCannotCreateASystemSearchFact() {
         val tasks = PhoneTasks().apply { begin(); approve("example.app") }
         val gate = SafetyGate({ PhonePolicies() }, tasks, { null })

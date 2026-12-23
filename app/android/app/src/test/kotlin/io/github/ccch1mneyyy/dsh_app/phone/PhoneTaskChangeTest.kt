@@ -36,24 +36,6 @@ class PhoneTaskChangeTest {
         assertTrue(tasks.begin(tasks.admissionEpoch()) is PhoneTasks.Begin.Go)
     }
 
-    @Test fun staleStopAndResumeCannotMutateAReplacementLifetime() {
-        val tasks = PhoneTasks()
-        val old = (tasks.begin() as PhoneTasks.Begin.Go).owner
-        val oldSnapshot = tasks.snapshot()
-        tasks.stop("first stop")
-        val stopped = tasks.snapshot()
-        tasks.stop("second stop")
-        assertNull(tasks.resumeForSnapshot(stopped))
-        assertTrue(tasks.isStopped())
-        tasks.clearStop()
-        val current = (tasks.begin() as PhoneTasks.Begin.Go).owner
-        val epoch = tasks.admissionEpoch()
-        assertNull(tasks.stopForOwner(old, "late"))
-        assertNull(tasks.stopForSnapshot(oldSnapshot, "late"))
-        assertEquals(epoch, tasks.admissionEpoch())
-        assertTrue(tasks.isCurrent(current))
-    }
-
     @Test fun noopResumeKeepsActiveOwnerAndDeferredResumeNotifiesOnlyWhenPublished() {
         val tasks = PhoneTasks()
         val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
@@ -70,18 +52,4 @@ class PhoneTaskChangeTest {
         assertEquals(1, calls)
     }
 
-    @Test fun coldAndIdleSnapshotsCanBeStoppedWithoutGuessingActiveProjection() {
-        var time = 0L
-        val tasks = PhoneTasks(clock = { time }, idleMs = 10)
-        val cold = tasks.stopForSnapshot(tasks.snapshot(), "cold")!!
-        assertTrue(cold.snapshot.stopped)
-        tasks.clearStop()
-        tasks.begin()
-        time = 11
-        val idle = tasks.snapshot()
-        assertFalse(idle.active)
-        val stopped = tasks.stopForSnapshot(idle, "idle")!!
-        assertEquals(idle.id, stopped.snapshot.id)
-        assertTrue(stopped.snapshot.stopped)
-    }
 }

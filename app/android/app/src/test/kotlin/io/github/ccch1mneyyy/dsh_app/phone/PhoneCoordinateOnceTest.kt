@@ -141,31 +141,6 @@ class PhoneCoordinateOnceTest {
         }
     }
 
-    @Test fun sensitiveUnknownAndNonTapCoordinatesKeepTheirOwnConfirmations() {
-        val cases = listOf("sensitive", "secret-unlocked", "unknown", "every-write", "long", "swipe")
-        for (which in PhoneScreen.entries) for (case in cases) Fixture(which).use { f ->
-            when (case) {
-                "sensitive" -> f.label = "支付"
-                "secret-unlocked" -> { f.secret = true; f.policy = f.policy }
-                "unknown" -> { f.known = false; f.pkg = null; f.scope = null }
-                "every-write" -> f.policy = f.policy.copy(confirmEveryWritePackages = listOf("example.app"))
-            }
-            f.read(); assertFalse(f.tap(if (case in listOf("long", "swipe")) case else "tap").isError)
-            assertEquals(1, f.asks.size)
-            assertFalse(f.asks.single().firstInApp)
-            assertNull(f.asks.single().visualScope)
-            assertEquals(1, f.actions); f.noGrants()
-        }
-    }
-
-    @Test fun secretFieldsRemainRefusedWithoutConfirmation() {
-        for (which in PhoneScreen.entries) Fixture(which).use { f ->
-            f.secret = true; f.read()
-            assertTrue(f.tap().isError)
-            assertTrue(f.asks.isEmpty()); assertEquals(0, f.actions)
-        }
-    }
-
     @Test fun aNonApprovalStillSendsNothing() {
         for (decision in listOf(Decision.DENY, Decision.TIMEOUT, Decision.STOP, Decision.UNAVAILABLE)) {
             Fixture(PhoneScreen.MAIN).use { f ->

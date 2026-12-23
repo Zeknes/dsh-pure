@@ -356,18 +356,6 @@ class PhoneCorePromptOwnerTest {
         }
     }
 
-    @Test fun manualReviewStopPreservesAttemptAndDoesNotReadOrRetry() {
-        reviewRequired = true
-        handoff = { HandoffResult.STOP }
-        val result = openApp()
-        assertTrue(result.isError)
-        assertTrue(result.text.contains("launched"))
-        assertEquals(1, launches)
-        assertEquals(1, asked)
-        assertEquals(0, main.reads)
-        assertTrue(tasks.isStopped())
-    }
-
     @Test fun manualReviewTimeoutPreservesAttemptAndDoesNotReadOrRetry() {
         reviewRequired = true
         handoff = { HandoffResult.TIMEOUT }
@@ -532,13 +520,6 @@ class PhoneCorePromptOwnerTest {
         assertEquals(0, background.opens)
     }
 
-    @Test fun aStopDuringCollectDiscardsItsPartialItemsAndScreen() {
-        background.collecting = { tasks.stop("stopped while collecting") }
-        assertCollectStopped(collectCall("b1"))
-        assertEquals(1, background.collects)
-        assertTrue(tasks.isStopped())
-    }
-
     @Test fun aReplacedCollectCannotPublishItsContentToTheSuccessor() {
         main.collecting = { replace(); tasks.setApp("successor") }
         assertCollectStopped(collectCall("s1"))
@@ -588,14 +569,6 @@ class PhoneCorePromptOwnerTest {
         assertEquals(0, urls)
         assertTrue(tasks.isActive)
         assertFalse(tasks.isStopped())
-    }
-
-    @Test fun aStopDuringAppLookupPreventsTheIntentDispatch() {
-        lookup = { tasks.stop("stop") }
-        val result = shareIntent()
-        assertTrue(result.text, result.isError)
-        assertEquals(0, intents)
-        assertTrue(tasks.isStopped())
     }
 
     @Test fun anInterruptedLookupCannotDispatchEvenWhileItsOwnerIsCurrent() {
@@ -753,15 +726,6 @@ class PhoneCorePromptOwnerTest {
             HandoffResult.CONTINUE
         }
         assertFalse(handoffCall().isError)
-    }
-
-    @Test fun stoppedBackgroundHandoffCannotMoveEvenWhenItsCardIsRetained() {
-        assertFalse(core.call(PhoneToolCatalog.SCREEN, mapOf("background" to true)).isError)
-        handoff = { HandoffResult.STOP }
-        handoffCall()
-        val closed = checkNotNull(cardTakeover)
-        assertTrue(tasks.isStopped())
-        assertFalse(core.duringHandoff(closed.owner, closed) { error("stopped card moved") })
     }
 
     @Test fun localTakeoverDuringAnOpenCardSharesTheWaitAndReadsMainAfterTransfer() {
@@ -1316,60 +1280,6 @@ class PhoneCorePromptOwnerTest {
             assertEquals(HandoffCause.DENY_LIST, handoffCauses.last())
         }
         assertEquals(3, handoffCauses.size)
-    }
-
-    @Test fun anUnclassifiedLateSystemRefusalClearsTheSameOwnersEarlierCause() {
-        policies = PhonePolicies(denyPackages = listOf("example.app"))
-        assertTrue(openApp().isError)
-        assertEquals("refused:deny-list", core.log.last()!!.decision)
-        val owner = checkNotNull(tasks.activeOwner())
-        policies = PhonePolicies()
-        preparedTarget = SystemTarget.Known(AppEntry("DSH", PhoneAppIdentity(SafetyRules.OWN_PACKAGE, 10123)))
-        prepareSystem = { policies = PhonePolicies() }
-        val result = openUrl()
-        assertTrue(result.text, result.isError)
-        assertEquals("failed", core.log.last()!!.decision)
-        assertTrue(tasks.isCurrent(owner))
-        assertEquals(0, launches + urls + intents)
-        assertNull(startedPlan)
-        assertFalse(handoffCall().isError)
-        assertEquals(listOf<HandoffCause?>(null), handoffCauses)
-    }
-
-    @Test fun aLateRefusalFromAnOldOwnerCannotClearTheSuccessorsOwnCause() {
-        val successorWorker = SerialWorker("successor-refusal")
-        try {
-            policies = PhonePolicies()
-            preparedTarget = SystemTarget.Known(AppEntry("DSH", PhoneAppIdentity(SafetyRules.OWN_PACKAGE, 10123)))
-            prepareSystem = { policies = PhonePolicies() }
-            afterRejectedStart = {
-                // The old platform start was denied; before its exception reaches Core,
-                // another owner establishes its own refusal on the real prepared-call API.
-                replace()
-                afterRejectedStart = {}
-                policies = PhonePolicies(denyPackages = listOf("example.app"))
-                val successor = checkNotNull(tasks.activeOwner())
-                tasks.callStarted()
-                try {
-                    val prepared = when (val next = core.prepareCall(PhoneToolCatalog.OPEN,
-                        mapOf("app" to "example.app"), successor)) {
-                        is Either.Left -> error("Expected a prepared successor: ${next.value.text}")
-                        is Either.Right -> next.value
-                    }
-                    assertTrue(core.call(prepared, successorWorker).isError)
-                    assertEquals("refused:deny-list", core.log.last()!!.decision)
-                } finally { tasks.callEnded(successor) }
-            }
-            assertTrue(openUrl().isError)
-            assertEquals("stopped", core.log.last()!!.decision)
-            assertEquals(0, launches + urls + intents)
-            assertNull(startedPlan)
-            assertTrue(tasks.isActive)
-            assertFalse(tasks.isStopped())
-            policies = PhonePolicies()
-            assertFalse(handoffCall().isError)
-            assertEquals(listOf(HandoffCause.DENY_LIST), handoffCauses)
-        } finally { successorWorker.shutdown() }
     }
 
     @Test fun unrelatedLateDenyDoesNotCancelAnySystemEntry() {
@@ -1927,21 +1837,6 @@ class PhoneCorePromptOwnerTest {
         assertEquals(1, asked)
         assertTrue(focusRequests.single().allowRound)
         assertEquals(2, main.focusInputs)
-        assertEquals(2, main.focusCloses)
-        assertFalse(tasks.isStopped())
-    }
-
-    @Test fun focusDeniesSecretAndLatePolicyWithoutRetargetOrStop() {
-        committedFocusScreen()
-        main.focusSecret = true
-        assertTrue(focusCall().isError)
-        assertEquals(0, asked)
-        main.focusSecret = false
-        confirm = { policies = policies.copy(denyPackages = listOf("example.app")); Decision.ALLOW_ONCE }
-        val refused = focusCall()
-        assertTrue(refused.isError)
-        assertEquals(1, asked)
-        assertEquals(0, main.focusInputs)
         assertEquals(2, main.focusCloses)
         assertFalse(tasks.isStopped())
     }

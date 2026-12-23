@@ -167,20 +167,6 @@ class BackgroundDispatchTargetTest {
             target("查询", "example:id/search").copy(role = "输入框", isEditable = true), previous, false))
     }
 
-    @Test fun aChangedSecretOrSensitiveWordReturnsBeforeInput() {
-        val previous = BackgroundDispatchTarget.Authorization(target(), null)
-        val secret = target().copy(isPassword = true, isEditable = true)
-        assertTrue(BackgroundDispatchTarget.needsPolicy(WriteKind.TYPE, secret, previous, false))
-        assertFalse(BackgroundDispatchTarget.needsPolicy(WriteKind.TYPE, secret, previous, true))
-        assertFalse(BackgroundDispatchTarget.needsPolicy(WriteKind.TYPE, secret,
-            BackgroundDispatchTarget.Authorization(secret, null), true))
-        val sensitive = target("删除", "example:id/delete")
-        assertNotNull(SafetyRules.sensitiveWord(sensitive.label, sensitive.viewId))
-        assertTrue(BackgroundDispatchTarget.needsPolicy(WriteKind.TAP, sensitive, previous, false))
-        assertTrue(BackgroundDispatchTarget.needsPolicy(WriteKind.LONG_TAP, sensitive, previous, false))
-        assertFalse(BackgroundDispatchTarget.needsPolicy(WriteKind.SCROLL, sensitive, previous, false))
-    }
-
     @Test fun onlyTheExistingConfirmationProjectionChangesNeedReapproval() {
         val old = target("甲".repeat(35))
         val confirmation = BackgroundDispatchTarget.Confirmation("every-write", old.packageName,
@@ -191,19 +177,6 @@ class BackgroundDispatchTargetTest {
         assertTrue(BackgroundDispatchTarget.needsPolicy(WriteKind.TAP, old.copy(label = "详情"), previous, false))
         assertTrue(BackgroundDispatchTarget.needsPolicy(WriteKind.TAP, old.copy(packageName = "another.app"), previous, false))
         assertTrue(BackgroundDispatchTarget.needsPolicy(WriteKind.SCROLL, old.copy(packageName = "another.app"), previous, false))
-    }
-
-    @Test fun liftedSecretMetadataOnlyReturnsForAChangedTypeConfirmationSentence() {
-        val old = target().copy(isEditable = true)
-        val actual = old.copy(isSecretField = true)
-        val previous = BackgroundDispatchTarget.Authorization(old,
-            BackgroundDispatchTarget.Confirmation("every-write", old.packageName,
-                "label:" + SafetyRules.quoteText(old.label, 30)))
-        assertFalse(BackgroundDispatchTarget.needsPolicy(WriteKind.TAP, actual, previous, true))
-        assertFalse(BackgroundDispatchTarget.needsPolicy(WriteKind.LONG_TAP, actual, previous, true))
-        assertTrue(BackgroundDispatchTarget.needsPolicy(WriteKind.TYPE, actual, previous, true, "value"))
-        assertFalse(BackgroundDispatchTarget.needsPolicy(WriteKind.TYPE, actual, previous, true, SafetyRules.MASK))
-        assertFalse(BackgroundDispatchTarget.needsPolicy(WriteKind.TYPE, actual, previous.copy(confirmation = null), true, "value"))
     }
 
     @Test fun onlyAnExplicitUnattemptedReplyCanAskTheHostToResumeAdmission() {

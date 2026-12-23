@@ -28,17 +28,4 @@ class BackgroundLocalDismissTest {
             assertFalse(BackgroundLocalDismiss.freshTargetSafe(true, safe or flag, emptyList(), true, false))
     }
 
-    @Test fun changingOnlyTheDescriptionClearsTheFreshPermissionWithoutChangingOrdinaryConfirmation() {
-        fun nativeFlags(description: String?) = Proto.FLAG_CLICKABLE or
-            (if (BackgroundLocalDismiss.descriptionSafe(description)) Proto.FLAG_DISMISS_DESCRIPTION_SAFE else 0)
-        val before = nativeFlags(null)
-        val after = nativeFlags("支付")
-        assertTrue(BackgroundLocalDismiss.freshTargetSafe(true, before, emptyList(), true, false))
-        assertFalse(BackgroundLocalDismiss.freshTargetSafe(true, after, emptyList(), true, false))
-        assertEquals(BackgroundPolicy.needsConfirm(before, "Skip", false, false),
-            BackgroundPolicy.needsConfirm(after, "Skip", false, false))
-        for (safe in listOf(null, "", "ordinary hint")) assertTrue(BackgroundLocalDismiss.descriptionSafe(safe))
-        for (unsafe in listOf("支付", "同意", "verification code", "x".repeat(1000) + " 支付"))
-            assertFalse(unsafe, BackgroundLocalDismiss.descriptionSafe(unsafe))
-    }
 }

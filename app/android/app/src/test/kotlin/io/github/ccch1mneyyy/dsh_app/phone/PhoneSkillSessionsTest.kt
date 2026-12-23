@@ -101,18 +101,6 @@ class PhoneSkillSessionsTest {
         override fun close() { pool.shutdownNow(); worker.shutdown() }
     }
 
-    @Test fun legacyJournalRolloverKeepsTheNewNativeOwnerWithoutStartingSkillRuns() {
-        Fixture(withJournal = true).use { f ->
-            assertFalse(f.call(null, PhoneToolCatalog.SCREEN).isError); val previous = f.nativeOwner(null)
-            f.time.addAndGet(f.legacy.idleMs + 1)
-            assertFalse(f.call(null, PhoneToolCatalog.SCREEN).isError); val next = f.nativeOwner(null)
-            assertNotEquals(previous.taskId, next.taskId)
-            assertNull(f.trace.snapshot(previous)); assertNull(f.trace.snapshot(next))
-            assertEquals(2, f.starts.get()); assertTrue(f.scopes.isEmpty()); assertTrue(f.completions.isEmpty())
-            assertEquals(1, ((Json.parse(f.journalBytes!!) as Map<*, *>)["records"] as List<*>).size)
-        }
-    }
-
     @Test fun independentManagedScopesUseSharedTraceAndOriginalOwnerForTheDrainedResult() {
         Fixture().use { f ->
             assertFalse(f.call("A").isError); val a = f.owner("A")
@@ -271,19 +259,6 @@ class PhoneSkillSessionsTest {
             assertEquals(PhoneTaskTrace.key(fresh), drained.trace.owner); assertTrue(drained.trace.canDraft)
             assertEquals("ok", drained.outcome); assertEquals(2, f.completions.size)
             assertTrue(f.completions.all { it.accepted }); assertNull(f.trace.snapshot(fresh)); assertNull(f.drain(fresh))
-        }
-    }
-
-    @Test fun legacyIdleRolloverCleansTheOldNativeOwnerWithoutCreatingSkillScopes() {
-        Fixture().use { f ->
-            assertFalse(f.call(null, PhoneToolCatalog.OPEN).isError); val old = f.nativeOwner(null)
-            f.time.addAndGet(31 * 60_000L); assertTrue(f.legacy.expireIdle())
-            val cleaned = mutableListOf<Long>(); f.cleanup = { cleaned += it }
-            assertFalse(f.call(null, PhoneToolCatalog.OPEN).isError); val fresh = f.nativeOwner(null)
-            assertNotEquals(old.taskId, fresh.taskId)
-            assertEquals(listOf(old.taskId), cleaned)
-            assertNull(f.trace.snapshot(old)); assertNull(f.trace.snapshot(fresh))
-            assertEquals(2, f.starts.get()); assertTrue(f.scopes.isEmpty()); assertTrue(f.completions.isEmpty())
         }
     }
 

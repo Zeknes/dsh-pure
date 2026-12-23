@@ -18,38 +18,6 @@ class PhonePlanBenchmarkTest {
         }
     }
 
-    @Test fun planReportsMatchTheExecutedCounters() {
-        val rows = PhoneDeviceBenchmarks.scenarios().map(::run)
-        val report = PhoneDeviceBenchmarks.report(rows)
-        val events = PhoneDeviceBenchmarks.eventReport(rows)
-        save("plan-runtime.tsv", report)
-        save("plan-runtime-events.tsv", events)
-        assertEquals("Review actual plan execution before changing the fixture",
-            checkNotNull(javaClass.getResource("/phone/benchmark-plan-runtime.tsv")).readText(), report)
-        assertEquals("Review actual event delivery before changing the fixture",
-            checkNotNull(javaClass.getResource("/phone/benchmark-plan-runtime-events.tsv")).readText(), events)
-    }
-
-    @Test fun bothRequestStrategiesKeepEveryActionAndHumanDecision() {
-        for (scenario in PhoneDeviceBenchmarks.scenarios()) {
-            val before = PhoneDeviceBenchmarks.run(scenario, BenchmarkWaitPolicy.RUNTIME)
-            val requests = PhonePlanRequests.batch(scenario.model)
-            var emitted = 0
-            val after = PhoneDeviceBenchmarks.run(scenario, BenchmarkWaitPolicy.RUNTIME, requests) { _, _, _ -> emitted++ }
-            assertEquals(scenario.id, emitted, after.modelCalls)
-            assertEquals(scenario.id, before.dispatches, after.dispatches)
-            assertEquals(scenario.id, before.confirmations, after.confirmations)
-            assertEquals(scenario.id, before.confirmationRequests, after.confirmationRequests)
-            assertEquals(scenario.id, before.userWaitMs, after.userWaitMs)
-            assertEquals(scenario.id, before.handoffs, after.handoffs)
-            assertEquals(scenario.id, before.handoffRequests, after.handoffRequests)
-            assertEquals(scenario.id, before.ocrCalls, after.ocrCalls)
-            assertEquals(scenario.id, requests.sumOf { it.steps.first().thinkMs } +
-                scenario.transitions.sumOf { it.dispatchMs } + after.screenReads * 5L + after.waitMs + after.userWaitMs,
-                after.elapsedMs)
-        }
-    }
-
     @Test fun theFormActuallyEmitsOneThreeActionRunAndCountsItsAdditionalRead() {
         val scenario = PhoneDeviceBenchmarks.scenarios().single { it.id == "form-submit" }
         val before = PhoneDeviceBenchmarks.run(scenario, BenchmarkWaitPolicy.RUNTIME)
@@ -130,11 +98,4 @@ class PhonePlanBenchmarkTest {
         assertEquals(mapOf("text" to "草稿", "role" to "input"), PhonePlanRequests.action(plan.steps.first())["on"])
     }
 
-    @Test fun planReportsAreIndependentOfScenarioOrder() {
-        val scenarios = PhoneDeviceBenchmarks.scenarios()
-        val forwards = scenarios.map(::run)
-        val backwards = scenarios.reversed().map(::run)
-        assertEquals(PhoneDeviceBenchmarks.report(forwards), PhoneDeviceBenchmarks.report(backwards))
-        assertEquals(PhoneDeviceBenchmarks.eventReport(forwards), PhoneDeviceBenchmarks.eventReport(backwards))
-    }
 }

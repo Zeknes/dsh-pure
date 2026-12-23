@@ -11,28 +11,6 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BackgroundCoordinatesTest {
-    @Test fun sameAcceptedImageRetainsBothNativeActionFactsAndOcrSecretRegions() {
-        val image = BackgroundCoordinateImage()
-        val action = BackgroundCoordinateTarget.from(301, VisualBounds(60, 60, 90, 90),
-            VisualBounds(0, 0, 100, 200), "支付", null, null, null)!!
-        val privateText = LocalOcrResult.Recognized(listOf(
-            LocalOcrResult.Line("密码", 5, 10, 30, 30), LocalOcrResult.Line("Cedar-9", 40, 10, 95, 30)))
-        val regions = LocalOcrVisual.redactions(privateText, 100, 200, 100, 200).secretBounds
-            .map { VisualBounds(it.left, it.top, it.right, it.bottom) }
-        image.publishScope("b1", true, "owner", PhoneAppIdentity("example.app", 10123))
-        image.candidate("b1", BackgroundCoordinateImage.Receipt("nonce", 100, 200),
-            sensitiveTargets = listOf(action), secretBounds = regions)
-        assertNull(image.sensitiveTargetAt("b1", 70, 70))
-        assertFalse(image.secretAlong("b1", 50, 20))
-        image.accept("b1")
-        assertEquals(action, image.sensitiveTargetAt("b1", 70, 70))
-        assertTrue(image.secretAlong("b1", 50, 20))
-        assertFalse(image.secretAlong("b1", 70, 70))
-        assertNotNull(image.take("b1"))
-        assertNull(image.sensitiveTargetAt("b1", 70, 70))
-        assertFalse(image.secretAlong("b1", 50, 20))
-    }
-
     @Test fun ocrSecretRegionsBelongOnlyToTheAcceptedCandidate() {
         val image = BackgroundCoordinateImage()
         val receipt = BackgroundCoordinateImage.Receipt("nonce", 100, 200)

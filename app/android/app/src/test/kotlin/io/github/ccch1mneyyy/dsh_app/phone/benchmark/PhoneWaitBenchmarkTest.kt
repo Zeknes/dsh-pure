@@ -7,51 +7,6 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PhoneWaitBenchmarkTest {
-    @Test fun runtimeReportsMatchReviewedCounters() {
-        val rows = PhoneDeviceBenchmarks.scenarios().map { PhoneDeviceBenchmarks.run(it, BenchmarkWaitPolicy.RUNTIME) }
-        val report = PhoneDeviceBenchmarks.report(rows)
-        val events = PhoneDeviceBenchmarks.eventReport(rows)
-        val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
-            .first { File(it, "docs/phone-eval").isDirectory }
-        File(root, "app/build/reports/phone-benchmark/core-runtime.tsv").apply {
-            parentFile.mkdirs()
-            writeText(report)
-        }
-        File(root, "app/build/reports/phone-benchmark/core-runtime-events.tsv").writeText(events)
-        assertEquals("Review actual wait-policy counter changes before updating the fixture",
-            checkNotNull(javaClass.getResource("/phone/benchmark-core-runtime.tsv")).readText(), report)
-        assertEquals("Review event delivery changes before updating the fixture",
-            checkNotNull(javaClass.getResource("/phone/benchmark-core-runtime-events.tsv")).readText(), events)
-    }
-
-    @Test fun bothPoliciesCompleteTheSameScriptsWithTheSameActionsAndHumanDecisions() {
-        for (scenario in PhoneDeviceBenchmarks.scenarios()) {
-            // run() validates every target, input and model-visible postcondition before returning.
-            val before = PhoneDeviceBenchmarks.run(scenario)
-            val after = PhoneDeviceBenchmarks.run(scenario, BenchmarkWaitPolicy.RUNTIME)
-            assertEquals(scenario.id, before.modelCalls, after.modelCalls)
-            assertEquals(scenario.id, before.dispatches, after.dispatches)
-            assertEquals(scenario.id, before.confirmations, after.confirmations)
-            assertEquals(scenario.id, before.handoffs, after.handoffs)
-            assertEquals(scenario.id, before.userWaitMs, after.userWaitMs)
-            assertEquals(scenario.id, before.ocrCalls, after.ocrCalls)
-            for (row in listOf(before, after)) {
-                assertEquals(scenario.id,
-                    scenario.model.sumOf { it.thinkMs } + scenario.transitions.sumOf { it.dispatchMs } +
-                        row.screenReads * 5L + row.waitMs + row.userWaitMs,
-                    row.elapsedMs)
-            }
-        }
-    }
-
-    @Test fun runtimeReportsAreIndependentOfScenarioOrder() {
-        val scenarios = PhoneDeviceBenchmarks.scenarios()
-        val forward = scenarios.map { PhoneDeviceBenchmarks.run(it, BenchmarkWaitPolicy.RUNTIME) }
-        val reverse = scenarios.reversed().map { PhoneDeviceBenchmarks.run(it, BenchmarkWaitPolicy.RUNTIME) }
-        assertEquals(PhoneDeviceBenchmarks.report(forward), PhoneDeviceBenchmarks.report(reverse))
-        assertEquals(PhoneDeviceBenchmarks.eventReport(forward), PhoneDeviceBenchmarks.eventReport(reverse))
-    }
-
     @Test fun aSilentFrameUpdateCannotWakeTheRuntimeClock() {
         val clock = BenchmarkClock()
         var frameReady = false

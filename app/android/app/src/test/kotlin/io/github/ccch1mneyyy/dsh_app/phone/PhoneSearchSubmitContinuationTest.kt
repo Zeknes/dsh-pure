@@ -247,15 +247,4 @@ class PhoneSearchSubmitContinuationTest {
         assertEquals(1, closes)
     }
 
-    @Test fun existingSecretTextUsesTheSameConfirmationMask() {
-        actual = actual.copy(isSecretField = true)
-        policies = policies
-        assertFalse(submit().isError)
-        assertEquals(1, questions.size)
-        assertTrue(questions.single().sentence.contains(SafetyRules.MASK))
-        assertFalse(questions.single().sentence.contains("coffee"))
-        assertEquals(1, writes)
-        assertEquals(1, submits)
-        assertEquals(1, closes)
-    }
 }

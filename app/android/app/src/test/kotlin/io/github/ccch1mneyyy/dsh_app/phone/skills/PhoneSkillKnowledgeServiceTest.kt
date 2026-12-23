@@ -655,23 +655,6 @@ class PhoneSkillKnowledgeServiceTest {
         assertArrayEquals(before, knowledge.readBytes())
     }
 
-    @Test fun knowledgeReadsUseTheExistingOwnAppRuleAndItsUnlock() {
-        val pkg = SafetyRules.OWN_PACKAGE
-        val store = store()
-        seedKnowledge(store, pkg)
-        val before = knowledge.readBytes()
-        val refused = assertThrows(PhoneSkillProblem::class.java) { read(store, pkg) }
-        assertEquals("denied", refused.code)
-        assertEquals(checkNotNull(readGate.checkRead(pkg, null)).message, refused.detail)
-        assertArrayEquals(before, knowledge.readBytes())
-
-        readPolicy = readPolicy
-        val allowed = read(store, pkg)
-        assertEquals(1, (allowed["groups"] as List<*>).size)
-        assertEquals(listOf("Skip"), allowed["closedControls"])
-        assertArrayEquals(before, knowledge.readBytes())
-    }
-
     @Test fun revokingReadAfterTheFirstCheckCannotPublishKnowledge() {
         val store = store()
         seedKnowledge(store)

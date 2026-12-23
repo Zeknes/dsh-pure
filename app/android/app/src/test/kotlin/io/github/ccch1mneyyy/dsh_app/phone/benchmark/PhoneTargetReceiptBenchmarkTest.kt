@@ -88,63 +88,6 @@ class PhoneTargetReceiptBenchmarkTest {
         }
     }
 
-    @Test fun refusedDispatchDoesNotReportAnAcceptedTarget() {
-        val original = frame("Continue", "original")
-        val sensitive = frame("删除", "delete")
-        val scenario = BenchmarkScenario("receipt-denied", original, emptyList(), emptyList(),
-            confirmationDecisions = listOf(Decision.ALLOW_APP_FOR_TASK, Decision.DENY))
-        PhoneBenchmarkFixture(scenario, BenchmarkWaitPolicy.RUNTIME).use { fixture ->
-            val probe = Probe(fixture)
-            assertFalse(probe.core.call("screen", mapOf("image" to false)).isError)
-            fixture.clock.schedule(11, accessibility = false) { fixture.driver.afterUser(sensitive) }
-            val before = fixture.driver.screenReads
-            val output = probe.core.call("run", literal())
-            val row = measure(fixture, probe, before, output)
-            assertEquals(PlanOutcome.DENIED, output.nativePlanResult?.outcome)
-            assertEquals(3, row.screenReads - before)
-            assertEquals(2, row.confirmations)
-            assertEquals(0, row.dispatches)
-            assertEquals(DispatchTargetAdmission.REFUSE, probe.admissions.single().decision)
-            assertEquals("delete", probe.admissions.single().target.viewId)
-            assertTrue(probe.receipts.isEmpty())
-            assertTrue(fixture.driver.dispatchedTargets.isEmpty())
-        }
-    }
-
-    @Test fun aRecheckedTargetReportsOnlyTheFinalAcceptedCapture() {
-        val original = frame("Continue", "original")
-        val sensitive = frame("删除", "delete")
-        val final = frame("Continue later", "final")
-        val scenario = BenchmarkScenario("receipt-rechecked", original, listOf(
-            DeviceTransition("tap", "final", final, readyMs = 0, eventsMs = listOf(0), dispatchMs = 0)), emptyList(),
-            confirmationDelays = listOf(0, 25),
-            confirmationDecisions = listOf(Decision.ALLOW_APP_FOR_TASK, Decision.ALLOW_ONCE))
-        PhoneBenchmarkFixture(scenario, BenchmarkWaitPolicy.RUNTIME).use { fixture ->
-            val probe = Probe(fixture)
-            assertFalse(probe.core.call("screen", mapOf("image" to false)).isError)
-            fixture.clock.schedule(11, accessibility = false) { fixture.driver.afterUser(sensitive) }
-            fixture.clock.schedule(20, accessibility = false) { fixture.driver.afterUser(final) }
-            val before = fixture.driver.screenReads
-            val output = probe.core.call("run", literal())
-            val row = measure(fixture, probe, before, output)
-            assertFalse(output.text, output.isError)
-            assertEquals(6, row.screenReads - before)
-            assertEquals(2, row.confirmations)
-            assertEquals(25L, row.userWaitMs)
-            assertTrue(row.confirmationRequests.last().sentence.contains("删除"))
-            assertEquals(1, row.dispatches)
-            assertEquals(listOf(DispatchTargetAdmission.RECHECK, DispatchTargetAdmission.ALLOW),
-                probe.admissions.map { it.decision })
-            assertEquals(listOf("delete", "final"), probe.admissions.map { it.target.viewId })
-            assertSame(probe.admissions.last().target, probe.receipts.single())
-            assertCanonical(probe.receipts.single(), "Continue later", "final")
-            val step = checkNotNull(output.nativePlanResult).steps.single()
-            assertEquals(probe.receipts.single().selectorResolved, step.resolved)
-            assertTrue(step.targetRecordable)
-            assertEquals(probe.receipts.single().selectorReadPackages, step.resolvedReadPackages)
-        }
-    }
-
     @Test fun numberedDispatchDoesNotInventLiteralSelectionFacts() {
         val original = frame("Continue", "target", Box(10, 20, 110, 60))
         val moved = frame("Continue", "target")

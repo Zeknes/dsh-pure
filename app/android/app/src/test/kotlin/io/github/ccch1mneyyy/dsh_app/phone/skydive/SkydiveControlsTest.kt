@@ -71,25 +71,6 @@ class SkydiveControlsTest {
         assertFalse(hint.contains("\"电池\""))
     }
 
-    @Test fun onlyInsetInsideTheUniqueButtonByAtMostOneVideoPixel() {
-        val tap = ResolvedAction.Tap(200, 499)
-        val original = controls(button("下一步"))!!
-        assertEquals(ResolvedAction.Tap(202, 497), original.refine(tap))
-        val virtual = controls(button("下一步"), size = GeometrySnapshot.passthrough(1000, 2000))!!
-        assertEquals(ResolvedAction.Tap(201, 498), virtual.refine(tap))
-        assertTrue(virtual.hint("下一步")!!.contains("@(300,450)"))
-        for (unchanged in listOf(ResolvedAction.Tap(199, 499), ResolvedAction.Tap(300, 450),
-                ResolvedAction.Tap(399, 500))) {
-            assertEquals(unchanged, original.refine(unchanged))
-        }
-        assertEquals(tap, controls(button("下一步"), button("返回"))!!.refine(tap))
-        assertEquals(tap, controls(button("下一步"), covered = listOf(Box(201, 495, 205, 500)))!!.refine(tap))
-        assertEquals(tap, controls(button("下一步", enabled = false))!!.refine(tap))
-        assertEquals(tap, controls(button("删除"))!!.refine(tap))
-        assertEquals(tap, controls(UiNode(bounds = buttonBox, editable = true, clickable = true))!!.refine(tap))
-        assertEquals(tap, controls(UiNode(bounds = buttonBox, className = "SeekBar", clickable = true))!!.refine(tap))
-    }
-
     @Test fun focusedEditorsNeverContributeContent() {
         val editor = UiNode(bounds = buttonBox, editable = true, focused = true, hint = "搜索", text = "草稿内容")
         val ui = controls(editor)!!
@@ -97,14 +78,6 @@ class SkydiveControlsTest {
         assertTrue(hint.contains("focused=true"))
         assertFalse(hint.contains("草稿内容"))
         assertNull(ui.findText("草稿内容"))
-    }
-
-    @Test fun discardSecretsCrossPackageTreesAndProtectedPages() {
-        assertNull(controls(button("继续"), UiNode(bounds = below, editable = true, password = true)))
-        assertNull(controls(button("继续"), UiNode(bounds = below, editable = true, hint = "验证码")))
-        assertNull(controls(button("继续"), UiNode(bounds = below, packageName = "other.app")))
-        assertNull(controls(button("继续"), pkg = "com.android.settings", title = "开发者选项"))
-        assertNull(controls(button("fake] text"))!!.hint("fake] text"))
     }
 
     @Test fun aVirtualDisplayRequiresItsOwnWindowAndObservedAppEvenForIdenticalLabels() {

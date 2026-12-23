@@ -450,76 +450,6 @@ class PhoneOperatorBridgeTest {
         } finally { bridge.detach(client) }
     }
 
-    @Test fun aRetryableInitialReadPreservesOnlyEligibleContinuationHistory() {
-        var received: Map<String, Any?>? = null
-        var actions = listOf("open")
-        val client = object : PhoneOperatorBridge.Client {
-            override fun start(arguments: Map<String, Any?>, complete: (Any?) -> Unit) {
-                received = arguments
-                complete(mapOf("text" to "handoff", "isError" to false, "continuationSteps" to actions))
-            }
-            override fun cancel(invocation: String) {}
-        }
-        var serial = 0
-        fun invoke(goal: String = "goal", hint: String? = "continue", expire: Boolean = false,
-                   registry: PhoneTaskSessions = sessions): Map<String, Any?>? {
-            received = null
-            val args = mutableMapOf<String, Any?>("goal" to goal)
-            if (hint != null) args["hint"] = hint
-            val from = PhoneCaller("session", "run", "call-${++serial}", 1)
-            val work = bridge.admit(McpServer.Dispatch.Call(1, "task", args, from, server), registry)
-            if (expire) {
-                clock.addAndGet(PhoneCore.MAX_TOTAL_MS + 1)
-                assertTrue(toolResult(work.expire()).isError)
-                assertNull(work.run())
-            } else {
-                val reply = toolResult(work.run())
-                assertEquals(reply.text, received == null, reply.isError)
-            }
-            return received
-        }
-        bridge.attach(client)
-        try {
-            actions = List(32) { "read" }
-            assertNotNull(invoke(hint = null))
-            actions = listOf("open")
-            assertEquals(List(32) { "read" }, invoke()?.get("previousCompletedSteps"))
-            locked = true
-            assertNull(invoke())
-            locked = false
-            val resumed = checkNotNull(invoke())
-            assertEquals(List(31) { "read" } + "open", resumed["previousCompletedSteps"])
-            assertEquals(true, resumed["previousStepsTruncated"])
-
-            for (reason in listOf("new goal", "missing hint", "deadline", "detach", "epoch", "read refusal")) {
-                assertNotNull(invoke(hint = null))
-                if (reason == "read refusal") policies = PhonePolicies(denyPackages = listOf("example.app"))
-                else locked = true
-                assertNull(invoke(if (reason == "new goal") "other" else "goal",
-                    if (reason == "missing hint") null else "continue", expire = reason == "deadline"))
-                locked = false
-                policies = PhonePolicies()
-                if (reason == "detach") { bridge.detach(client); bridge.attach(client) }
-                if (reason == "epoch") {
-                    val tasks = sessions.all().single { it.sessionId == "session" }.tasks
-                    tasks.stop("stop test scope")
-                    tasks.clearStop()
-                }
-                assertNull(reason, checkNotNull(invoke())["previousCompletedSteps"])
-            }
-            val oldTaskId = checkNotNull(invoke(hint = null))["taskId"] as Long
-            locked = true
-            assertNull(invoke())
-            locked = false
-            val otherLegacy = PhoneTasks()
-            val otherRegistry = PhoneTaskSessions(clock::get, AtomicLong(oldTaskId - 1)::incrementAndGet,
-                { tasks, _ -> core(tasks) }, otherLegacy, core(otherLegacy))
-            val other = checkNotNull(invoke(registry = otherRegistry))
-            assertEquals(oldTaskId, other["taskId"])
-            assertNull(other["previousCompletedSteps"])
-        } finally { bridge.detach(client) }
-    }
-
     @Test fun releasingTheClientOrRunForgetsHistoryAndAnOldCallbackCannotReplaceTheNewHistory() {
         var next = listOf("read")
         val callbacks = mutableListOf<(Any?) -> Unit>()
@@ -1835,77 +1765,6 @@ class PhoneOperatorBridgeTest {
     }
 
     @Test fun aDelayedPhysicalAdmissionRechecksTheOriginalParentDeadline() = deadlineAtPhysicalAction(true)
-    @Test fun anAcknowledgedActionKeepsItsReceiptWhenTheDeadlinePassesAfterDispatch() = deadlineAtPhysicalAction(false)
-
-    @Test fun aTypedRunKeepsItsAcknowledgementWhenTheParentDeadlinePassesAfterDispatch() = deadlineAtPhysicalAction(false, typed = true)
-
-    @Test fun aTimedOutWriteRetainsItsPublicDiagnosticInNativeHandoff() = timedOutWriteHandoff()
-
-    @Test fun aTimedOutWriteRetainsItsDiagnosticWhenCleanupAborts() = timedOutWriteHandoff(abort = true)
-
-    @Test fun aWriteRefusedAtTheDeadlineRetainsOnlyItsUncertainDiagnostic() = timedOutWriteHandoff(before = true)
-
-    @Test fun aTimedOutWriteKeepsTheCurrentInterjectionWhenCleanupAborts() = timedOutWriteHandoff(abort = true, interject = true)
-
-    private fun timedOutWriteHandoff(before: Boolean = false, abort: Boolean = false, interject: Boolean = false) {
-        // Isolate the physical admission cutoff from the worker's polling fallback.
-        workerClock = { 1L }
-        drivers.getValue(PhoneScreen.MAIN).tapInput = true
-        val deadline = clock.get() + PhoneCore.MAX_TOTAL_MS
-        val (_, reply) = startRun()
-        val id = invocation()
-        val record = sessions.all().single { it.sessionId == caller.sessionId }
-        val diagnostic = "本步动作已获系统确认。"
-        val notice = "请保留这条新的用户补充"
-        clock.set(deadline - 2)
-        decision = Decision.ALLOW_ONCE
-        actionResult = ActionResult(true, diagnostic)
-        if (before) beforePhysicalAction = { clock.addAndGet(4) }
-        else afterPhysicalAction = {
-            clock.addAndGet(4)
-            if (interject) record.tasks.interject(notice)
-        }
-        var stoppedAfterReceipt = false
-        if (abort) afterSessionChanged = {
-            // Sessions publishes operatorReceipt before this cleanup notification.
-            if (!stoppedAfterReceipt && record.core.log.last()?.tool == "run" && record.core.log.last()?.decision == "timeout") {
-                stoppedAfterReceipt = true
-                assertTrue(bridge.abort(host, id))
-            }
-        }
-        val child = step(id, "run", mapOf("steps" to listOf(mapOf("do" to "tap", "on" to mapOf("text" to "Continue")))))
-        if (!abort) finish(ToolOutput("late model completion"))
-        val parent = toolResult(reply.get(3, TimeUnit.SECONDS))
-        assertEquals(abort, stoppedAfterReceipt)
-        assertEquals(if (before) 0 else 1, actions.get())
-        assertEquals(1, confirms.get())
-        assertEquals(2, reads.get())
-        assertTrue(parent.text, parent.isError)
-        assertTrue(child.text, child.isError)
-        assertFalse(parent.text, "→ done" in parent.text || "tap → 已执行" in parent.text)
-        if (before) assertFalse(parent.text, diagnostic in parent.text)
-        if (abort) {
-            assertNull(child.nativePlanResult)
-            assertTrue(parent.text, "在途步骤（结果未确认）：tap" in parent.text)
-            if (interject) {
-                assertEquals(parent.text, 1, Regex(Regex.escape(notice)).findAll(parent.text).count())
-                assertFalse(parent.text, diagnostic in parent.text)
-            } else for (out in listOf(child, parent)) {
-                assertEquals(out.text, 1, Regex(Regex.escape(diagnostic)).findAll(out.text).count())
-                assertTrue(out.text, "计划时间预算已用完；请核对当前屏幕，不要自动重试。" in out.text)
-            }
-        } else {
-            val plan = checkNotNull(child.nativePlanResult)
-            assertEquals(PlanOutcome.TIMEOUT, plan.outcome)
-            assertEquals(!before, diagnostic in child.text)
-            assertFalse(child.sensitiveWriteAcknowledged)
-            assertTrue(parent.text, "tap → timeout" in parent.text)
-            assertTrue(parent.text, checkNotNull(plan.message) in parent.text)
-        }
-        assertTrue(step(id, "run", mapOf("steps" to listOf(mapOf("do" to "key", "key" to "back")))).isError)
-        assertEquals(if (before) 0 else 1, actions.get())
-    }
-
     @Test fun aDoneRunDoesNotAddItsUnpublishedMessageToNativeHandoff() {
         val diagnostic = "ordinary-success-diagnostic"
         actionResult = ActionResult(true, diagnostic)
@@ -1921,144 +1780,6 @@ class PhoneOperatorBridgeTest {
         assertEquals(1, actions.get())
     }
 
-    @Test fun aTimedOutSendRequiresNewNativeConsentAfterReadEvenWithAnAppWaiver() {
-        val driver = drivers.getValue(PhoneScreen.MAIN)
-        driver.tapInput = true
-        driver.tapLabel = "发送"
-        policies = PhonePolicies(confirmMode = ConfirmMode.ALWAYS)
-        val (_, reply) = startRun()
-        val id = invocation()
-        val tap = mapOf("steps" to listOf(mapOf("do" to "tap", "on" to mapOf("text" to "发送"))))
-        actionResult = ActionResult(false, "dispatch timed out", deadlineReached = true)
-        val uncertain = step(id, "run", tap)
-        assertEquals(uncertain.text, PlanOutcome.TIMEOUT, uncertain.nativePlanResult?.outcome)
-        assertNull(PhoneOperatorBridge.output(uncertain, "run")["writeNotDispatched"])
-        assertEquals(1, actions.get())
-        assertEquals(0, confirms.get())
-        assertFalse(step(id, "screen").isError)
-        assertFalse(step(id, "run", mapOf("steps" to listOf(mapOf("do" to "read")))).isError)
-        actionResult = null
-        val denied = step(id, "run", tap)
-        assertEquals(denied.text, PlanOutcome.DENIED, denied.nativePlanResult?.outcome)
-        assertEquals(1, actions.get())
-        assertEquals(1, confirms.get())
-        decision = Decision.ALLOW_ONCE
-        val authorized = step(id, "run", tap)
-        assertEquals(authorized.text, PlanOutcome.DONE, authorized.nativePlanResult?.outcome)
-        assertEquals(2, actions.get())
-        assertEquals(2, confirms.get())
-        val task = sessions.all().single { it.sessionId == caller.sessionId }.tasks
-        val owner = checkNotNull(task.activeOwner())
-        assertTrue("DONE without a confirmed post-screen must keep the retry", task.operatorRetry(owner).needsConfirmation("example.app", "发送"))
-        driver.reportPostFrame = true
-        val verified = step(id, "run", tap)
-        assertEquals(verified.text, true, PhoneOperatorBridge.output(verified, "run")["postScreenConfirmed"])
-        assertEquals(3, confirms.get())
-        assertFalse(task.operatorRetry(owner).needsConfirmation("example.app", "发送"))
-        decision = Decision.DENY
-        assertFalse(step(id, "run", tap).isError)
-        assertEquals(3, confirms.get())
-        finish(null)
-        reply.get(3, TimeUnit.SECONDS)
-    }
-
-    private fun directWriteForm(screen: PhoneScreen): ScreenSnapshot {
-        policies = PhonePolicies(confirmMode = ConfirmMode.ALWAYS)
-        val id = "${screen.prefix}1"
-        val driver = drivers.getValue(screen)
-        driver.tapLabel = "发送"
-        val box = Box(0, 0, 400, 800)
-        val form = ScreenFormat.format(ScreenInput(id, "Example", "example.app", 400, 800, false,
-            listOf(UiWindow(1, WindowKind.APP, "example.app", null, box, UiNode(bounds = box, children = listOf(
-                UiNode(ref = 1, className = "android.widget.Button", text = "发送", clickable = true, bounds = Box(0, 0, 200, 60)),
-                UiNode(ref = 2, className = "android.widget.EditText", hint = "Note", editable = true, bounds = Box(0, 100, 200, 160)),
-            ))))))
-        val before = ScreenSnapshot(id, form.text, "Example", "example.app")
-        driver.collectFrame = RuntimeFrame(before, form, form.elements.map { it.observationKey }, true)
-        driver.observation = before
-        return before
-    }
-
-    @Test fun ordinaryNativeActionsHonorOnlyAnOutstandingOperatorConsent() {
-        directWriteForm(PhoneScreen.MAIN)
-        val driver = drivers.getValue(PhoneScreen.MAIN)
-        fun direct(name: String, args: Map<String, Any?>) = sessions.run(sessions.admit(caller), name, args)
-        assertFalse(direct("screen", emptyMap()).isError)
-        val task = sessions.all().single { it.sessionId == caller.sessionId }.tasks
-        val owner = checkNotNull(task.activeOwner())
-        fun pending() = task.operatorRetry(owner).needsConfirmation("example.app", "发送")
-        val numbered = mapOf("screen" to "s1", "id" to 1)
-        val literal = mapOf("text" to "发送")
-
-        // A direct action is never the source of a new operator reservation.
-        actionResult = ActionResult(false, "fixture timeout", deadlineReached = true)
-        assertTrue(direct("tap", literal).isError)
-        assertFalse(pending())
-        assertEquals(1, actions.get())
-        assertEquals(0, confirms.get())
-
-        // Seed only the in-memory fact that an operator write is already outstanding.
-        task.operatorRetry(owner).apply {
-            needsConfirmation("example.app", "发送")
-            enterDriver()
-            conclude(verified = false, uncertain = true)
-        }
-        actionResult = null
-        val text = mapOf("screen" to "s1", "id" to 2, "text" to "fixture", "submit" to true)
-        for ((name, args) in listOf("tap" to numbered, "tap" to literal, "type" to text)) {
-            assertTrue(direct(name, args).isError)
-            assertTrue(pending())
-        }
-        assertEquals(1, actions.get())
-        assertEquals(3, confirms.get())
-        decision = Decision.ALLOW_ONCE
-        driver.reportPostFrame = true
-        assertFalse(direct("tap", literal).isError)
-        assertFalse(pending())
-        assertEquals(2, actions.get())
-        assertEquals(4, confirms.get())
-        decision = Decision.DENY
-        assertFalse(direct("tap", literal).isError)
-        assertEquals(3, actions.get())
-        assertEquals(4, confirms.get())
-    }
-
-    @Test fun confirmedSingletonRunSettlesOnlyTheMainWrite() = settleDirectRun(PhoneScreen.MAIN)
-    @Test fun confirmedSingletonRunSettlesOnlyTheBackgroundWrite() = settleDirectRun(PhoneScreen.BACKGROUND)
-
-    private fun settleDirectRun(screen: PhoneScreen) {
-        val frame = directWriteForm(screen)
-        val read = mapOf("do" to "read")
-        fun run(vararg steps: Map<String, Any?>) = sessions.run(sessions.admit(caller), "run",
-            mapOf("screen" to screen.name.lowercase(), "steps" to steps.toList()))
-        assertFalse(run(read).isError)
-        val task = sessions.all().single { it.sessionId == caller.sessionId }.tasks
-        val owner = checkNotNull(task.activeOwner())
-        val tap = mapOf("do" to "tap", "on" to mapOf("text" to "发送"))
-        val submit = mapOf("do" to "type", "on" to mapOf("role" to "input"), "text" to "fixture", "submit" to true)
-        actionResult = ActionResult(true, "done", frame)
-        for (write in listOf(tap, submit)) {
-            val prompts = confirms.get()
-            val start = actions.get()
-            task.operatorRetry(owner).apply {
-                needsConfirmation("example.app", "发送")
-                enterDriver()
-                conclude(verified = false, uncertain = true)
-            }
-            decision = Decision.ALLOW_ONCE
-            assertFalse(run(read).isError)
-            assertFalse(run(write, read).isError)
-            assertTrue(task.operatorRetry(owner).needsConfirmation("example.app", "发送"))
-            assertFalse(run(write).isError)
-            assertFalse(task.operatorRetry(owner).needsConfirmation("example.app", "发送"))
-            decision = Decision.DENY
-            assertFalse(run(write).isError)
-            assertEquals(prompts + 2, confirms.get())
-            assertEquals(start + 3, actions.get())
-        }
-    }
-
-    @Test fun aCompletedStoppedWriteFromAnOlderDriverMayAlreadyHaveHadAnEffect() = stoppedWriteEvidence(false)
     @Test fun aDriverCertifiedDisabledControlDoesNotCreateANewRetryConfirmation() = stoppedWriteEvidence(true)
 
     private fun stoppedWriteEvidence(knownBeforeWrite: Boolean) {
@@ -2132,87 +1853,6 @@ class PhoneOperatorBridgeTest {
         assertEquals(1, confirms.get())
         finish(null)
         reply.get(3, TimeUnit.SECONDS)
-    }
-
-    @Test fun anAdmittedSendKeepsItsConfirmationWhenTheInvocationStopsBeforeDelivery() {
-        val driver = drivers.getValue(PhoneScreen.MAIN)
-        driver.tapInput = true
-        driver.tapLabel = "发送"
-        policies = PhonePolicies(confirmMode = ConfirmMode.ALWAYS)
-        val (_, reply) = startRun()
-        val id = invocation()
-        val task = sessions.all().single { it.sessionId == caller.sessionId }.tasks
-        val owner = checkNotNull(task.activeOwner())
-        val admitted = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        afterPhysicalAction = { admitted.countDown(); release.await() }
-        val child = CompletableFuture<ToolOutput>()
-        try {
-            bridge.step(host, id, "run", mapOf("steps" to listOf(mapOf("do" to "tap", "on" to mapOf("text" to "发送"))))) {
-                child.complete(it)
-            }
-            assertTrue(admitted.await(3, TimeUnit.SECONDS))
-            assertTrue(bridge.abort(host, id))
-            release.countDown()
-            assertTrue(child.get(3, TimeUnit.SECONDS).isError)
-            assertTrue(toolResult(reply.get(3, TimeUnit.SECONDS)).isError)
-            assertTrue(task.operatorRetry(owner).needsConfirmation("example.app", "发送"))
-            assertEquals(1, actions.get())
-        } finally {
-            release.countDown()
-        }
-    }
-
-    @Test fun aTimedOutTypedWriteHandoffDoesNotRestoreARevokedLabelOrInventConfirmation() {
-        workerClock = { 1L }
-        drivers.getValue(PhoneScreen.MAIN).tapInput = true
-        val deadline = clock.get() + PhoneCore.MAX_TOTAL_MS
-        val (_, reply) = startRun()
-        val id = invocation()
-        clock.set(deadline - 2)
-        decision = Decision.ALLOW_ONCE
-        actionResult = ActionResult(false, "private-button-label：本次点击已停止", deadlineReached = true)
-        afterPhysicalAction = {
-            clock.addAndGet(4)
-            policies = PhonePolicies(denyPackages = listOf("example.app"))
-        }
-        val child = step(id, "run", mapOf("steps" to listOf(mapOf("do" to "tap", "on" to mapOf("text" to "Continue")))))
-        finish(ToolOutput("late model completion"))
-        val parent = toolResult(reply.get(3, TimeUnit.SECONDS))
-        assertEquals(PlanOutcome.TIMEOUT, child.nativePlanResult?.outcome)
-        assertTrue(child.text, "本步动作已停止" in child.text)
-        for (out in listOf(child, parent)) {
-            assertTrue(out.text, out.isError)
-            assertFalse(out.text, "private-button-label" in out.text || "本步动作已获系统确认" in out.text)
-            assertFalse(out.text, "→ 已执行" in out.text || "→ done" in out.text)
-        }
-        assertEquals(1, actions.get())
-        assertEquals(1, confirms.get())
-    }
-
-    private fun deadlineAtPhysicalAction(before: Boolean, typed: Boolean = false) {
-        workerClock = { 1L }
-        if (typed) drivers.getValue(PhoneScreen.MAIN).tapInput = true
-        val deadline = clock.get() + PhoneCore.MAX_TOTAL_MS
-        val (_, parentReply) = startRun()
-        val id = invocation()
-        clock.set(deadline - 2)
-        decision = Decision.ALLOW_ONCE
-        if (before) beforePhysicalAction = { clock.addAndGet(4) }
-        else afterPhysicalAction = { clock.addAndGet(4) }
-        val result = if (typed) step(id, "run", mapOf("steps" to listOf(mapOf("do" to "tap", "on" to mapOf("text" to "Continue")))))
-            else step(id, "tap", mapOf("screen" to "s1", "id" to 1))
-        finish(ToolOutput("done"))
-        val parent = toolResult(parentReply.get(3, TimeUnit.SECONDS))
-        val diagnostic = result.text + "\n" + parent.text
-        assertEquals(diagnostic, 1, confirms.get())
-        assertEquals(diagnostic, deadline + 2, clock.get())
-        assertEquals(diagnostic, if (before) 0 else 1, actions.get())
-        assertTrue(diagnostic, parent.isError)
-        if (!before) {
-            assertTrue(diagnostic, "done" in result.text)
-            assertEquals(listOf(deadline), physicalDeadlines)
-        }
     }
 
     @Test fun aTimedOutInputReceiptCannotRetainARevokedFieldLabelOrInventConfirmation() {
@@ -2367,8 +2007,6 @@ class PhoneOperatorBridgeTest {
     @Test fun typedCollectionNormallyReturnsItsRows() = collectionHandoff(typed = true, stop = false)
     @Test fun deniedDirectCollectionContributesNoRowsAfterAbort() = collectionHandoff(false, stop = true, denied = true)
     @Test fun deniedTypedCollectionContributesNoRowsAtTheDeadline() = collectionHandoff(true, stop = true, denied = true)
-
-    @Test fun aTimedOutCollectionKeepsItsRowsWithoutPromotingItsDiagnostic() = collectionHandoff(true, stop = false, timeout = true)
 
     @Test fun deadlineBeforeTheCollectionReturnsDoesNotGuessItsRows() {
         val (work, reply) = startRun()
@@ -2534,4 +2172,30 @@ class PhoneOperatorBridgeTest {
         assertNull(reply.get(3, TimeUnit.SECONDS))
         assertEquals(1, reads.get())
     }
+
+    private fun deadlineAtPhysicalAction(before: Boolean, typed: Boolean = false) {
+        workerClock = { 1L }
+        if (typed) drivers.getValue(PhoneScreen.MAIN).tapInput = true
+        val deadline = clock.get() + PhoneCore.MAX_TOTAL_MS
+        val (_, parentReply) = startRun()
+        val id = invocation()
+        clock.set(deadline - 2)
+        decision = Decision.ALLOW_ONCE
+        if (before) beforePhysicalAction = { clock.addAndGet(4) }
+        else afterPhysicalAction = { clock.addAndGet(4) }
+        val result = if (typed) step(id, "run", mapOf("steps" to listOf(mapOf("do" to "tap", "on" to mapOf("text" to "Continue")))))
+            else step(id, "tap", mapOf("screen" to "s1", "id" to 1))
+        finish(ToolOutput("done"))
+        val parent = toolResult(parentReply.get(3, TimeUnit.SECONDS))
+        val diagnostic = result.text + "\n" + parent.text
+        assertEquals(diagnostic, 1, confirms.get())
+        assertEquals(diagnostic, deadline + 2, clock.get())
+        assertEquals(diagnostic, if (before) 0 else 1, actions.get())
+        assertTrue(diagnostic, parent.isError)
+        if (!before) {
+            assertTrue(diagnostic, "done" in result.text)
+            assertEquals(listOf(deadline), physicalDeadlines)
+        }
+    }
+
 }

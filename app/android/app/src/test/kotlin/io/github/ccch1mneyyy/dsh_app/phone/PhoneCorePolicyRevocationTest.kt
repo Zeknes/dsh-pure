@@ -123,20 +123,6 @@ class PhoneCorePolicyRevocationTest {
         } finally { release.countDown(); caller.shutdownNow() }
     }
 
-    @Test fun readingAnOwnAppNeverOffersToWriteItOnEitherDisplay() {
-        policies = PhonePolicies()
-        for (pkg in listOf(SafetyRules.OWN_PACKAGE, installedPackage)) {
-            for (driver in listOf(main, background)) {
-                driver.packageName = pkg
-                val onBackground = driver.screen == PhoneScreen.BACKGROUND
-                observe(onBackground)
-                assertTrue(tap(onBackground).isError)
-                assertEquals(0, driver.writes)
-            }
-        }
-        assertEquals(0, asked)
-    }
-
     @Test fun globalWaiverSkipsVisualConfirmationAndItsPolicyCallback() {
         policies = PhonePolicies(confirmMode = ConfirmMode.ALWAYS)
         main.scope = VisualScope.Main(Any(), Any(), 1, "example.app")

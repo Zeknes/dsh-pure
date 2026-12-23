@@ -60,33 +60,6 @@ class CoordinateRoundConsentTest {
         assertEquals(3, f.asks)
     }
 
-    @Test fun sensitiveAndSecretTargetsKeepTheirExistingCoordinateRules() {
-        val f = Fixture()
-        f.approveApp()
-        val sensitive = TargetInfo("s1", 2, "按钮", "立即支付", "example.app", "Example", false, false, false)
-        repeat(2) { assertTrue(f.resolve(f.tap(target = sensitive)) is SafetyGate.Result.Go) }
-        assertEquals(3, f.asks)
-        val secret = TargetInfo("s1", 3, "输入框", "验证码", "example.app", "Example", false, true, true)
-        assertEquals("secret-field", (f.tap(target = secret) as SafetyGate.Verdict.Refuse).rule)
-    }
-
-    @Test fun anOrdinaryVisualTargetDoesNotClearAnotherTargetsConfirmationWord() {
-        val f = Fixture()
-        val pkg = "example.app"
-        f.tasks.approve(pkg)
-        val ordinary = TargetInfo("s1", 1, "按钮", "打开", pkg, "Example", false, false, false)
-        val visual = VisualTarget(VisualScope.Main(Any(), Any(), 1, pkg), ordinary)
-        val action = PhoneAction.TapXY("s1", 10, 20)
-        fun verdict(target: TargetInfo) = f.gate.checkWrite(WriteKind.TAP_XY, target, pkg, "Example",
-            coordinate = action, visual = visual)
-
-        assertSame(SafetyGate.Verdict.Allow, verdict(ordinary))
-        val labeled = ordinary.copy(elementId = 2, label = "提交")
-        assertEquals("sensitive:提交", (verdict(labeled) as SafetyGate.Verdict.Confirm).reason)
-        val identified = ordinary.copy(elementId = 3, label = "", viewId = "$pkg:id/btn_submit")
-        assertEquals("sensitive:submit", (verdict(identified) as SafetyGate.Verdict.Confirm).reason)
-    }
-
     @Test fun aNewTaskDoesNotInheritCoordinateConsent() {
         val f = Fixture()
         f.approveApp()

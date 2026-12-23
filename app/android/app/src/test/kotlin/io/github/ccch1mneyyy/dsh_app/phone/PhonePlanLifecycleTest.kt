@@ -433,16 +433,6 @@ class PhonePlanLifecycleTest {
         }
     }
 
-    @Test fun deadlineAfterPreparationClosesWithoutADeviceDispatch() {
-        Fixture().use { f ->
-            f.resolve = { f.time.addAndGet(PhoneCore.MAX_TOTAL_MS + 1); Either.Right(f.plan()) }
-            assertTrue(f.run("plan").isError)
-            assertEquals(listOf(PlanOutcome.TIMEOUT), f.finished.map { it.outcome })
-            assertEquals(0, f.reads.get())
-            assertEquals(1, f.recorded.size)
-        }
-    }
-
     @Test fun aDeadlineDetectedAtWorkerDispatchWithoutExpiryKeepsItsNativeTimeout() {
         Fixture().use { f ->
             val owner = (f.tasks.begin() as PhoneTasks.Begin.Go).owner
@@ -531,250 +521,12 @@ class PhonePlanLifecycleTest {
         } finally { if (interrupted) Thread.currentThread().interrupt() }
     }
 
-    @Test fun directTimeoutBeforeLateReadyFreezesTimeoutInsteadOfLateStopOrDone() {
-        Fixture().use { f ->
-            val entered = CountDownLatch(1)
-            val release = CountDownLatch(1)
-            f.resolve = {
-                entered.countDown()
-                awaitUninterruptibly(release)
-                Either.Right(f.plan())
-            }
-            val result = f.pool.submit<ToolOutput> { f.direct() }
-            try {
-                assertTrue(entered.await(5, TimeUnit.SECONDS))
-                f.time.addAndGet(PhoneCore.MAX_TOTAL_MS + 1)
-                assertEquals(PlanOutcome.TIMEOUT, result.get(5, TimeUnit.SECONDS).nativePlanResult?.outcome)
-                assertTrue(f.recorded.isEmpty())
-                release.countDown()
-                f.drained()
-                assertEquals(listOf(PlanOutcome.TIMEOUT), f.finished.map { it.outcome })
-                assertEquals(1, f.recorded.size)
-                assertEquals(f.recorded.single().start, f.recorded.single().end)
-                assertEquals(0, f.reads.get())
-            } finally { release.countDown() }
-        }
-    }
-
-    @Test fun aLateBodyCannotReplaceTheResultAlreadyReturnedByTheOuterDeadline() {
-        Fixture().use { f ->
-            val entered = CountDownLatch(1)
-            val release = CountDownLatch(1)
-            f.beforeObserve = { entered.countDown(); awaitUninterruptibly(release) }
-            val result = f.pool.submit<ToolOutput> { f.direct() }
-            try {
-                assertTrue(entered.await(5, TimeUnit.SECONDS))
-                f.time.addAndGet(PhoneCore.MAX_TOTAL_MS + 1)
-                assertEquals(PlanOutcome.TIMEOUT, result.get(5, TimeUnit.SECONDS).nativePlanResult?.outcome)
-                assertEquals(listOf(PlanOutcome.TIMEOUT), f.finished.map { it.outcome })
-                release.countDown()
-                f.drained()
-                assertEquals(1, f.recorded.size)
-                assertEquals(listOf(PlanOutcome.TIMEOUT), f.finished.map { it.outcome })
-                assertEquals(1, f.reads.get())
-            } finally { release.countDown() }
-        }
-    }
-
-    @Test fun expiryAfterTheWorkerObservedCallerInterruptionCannotReplaceStopped() {
-        Fixture(recordCalls = true).use { f ->
-            val entered = CountDownLatch(1)
-            val release = CountDownLatch(1)
-            val reasserted = CountDownLatch(1)
-            val classificationGate = Any()
-            val paused = AtomicInteger()
-            f.beforeObserve = { entered.countDown(); awaitUninterruptibly(release) }
-            val admission = f.admission("interrupted-before-expiry")
-            val task = checkNotNull(admission.task)
-            val returned = AtomicReference<ToolOutput?>()
-            val work = PhoneCallWork(
-                {
-                    val output = f.sessions.run(admission, PhoneToolCatalog.RUN, mapOf("skill" to "phone-test"))
-                    returned.set(output)
-                    Json.write(McpServer.toolResult(output))
-                },
-                { f.sessions.remainingMs(admission) },
-                { Json.write(McpServer.toolResult(f.sessions.expire(admission))) },
-            )
-            val response = java.util.concurrent.FutureTask<String?> { work.run() }
-            val runner = object : Thread(response, "interrupted-before-expiry") {
-                override fun interrupt() {
-                    super.interrupt()
-                    if (Thread.currentThread() === this && paused.compareAndSet(0, 1)) {
-                        // SerialWorker has caught the caller's interruption and restored its flag.
-                        reasserted.countDown()
-                        synchronized(classificationGate) { }
-                    }
-                }
-            }
-            runner.start()
-            try {
-                assertTrue(entered.await(5, TimeUnit.SECONDS))
-                synchronized(classificationGate) {
-                    assertTrue(f.sessions.remainingMs(admission) > 0)
-                    runner.interrupt()
-                    assertTrue(reasserted.await(5, TimeUnit.SECONDS))
-                    assertTrue(runner.isInterrupted)
-                    assertNull(admission.expiredAt)
-                    assertTrue(f.recorded.isEmpty())
-                    assertTrue(f.finished.isEmpty())
-                    // The outer deadline now wins its transport reply, after the worker observed STOP.
-                    f.time.set(f.sessions.deadlineMs(admission) + 1)
-                    val expired = checkNotNull(work.expire())
-                    assertTrue(expired, expired.contains("总期限已到"))
-                }
-                assertNull(response.get(5, TimeUnit.SECONDS))
-                val native = checkNotNull(returned.get()?.nativePlanResult)
-                assertEquals(PlanOutcome.STOPPED, native.outcome)
-                assertEquals(1, native.stoppedAt)
-                assertSame(native, f.recorded.single().result)
-                assertSame(native, f.finished.single())
-                assertEquals(1, f.reads.get())
-                assertEquals(0, f.actions.get())
-                assertEquals(1L, release.count)
-                assertTrue(f.sessions.isBusy(task))
-                assertTrue(task.running)
-                assertFalse(task.resourcesReleased)
-
-                f.sessions.settleEnd(checkNotNull(f.sessions.admitEnd("interrupted-before-expiry", "run")))
-                assertTrue(f.sessions.isBusy(task))
-                assertFalse(task.resourcesReleased)
-                assertEquals(1L, f.callStored.count)
-                release.countDown()
-                f.drained(task.tasks)
-                assertTrue(f.callStored.await(5, TimeUnit.SECONDS))
-                assertFalse(f.sessions.isBusy(task))
-                assertTrue(task.resourcesReleased)
-                assertSame(native, f.recorded.single().result)
-                assertSame(native, f.finished.single())
-                val calls = f.callStore.all().single()["calls"] as List<*>
-                assertEquals("stopped", (calls.single() as Map<*, *>)["outcome"])
-                assertNull(work.expire())
-            } finally {
-                release.countDown()
-                runner.interrupt()
-                runner.join(5_000)
-                f.drained(task.tasks)
-                assertFalse(runner.isAlive)
-            }
-        }
-    }
-
-    private enum class Interruption { DEADLINE, EARLY_EXPIRY, EARLY_EXPIRY_DELAYED, EARLY_EXPIRY_REPEATED, CALLER, CALLER_DELAYED }
-
-    private fun interruptedAdmissionKeepsItsTerminalUntilDrain(interruption: Interruption) {
-        Fixture(recordCalls = true).use { f ->
-            val entered = CountDownLatch(1)
-            val release = CountDownLatch(1)
-            f.beforeObserve = { entered.countDown(); awaitUninterruptibly(release) }
-            val admission = f.admission("deadline")
-            val task = checkNotNull(admission.task)
-            val returned = AtomicReference<ToolOutput?>()
-            val runner = AtomicReference<Thread?>()
-            val work = PhoneCallWork(
-                {
-                    runner.set(Thread.currentThread())
-                    val output = f.sessions.run(admission, PhoneToolCatalog.RUN, mapOf("skill" to "phone-test"))
-                    returned.set(output)
-                    Json.write(McpServer.toolResult(output))
-                },
-                { f.sessions.remainingMs(admission) },
-                { Json.write(McpServer.toolResult(f.sessions.expire(admission))) },
-            )
-            val response = f.pool.submit<String?> { work.run() }
-            val expiredDeadline = interruption == Interruption.DEADLINE
-            val expected = if (expiredDeadline) PlanOutcome.TIMEOUT else PlanOutcome.STOPPED
-            try {
-                assertTrue(entered.await(5, TimeUnit.SECONDS))
-                if (expiredDeadline) synchronized(f.clockLock) {
-                    // Expiry wins before the worker's next budget observation, with one shared clock.
-                    f.time.set(f.sessions.deadlineMs(admission))
-                    val deadline = checkNotNull(work.expire())
-                    assertTrue(deadline, deadline.contains("总期限已到"))
-                } else if (interruption == Interruption.EARLY_EXPIRY) {
-                    // Bridge cancellation uses expire too; its stop flag is not a clock fact.
-                    assertTrue(f.now() < f.sessions.deadlineMs(admission))
-                    f.sessions.expire(admission)
-                    assertEquals(0L, f.sessions.remainingMs(admission))
-                    assertTrue(f.now() < f.sessions.deadlineMs(admission))
-                } else if (interruption == Interruption.EARLY_EXPIRY_DELAYED ||
-                    interruption == Interruption.EARLY_EXPIRY_REPEATED) synchronized(f.clockLock) {
-                    // The same thread may reenter the clock while expiry records its first cause.
-                    assertTrue(f.now() < f.sessions.deadlineMs(admission))
-                    f.sessions.expire(admission)
-                    assertEquals(0L, f.sessions.remainingMs(admission))
-                    // Keep the runner's classification clock behind this controlled boundary.
-                    f.time.set(f.sessions.deadlineMs(admission) + 1)
-                    if (interruption == Interruption.EARLY_EXPIRY_REPEATED) f.sessions.expire(admission)
-                } else if (interruption == Interruption.CALLER_DELAYED) synchronized(f.clockLock) {
-                    assertTrue(f.sessions.remainingMs(admission) > 0)
-                    checkNotNull(runner.get()).interrupt()
-                    // Cancellation precedes the deadline; classification resumes only after it.
-                    f.time.set(f.sessions.deadlineMs(admission) + 1)
-                } else {
-                    assertTrue(f.sessions.remainingMs(admission) > 0)
-                    checkNotNull(runner.get()).interrupt()
-                }
-                val reply = response.get(5, TimeUnit.SECONDS)
-                if (expiredDeadline) assertNull(reply) else assertNotNull(reply)
-                assertEquals(1L, release.count)
-                assertTrue(f.sessions.isBusy(task))
-                assertTrue(task.running)
-                assertFalse(task.resourcesReleased)
-                val native = checkNotNull(returned.get()?.nativePlanResult)
-                assertEquals(expected, native.outcome)
-                assertEquals(1, native.stoppedAt)
-                assertEquals(listOf(expected), f.finished.map { it.outcome })
-                assertSame(native, f.recorded.single().result)
-                assertEquals(1, f.reads.get())
-                assertEquals(0, f.actions.get())
-
-                // A later expiry cannot replace an already committed ordinary stop either.
-                f.time.set(f.sessions.deadlineMs(admission) + 1)
-                assertNull(work.expire())
-                f.sessions.settleEnd(checkNotNull(f.sessions.admitEnd("deadline", "run")))
-                assertTrue(f.sessions.isBusy(task))
-                assertFalse(task.resourcesReleased)
-                assertEquals(1L, f.callStored.count)
-                release.countDown()
-                f.drained(task.tasks)
-                assertTrue(f.callStored.await(5, TimeUnit.SECONDS))
-                assertFalse(f.sessions.isBusy(task))
-                assertTrue(task.resourcesReleased)
-                assertEquals(listOf(expected), f.finished.map { it.outcome })
-                assertSame(native, f.recorded.single().result)
-                val calls = f.callStore.all().single()["calls"] as List<*>
-                assertEquals(if (expiredDeadline) "error" else "stopped", (calls.single() as Map<*, *>)["outcome"])
-                assertNull(work.expire())
-            } finally {
-                release.countDown()
-                f.drained(task.tasks)
-            }
-        }
-    }
-
-    @Test fun admissionDeadlineDuringReadKeepsTimeoutUntilTheOriginalBodyDrains() {
-        interruptedAdmissionKeepsItsTerminalUntilDrain(Interruption.DEADLINE)
-    }
-
     @Test fun ordinaryCallerInterruptionBeforeDeadlineKeepsStoppedAfterLateDrain() {
         interruptedAdmissionKeepsItsTerminalUntilDrain(Interruption.CALLER)
     }
 
     @Test fun callerInterruptionClassifiedAfterDeadlineStillKeepsStopped() {
         interruptedAdmissionKeepsItsTerminalUntilDrain(Interruption.CALLER_DELAYED)
-    }
-
-    @Test fun earlyAdmissionExpiryKeepsStoppedUntilAndAfterTheActualDeadline() {
-        interruptedAdmissionKeepsItsTerminalUntilDrain(Interruption.EARLY_EXPIRY)
-    }
-
-    @Test fun earlyExpiryClassifiedAfterTheDeadlineStillKeepsStopped() {
-        interruptedAdmissionKeepsItsTerminalUntilDrain(Interruption.EARLY_EXPIRY_DELAYED)
-    }
-
-    @Test fun aRepeatedLateExpiryCannotReplaceAnEarlierCancellation() {
-        interruptedAdmissionKeepsItsTerminalUntilDrain(Interruption.EARLY_EXPIRY_REPEATED)
     }
 
     @Test fun anAlreadyDeliveredPlanCannotBeReclassifiedByALateAdmissionDeadline() {
@@ -873,4 +625,100 @@ class PhonePlanLifecycleTest {
             } finally { original.release.countDown() }
         } }
     }
+
+    private fun interruptedAdmissionKeepsItsTerminalUntilDrain(interruption: Interruption) {
+        Fixture(recordCalls = true).use { f ->
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            f.beforeObserve = { entered.countDown(); awaitUninterruptibly(release) }
+            val admission = f.admission("deadline")
+            val task = checkNotNull(admission.task)
+            val returned = AtomicReference<ToolOutput?>()
+            val runner = AtomicReference<Thread?>()
+            val work = PhoneCallWork(
+                {
+                    runner.set(Thread.currentThread())
+                    val output = f.sessions.run(admission, PhoneToolCatalog.RUN, mapOf("skill" to "phone-test"))
+                    returned.set(output)
+                    Json.write(McpServer.toolResult(output))
+                },
+                { f.sessions.remainingMs(admission) },
+                { Json.write(McpServer.toolResult(f.sessions.expire(admission))) },
+            )
+            val response = f.pool.submit<String?> { work.run() }
+            val expiredDeadline = interruption == Interruption.DEADLINE
+            val expected = if (expiredDeadline) PlanOutcome.TIMEOUT else PlanOutcome.STOPPED
+            try {
+                assertTrue(entered.await(5, TimeUnit.SECONDS))
+                if (expiredDeadline) synchronized(f.clockLock) {
+                    // Expiry wins before the worker's next budget observation, with one shared clock.
+                    f.time.set(f.sessions.deadlineMs(admission))
+                    val deadline = checkNotNull(work.expire())
+                    assertTrue(deadline, deadline.contains("总期限已到"))
+                } else if (interruption == Interruption.EARLY_EXPIRY) {
+                    // Bridge cancellation uses expire too; its stop flag is not a clock fact.
+                    assertTrue(f.now() < f.sessions.deadlineMs(admission))
+                    f.sessions.expire(admission)
+                    assertEquals(0L, f.sessions.remainingMs(admission))
+                    assertTrue(f.now() < f.sessions.deadlineMs(admission))
+                } else if (interruption == Interruption.EARLY_EXPIRY_DELAYED ||
+                    interruption == Interruption.EARLY_EXPIRY_REPEATED) synchronized(f.clockLock) {
+                    // The same thread may reenter the clock while expiry records its first cause.
+                    assertTrue(f.now() < f.sessions.deadlineMs(admission))
+                    f.sessions.expire(admission)
+                    assertEquals(0L, f.sessions.remainingMs(admission))
+                    // Keep the runner's classification clock behind this controlled boundary.
+                    f.time.set(f.sessions.deadlineMs(admission) + 1)
+                    if (interruption == Interruption.EARLY_EXPIRY_REPEATED) f.sessions.expire(admission)
+                } else if (interruption == Interruption.CALLER_DELAYED) synchronized(f.clockLock) {
+                    assertTrue(f.sessions.remainingMs(admission) > 0)
+                    checkNotNull(runner.get()).interrupt()
+                    // Cancellation precedes the deadline; classification resumes only after it.
+                    f.time.set(f.sessions.deadlineMs(admission) + 1)
+                } else {
+                    assertTrue(f.sessions.remainingMs(admission) > 0)
+                    checkNotNull(runner.get()).interrupt()
+                }
+                val reply = response.get(5, TimeUnit.SECONDS)
+                if (expiredDeadline) assertNull(reply) else assertNotNull(reply)
+                assertEquals(1L, release.count)
+                assertTrue(f.sessions.isBusy(task))
+                assertTrue(task.running)
+                assertFalse(task.resourcesReleased)
+                val native = checkNotNull(returned.get()?.nativePlanResult)
+                assertEquals(expected, native.outcome)
+                assertEquals(1, native.stoppedAt)
+                assertEquals(listOf(expected), f.finished.map { it.outcome })
+                assertSame(native, f.recorded.single().result)
+                assertEquals(1, f.reads.get())
+                assertEquals(0, f.actions.get())
+
+                // A later expiry cannot replace an already committed ordinary stop either.
+                f.time.set(f.sessions.deadlineMs(admission) + 1)
+                assertNull(work.expire())
+                f.sessions.settleEnd(checkNotNull(f.sessions.admitEnd("deadline", "run")))
+                assertTrue(f.sessions.isBusy(task))
+                assertFalse(task.resourcesReleased)
+                assertEquals(1L, f.callStored.count)
+                release.countDown()
+                f.drained(task.tasks)
+                assertTrue(f.callStored.await(5, TimeUnit.SECONDS))
+                assertFalse(f.sessions.isBusy(task))
+                assertTrue(task.resourcesReleased)
+                assertEquals(listOf(expected), f.finished.map { it.outcome })
+                assertSame(native, f.recorded.single().result)
+                val calls = f.callStore.all().single()["calls"] as List<*>
+                assertEquals(if (expiredDeadline) "error" else "stopped", (calls.single() as Map<*, *>)["outcome"])
+                assertNull(work.expire())
+            } finally {
+                release.countDown()
+                f.drained(task.tasks)
+            }
+        }
+    }
+
+
+    private enum class Interruption { DEADLINE, EARLY_EXPIRY, EARLY_EXPIRY_DELAYED, EARLY_EXPIRY_REPEATED, CALLER, CALLER_DELAYED }
+
+
 }

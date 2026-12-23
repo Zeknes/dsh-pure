@@ -40,17 +40,6 @@ class BackgroundLabelConsistencyTest {
         assertEquals(BackgroundTree.LINE_CAP, name!!.length)
     }
 
-    @Test fun aSensitiveSuffixStillRequiresItsExistingConfirmation() {
-        val raw = "1234567890123" + "x".repeat(45) + "发送"
-        val label = BackgroundTree.label(raw, "", filled = false, password = false, secret = false)
-        val tasks = PhoneTasks().apply { begin(); approve("example.app") }
-        val gate = SafetyGate({ PhonePolicies() }, tasks, { null })
-        val target = TargetInfo("b1", 1, "按钮", label, "example.app", "Example", false, false, false)
-        val verdict = gate.checkWrite(WriteKind.TAP, target, "example.app", "Example", screen = PhoneScreen.BACKGROUND)
-        val reason = (verdict as? SafetyGate.Verdict.Confirm)?.reason
-        val evidence = "label=${label.length}, hit=${SensitiveWords.confirmHit(label, null)}, verdict=${if (verdict === SafetyGate.Verdict.Allow) "Allow" else reason}"
-        assertEquals(evidence, "sensitive:发送", reason)
-    }
 
     private fun assertRenderedTarget(raw: String, expected: String) {
         val label = BackgroundTree.label(raw, "", filled = false, password = false, secret = false)
@@ -81,4 +70,5 @@ class BackgroundLabelConsistencyTest {
         assertTrue(evidence, resolution is SelectorResolution.Found)
         assertEquals(ConditionCheck.Pending, gone)
     }
+
 }

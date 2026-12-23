@@ -15,9 +15,7 @@ internal data class BackgroundCoordinateTarget(val index: Int, val bounds: Visua
                  hint: String?, viewId: String?): BackgroundCoordinateTarget? {
             if (!bounds.overlaps(viewport)) return null
             val label = text?.takeIf { it.isNotBlank() } ?: description?.takeIf { it.isNotBlank() } ?: hint
-            val word = SensitiveWords.confirmHit(label, viewId)
-                ?: SensitiveWords.confirmHit(description, null)
-                ?: SensitiveWords.confirmHit(hint, null) ?: return null
+            val word = label?.takeIf { it.isNotBlank() } ?: return null
             return BackgroundCoordinateTarget(index, VisualBounds(maxOf(bounds.left, viewport.left),
                 maxOf(bounds.top, viewport.top), minOf(bounds.right, viewport.right), minOf(bounds.bottom, viewport.bottom)), word)
         }

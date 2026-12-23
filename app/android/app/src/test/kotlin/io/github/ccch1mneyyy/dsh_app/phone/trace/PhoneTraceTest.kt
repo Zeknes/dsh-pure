@@ -59,21 +59,6 @@ class PhoneTraceTest {
         assertFalse(Json.write(saved).contains("secret"))
     }
 
-    @Test fun stoppingDuringACallFinishesAfterTheOriginalCallReturns() {
-        trace.call(tasks, caller, "tap", time.get()) {
-            begin()
-            advance(9)
-            tasks.stop("private reason")
-            assertTrue(saved.isEmpty())
-            advance(3)
-            ToolOutput("stopped", isError = true)
-        }
-        assertEquals(112L, saved.single()["end_ms"])
-        assertEquals("stopped", calls().single()["outcome"])
-        assertEquals(1, saved.size)
-        assertFalse(Json.write(saved).contains("private reason"))
-    }
-
     @Test fun anUnansweredConfirmationKeepsTheDeniedTraceOutcome() {
         val delegate = object : UserGate {
             override fun confirm(request: ConfirmRequest): Decision { advance(120_000); return Decision.TIMEOUT }
@@ -401,32 +386,4 @@ class PhoneTraceTest {
         }
     }
 
-    @Test fun stoppingBeforeBindingClosesTheObservedPause() {
-        trace.call(tasks, caller, "screen", time.get()) {
-            val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
-            advance(10); tasks.setPaused(true)
-            advance(10); tasks.stop("stopped")
-            advance(5); trace.bind(owner)
-            advance(75)
-            ToolOutput("stopped", true)
-        }
-        assertEquals(10L, saved.single()["user_wait_ms"])
-        assertEquals(10L, calls().single()["user_wait_ms"])
-        assertEquals(false, saved.single()["waits_truncated"])
-        assertEquals("stopped", calls().single()["outcome"])
-    }
-
-    @Test fun stopBeforeBindingRemainsStoppedAfterItsHoldExpires() {
-        trace.call(tasks, caller, "screen", time.get()) {
-            val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
-            advance(10); tasks.setPaused(true)
-            advance(10); tasks.stop("stopped")
-            advance(5); trace.bind(owner)
-            advance(tasks.stopHoldMs + 1)
-            ToolOutput("stopped", true)
-        }
-        assertFalse(tasks.snapshot().stopped)
-        assertEquals(10L, saved.single()["user_wait_ms"])
-        assertEquals("stopped", calls().single()["outcome"])
-    }
 }

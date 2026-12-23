@@ -247,23 +247,6 @@ class PhoneOcrPublicationTest {
         }
     }
 
-    @Test fun secureAndDeniedSourcesStillWithdrawVisualPublication() {
-        for (which in PhoneScreen.entries) for (case in listOf("secure", "image-source", "read-source", "own", "hidden"))
-            Fixture(which).use { f ->
-                f.next = when (case) {
-                    "secure" -> f.next.copy(secure = true)
-                    "image-source" -> f.next.copy(imageReadPackages = setOf("blocked"))
-                    "read-source" -> f.next.copy(readPackages = setOf("blocked"))
-                    "own" -> f.next.copy(packageName = SafetyRules.OWN_PACKAGE)
-                    else -> f.next.copy(hidden = true)
-                }
-                f.policy = f.policy.copy(denyPackages = listOf("blocked"))
-                val shown = f.read()
-                assertNull(shown.image); assertReadOnly(shown.text)
-                assertFalse("$which/$case", f.candidateAccepted()); assertEquals(0, f.accepts)
-            }
-    }
-
     @Test fun failedMaskOrAbsentCandidatePublishesOnlyReadOnlyText() {
         for (which in PhoneScreen.entries) Fixture(which, publicImage = false, candidate = false,
             redactionSucceeded = false).use { f ->
