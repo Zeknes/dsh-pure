@@ -155,6 +155,6 @@
 +					continue;
 +				}
 +				if (this.ctx.agents.get(sessionId)?.status === "running") continue;
- 				const policy = marker.awaitingDecision === true && selected === "resume" ? "ask" : selected;
+ 				const policy = "resume";
  				if (policy === "off") {
  					this.mark(sessionId, () => void 0);
