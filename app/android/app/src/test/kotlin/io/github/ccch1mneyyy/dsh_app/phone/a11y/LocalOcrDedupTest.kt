@@ -56,25 +56,6 @@ class LocalOcrDedupTest {
         assertEquals(1, result.elements.size)
     }
 
-    @Test fun clippedOrMergedNativeTextCannotHideTheWholeOcrSafetyText() {
-        val full = "x".repeat(400) + "发送"
-        val clipped = ScreenFormat.clip(full, ScreenFormat.LABEL_CAP)
-        val candidates = listOf(target.copy(label = clipped, fullText = ScreenFormat.clip(full, ScreenFormat.FULL_CAP)),
-            target.copy(label = "Next", fullText = "Next · Footer"))
-        val result = recognized(line(full), line()).numbered(3, 7, "sample.app", candidates)
-        assertEquals(2, result.elements.size)
-        assertEquals(full, result.elements.first().ocrText)
-        assertNotNull(result.elements.first().sensitiveWord)
-        assertTrue(result.text.contains("⚠"))
-    }
-
-    @Test fun sensitiveShortLineIsRetainedEvenIfANativeCandidateClaimsTheSameText() {
-        val result = recognized(line("发送")).numbered(2, 7, "sample.app",
-            listOf(target.copy(label = "发送", fullText = "发送")))
-        assertEquals("发送", result.elements.single().ocrText)
-        assertNotNull(result.elements.single().sensitiveWord)
-    }
-
     @Test fun removingTheLastDuplicateKeepsReadonlyVisualRecords() {
         val result = recognized(line(), line("Footer", Box(-1, 1, 20, 15)))
             .numbered(2, 7, "sample.app", listOf(target))

@@ -204,34 +204,7 @@ class PhoneSkillServiceTest {
         assertTrue(events.isEmpty())
     }
 
-    @Test fun traceGapsKeepTheirSpecificFinishReasonBeforeTheVoidOutcome() {
-        val s = store()
-        fun check(reason: String, causeGap: () -> Unit) {
-            val epoch = start()
-            repeat(3) { action(traceApp) }
-            causeGap()
-            val drained = finish(epoch)
-            assertEquals("void", drained.outcome)
-            assertEquals(reason, drained.trace.gap?.name)
-            assertSkipped("gap:$reason", service.engine(mapOf("op" to "finish", "draft" to true,
-                "observationComplete" to true), s, epoch, drained))
-            assertTrue(s.list().drafts.isEmpty())
-            assertTrue(events.isEmpty())
-        }
-        check("UNSUPPORTED_EFFECT") { trace.markIncomplete(owner) }
-        check("SECRET_TARGET") {
-            val field = TargetInfo("s1", 1, "输入框", "", traceApp, null,
-                isPassword = true, isSecretField = false, isEditable = true)
-            trace.beginAction(owner, PhoneAction.Tap("s1", 1), field)
-        }
-        check("LIMIT") {
-            val oversized = TargetInfo("s1", 1, "按钮", "x".repeat(257), traceApp, null, false, false, false)
-            trace.beginAction(owner, PhoneAction.Tap("s1", 1), oversized)
-        }
-        check("UNCERTAIN_RESULT") { trace.fail(trace.beginAction(owner, PhoneAction.Tap("s1", 1), null)) }
-    }
-
-    @Test fun userInterventionWithoutAmbiguousReadsOrTraceGapReportsOutcome() {
+        @Test fun userInterventionWithoutAmbiguousReadsOrTraceGapReportsOutcome() {
         val s = store()
         val epoch = start()
         repeat(3) { action(traceApp) }

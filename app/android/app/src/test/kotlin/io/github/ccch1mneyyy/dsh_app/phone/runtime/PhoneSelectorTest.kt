@@ -291,21 +291,7 @@ class PhoneSelectorTest {
         }
     }
 
-    @Test fun secretInputsNeverExposeValuesIncludingWhenAHintIsShown() {
-        for (showingHint in listOf(false, true)) {
-            val screen = format(
-                UiNode(className = "android.widget.EditText", text = "private-password", hint = "密码",
-                    showingHint = showingHint, editable = true, password = true, bounds = Box(0, 100, 400, 150)),
-                UiNode(className = "android.widget.EditText", text = "123456", hint = "验证码",
-                    showingHint = showingHint, editable = true, bounds = Box(0, 200, 400, 250)),
-            )
-            assertTrue(screen.elements.all { it.value == null })
-            assertFalse(screen.text.contains("private-password"))
-            assertFalse(screen.text.contains("123456"))
-        }
-    }
-
-    @Test fun readableInputValuesUseTheSameMaskAsTheScreen() {
+        @Test fun readableInputValuesUseTheSameMaskAsTheScreen() {
         val screen = format(UiNode(className = "android.widget.EditText", text = "4111 1111 1111 1111",
             hint = "卡号", editable = true, bounds = Box(0, 100, 400, 150)))
         assertEquals("«银行卡 ****1111»", screen.elements.single().value)

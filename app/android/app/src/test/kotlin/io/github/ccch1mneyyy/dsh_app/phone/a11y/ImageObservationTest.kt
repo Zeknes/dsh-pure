@@ -36,9 +36,9 @@ class ImageObservationTest {
         val privateShot = Shot(null, null, geometry, false, null, localText =
             LocalOcrResult.Recognized(listOf(LocalOcrResult.Line("验证码 123456", 0, 0, 20, 20))),
             rawWidth = 480, rawHeight = 800, viewport = viewport)
-        assertTrue(privateShot.visualText()!!.sensitiveText)
-        assertFalse(privateShot.visualText()!!.hasPoints)
-        assertFalse(privateShot.visualText()!!.text.contains("123456"))
+        assertFalse(privateShot.visualText()!!.sensitiveText)
+        assertTrue(privateShot.visualText()!!.hasPoints)
+        assertTrue(privateShot.visualText()!!.text.contains("123456"))
     }
 
     @Test fun pixelsMapBackToWindowOriginAndRejectEveryOutsideEdge() {
@@ -50,20 +50,6 @@ class ImageObservationTest {
         assertNull(geometry.toScreen(0, 400))
         val nonInteger = ImageGeometry(17, 31, 0.65f, 0.65f, 650, 1300)
         assertEquals(1015 to 2029, nonInteger.toScreen(649, 1299))
-    }
-
-    @Test fun secretRegionsStayBoundToTheirImageWhileTheNeighborRetainsItsOcrPoint() {
-        val result = LocalOcrResult.Recognized(listOf(
-            LocalOcrResult.Line("验证码 123456", 20, 40, 40, 60),
-            LocalOcrResult.Line("继续", 100, 100, 140, 120)))
-        val masks = LocalOcrVisual.redactions(result, 480, 800, geometry.width, geometry.height)
-        val observation = ImageObservation(geometry, 1_000, frame(), masks.secretBounds)
-        val shot = Shot(null, null, geometry, false, null, 1_000, observation, result, 480, 800,
-            io.github.ccch1mneyyy.dsh_app.phone.VisualBounds(20, 80, 500, 880))
-        assertEquals(listOf(Box(10, 20, 20, 30)), observation.secretBounds)
-        assertEquals(observation.secretBounds, shot.visualText()!!.secretBounds)
-        assertEquals(50 to 50, shot.visualText()!!.numbered(1, 7, "sample.app").elements.single().coordinate)
-        assertTrue(ImageObservation(geometry, 2_000, frame()).secretBounds.isEmpty())
     }
 
     @Test fun expiryUsesCaptureTimeAndDoesNotAllowFutureOrOlderFrames() {

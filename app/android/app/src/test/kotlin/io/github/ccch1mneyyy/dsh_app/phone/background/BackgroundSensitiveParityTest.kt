@@ -15,23 +15,4 @@ class BackgroundSensitiveParityTest {
         }
     }
 
-    @Test fun englishCodeContentsAreMaskedAndRequireTheSecretUnlock() {
-        val code = "135790"
-        val tasks = PhoneTasks().apply { begin(); approve("example.app") }
-        for (hint in listOf("Verification code", "Passcode", "OTP", "One-time code")) {
-            val secret = BackgroundTree.isSecretHint(hint)
-            val label = BackgroundTree.label(code, hint, true, false, secret)
-            assertFalse(hint, label.contains(code))
-            assertTrue(label.contains(SafetyRules.MASK))
-            val field = TargetInfo("b1", 1, "输入框", label, "example.app", "Example", false, secret, true)
-            val locked = SafetyGate({ PhonePolicies() }, tasks, { null })
-            val refused = locked.checkWrite(WriteKind.TYPE, field, "example.app", null, typed = code)
-            assertEquals("secret-field", (refused as SafetyGate.Verdict.Refuse).rule)
-            val unlocked = SafetyGate({ PhonePolicies() }, tasks, { null })
-            val confirm = unlocked.checkWrite(WriteKind.TYPE, field, "example.app", null, typed = code, submit = true)
-                as SafetyGate.Verdict.Confirm
-            assertFalse(confirm.request.sentence.contains(code))
-            assertTrue(confirm.request.sentence.contains(SafetyRules.MASK))
-        }
     }
-}

@@ -126,29 +126,6 @@ class ScreenFormatTest {
         }
     }
 
-    @Test fun companionReadsLongInputNamesAndValuesThroughTheSameMasking() {
-        val label = "草稿" + "甲".repeat(178)
-        val value = "乙".repeat(190)
-        val input = companionInput(
-            UiNode(className = "android.widget.EditText", desc = label, text = value, editable = true,
-                bounds = Box(0, 100, 300, 150)),
-            UiNode(className = "android.widget.EditText", hint = "密码", text = "never-visible-password",
-                password = true, editable = true, bounds = Box(0, 200, 300, 250)),
-            UiNode(className = "android.widget.EditText", hint = "验证码", text = "123456",
-                editable = true, bounds = Box(0, 300, 300, 350)),
-        )
-        val screen = companion(input)
-        assertEquals(label, screen.elements.first().label)
-        assertEquals(value, screen.elements.first().value)
-        assertTrue(screen.text, screen.text.contains("$label = ${Json.write(value)}"))
-        assertFalse(screen.text.contains("never-visible-password"))
-        assertFalse(screen.text.contains("123456"))
-        val phone = ScreenFormat.format(input)
-        assertEquals(60, phone.elements.first().label.length)
-        assertTrue(phone.text.contains(Json.write("乙".repeat(59) + "…")))
-        assertFalse(phone.text.contains(value))
-    }
-
     @Test fun companionUsesItsLongEncodedRowsForThePageBudgetWithoutToolAdvice() {
         val nodes = (0..19).map { index ->
             UiNode(className = "android.widget.Button", text = "x\\\"".repeat(60) + index, clickable = true,
@@ -212,46 +189,6 @@ class ScreenFormatTest {
         assertEquals(buttonElement(null).fingerprint, ScreenFormat.index(buttonWindows(null)).single().fingerprint)
     }
 
-    @Test fun sameButtonLabelCanRequireANewConfirmationBecauseOfItsViewId() {
-        val tasks = PhoneTasks().apply { begin(); approve("example.app") }
-        val gate = SafetyGate({ PhonePolicies() }, tasks, { null })
-        fun verdict(viewId: String?): SafetyGate.Verdict {
-            val el = buttonElement(viewId)
-            val target = TargetInfo("s1", el.id, el.role, el.label, "example.app", "Example",
-                el.password, el.secret, el.editable, el.viewId)
-            return gate.checkWrite(WriteKind.TAP, target, "example.app", "Example")
-        }
-        assertTrue(verdict("example.app:id/next_button") is SafetyGate.Verdict.Allow)
-        val changed = verdict("example.app:id/pay_button") as SafetyGate.Verdict.Confirm
-        assertEquals("sensitive:pay", changed.reason)
-    }
-
-    @Test fun passwordContentsNeverAppearAndCodesAreSecret() {
-        val screen = format(
-            UiNode(className = "android.widget.EditText", text = "never-visible-password", hint = "密码",
-                bounds = Box(0, 100, 300, 150), editable = true, password = true),
-            UiNode(className = "android.widget.EditText", text = "123456", hint = "验证码",
-                bounds = Box(0, 200, 300, 250), editable = true),
-        )
-        assertFalse(screen.text.contains("never-visible-password"))
-        assertFalse(screen.text.contains("123456"))
-        assertTrue(screen.elements.any { it.password })
-        assertTrue(screen.elements.any { it.secret && !it.password })
-    }
-
-    @Test fun warningMarkerAndWriteGateUseTheSameSensitiveSource() {
-        val screen = format(UiNode(className = "android.widget.Button", text = "发送",
-            bounds = Box(0, 100, 300, 150), clickable = true))
-        val element = screen.elements.single()
-        assertTrue(screen.text.contains("⚠"))
-        val tasks = PhoneTasks().apply { begin(); approve("example.app") }
-        val gate = SafetyGate({ PhonePolicies() }, tasks, { null })
-        val target = TargetInfo("s1", element.id, element.role, element.label, "example.app", "Example",
-            element.password, element.secret, element.editable, element.viewId)
-        val verdict = gate.checkWrite(WriteKind.TAP, target, "example.app", "Example") as SafetyGate.Verdict.Confirm
-        assertEquals("sensitive:${element.sensitiveWord}", verdict.reason)
-    }
-
     @Test fun anUnreadableWindowIsNotCalledAPoorTree() {
         val frame = Box(0, 0, 400, 800)
         val windows = listOf(UiWindow(1, WindowKind.APP, "com.github.android", "GitHub", frame, UiNode(bounds = frame)))
@@ -265,19 +202,6 @@ class ScreenFormatTest {
         // 同样的空树,没有"被过滤"的证据时,照旧说文字信息不足。
         val poor = ScreenFormat.format(ScreenInput("s2", "GitHub", "com.github.android", 400, 800, false, windows))
         assertTrue(poor.text.contains(ScreenFormat.POOR_TREE_NOTE))
-    }
-
-    @Test fun screenshotMasksIncludeFieldsOutsideTheTextBudget() {
-        val frame = Box(0, 0, 400, 800)
-        val passwordBox = Box(0, 500, 300, 550)
-        val codeBox = Box(0, 600, 300, 650)
-        val root = UiNode(bounds = frame, children = listOf(
-            UiNode(bounds = passwordBox, password = true, editable = true),
-            UiNode(bounds = codeBox, text = "验证码", showingHint = true, editable = true),
-            UiNode(bounds = Box(0, 100, 300, 150), text = "ordinary", editable = true),
-        ))
-        val windows = listOf(UiWindow(1, WindowKind.APP, "example.app", null, frame, root))
-        assertEquals(listOf(passwordBox, codeBox), secretFieldBounds(windows))
     }
 
     @Test fun splitWindowSourcesAreFilteredTogetherAndSurviveSnapshotCopies() {

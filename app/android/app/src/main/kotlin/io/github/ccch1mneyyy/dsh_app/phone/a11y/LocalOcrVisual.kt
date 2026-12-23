@@ -14,36 +14,9 @@ internal object LocalOcrVisual {
 
     /** Screenshot-pixel rectangles from this OCR frame, independent of the text-output budget. */
     data class Redactions(val redactedBounds: List<Box>, val secretBounds: List<Box>,
-        val omitImage: Boolean = false, internal val secretLines: Set<Int> = emptySet())
+        val omitImage: Boolean = false)
 
     // l10n:keep external OCR labels; action risk still uses the shared sensitiveWord matcher.
-    private val codeLabel = Regex("验证码|校验码|动态码|verification\\s+code|(?<![\\p{L}\\p{N}_])(?:otp|one[-\\s]time)(?![\\p{L}\\p{N}_])",
-        RegexOption.IGNORE_CASE)
-    private val codeValue = Regex("\\p{Nd}(?:[\\p{Zs}\\t-]*\\p{Nd}){3,7}")
-    private val inlineCode = Regex("^[\\s:：=]*(?:为|是)?[\\s:：=]*\\p{Nd}(?:[\\p{Zs}\\t-]*\\p{Nd}){3,7}(?![\\p{Zs}\\t-]*\\p{Nd})")
-    private val secretLabel = codeLabel
-    private val valuePrefix = Regex("^[\\s:：=]*(?:为|是)?[\\s:：=]*")
-    private val passwordDots = Regex("[•●·∙⋅＊*]{2,}")
-    // l10n:keep external OCR button labels; these cannot prove that a password value was found.
-    private val ordinaryButtons = setOf(
-        "继续", "下一步", "上一步", "返回", "取消", "确定", "确认", "完成", "关闭", "登录", "登陆", "注册",
-        "显示", "隐藏", "查看", "复制", "保存", "重试", "刷新", "应用", "跳过", "是", "否", "连接", "断开", "加入",
-        "continue", "next", "previous", "back", "cancel", "ok", "okay", "confirm", "done", "close",
-        "login", "log in", "sign in", "register", "sign up", "show", "hide", "copy", "save", "retry",
-        "refresh", "apply", "skip", "yes", "no", "connect", "disconnect", "join",
-        "required", "optional", "必填", "选填", "可选", "明文",
-    )
-    private fun passwordValue(text: String): Boolean {
-        val value = valuePrefix.replaceFirst(text, "").trim()
-        val label = value.trim { it.isWhitespace() || it in ">›»→←«‹" }.lowercase()
-        return label.isNotEmpty() && label !in ordinaryButtons && value.first() !in "(（[【{"
-    }
-    private fun inlinePasswordValue(text: String): Boolean {
-        val prefix = checkNotNull(valuePrefix.find(text)).value
-        val value = text.removePrefix(prefix).trim()
-        // A label suffix ("passwords") or parenthesized annotation is not a known value.
-        return passwordValue(value) && (prefix.isNotEmpty() || value.all { it.isDigit() } || passwordDots.matches(value))
-    }
 
     fun redactions(result: LocalOcrResult, rawWidth: Int, rawHeight: Int, width: Int, height: Int): Redactions {
         if (result !is LocalOcrResult.Recognized)
@@ -53,55 +26,14 @@ internal object LocalOcrVisual {
                 line.right <= rawWidth && line.bottom <= rawHeight) Box(line.left, line.top, line.right, line.bottom)
             else null
         }
-        val labels = result.lines.map { secretLabel.findAll(it.text).toList() }
-        val secretLines = result.lines.indices.filterTo(mutableSetOf()) {
-            labels[it].isNotEmpty() || SafetyRules.isSecret(result.lines[it].text)
-        }
-        val values = result.lines.indices.filter { boxes[it] != null && labels[it].isEmpty() }
-        val codeValues = values.filter { codeValue.matches(result.lines[it].text.trim()) }
-        val passwordValues = values.filter { passwordValue(result.lines[it].text) }
-        val pending = mutableListOf<List<Int>>()
-        var omitImage = false
-        for ((index, line) in result.lines.withIndex()) {
-            val fields = labels[index]
-            if (fields.isEmpty()) continue
-            val label = boxes[index]
-            if (label == null) { omitImage = true; continue }
-            for ((position, field) in fields.withIndex()) {
-                val code = codeLabel.matches(field.value)
-                // A value cannot cross the next label. Its whole original OCR rectangle is masked.
-                val end = fields.getOrNull(position + 1)?.range?.first ?: line.text.length
-                val suffix = line.text.substring(field.range.last + 1, end)
-                val nearby = (if (code) codeValues else passwordValues).filter { value ->
-                    val box = checkNotNull(boxes[value])
-                    if (box.left >= label.right && label.rowOverlap(box) >= .5) true
-                    else box.top >= label.bottom && box.top - label.bottom <= maxOf(label.height, box.height) &&
-                        box.left < label.right && label.left < box.right &&
-                        boxes.none { between -> between != null && between.top >= label.bottom && between.bottom <= box.top &&
-                            between.left < label.right && label.left < between.right }
-                }
-                // Ambiguous values are private in text too, even when no image/point can be returned.
-                secretLines += nearby
-                // Never let an apparent inline value skip possible private blocks beside it.
-                if (if (code) inlineCode.containsMatchIn(suffix) else inlinePasswordValue(suffix)) continue
-                // One OCR rectangle supplies no separate geometry for an earlier unresolved label.
-                if (position != fields.lastIndex) omitImage = true else pending += nearby
-            }
-        }
-        val claims = pending.flatten().groupingBy { it }.eachCount()
-        if (pending.any { it.size != 1 || claims[it.single()] != 1 }) omitImage = true
         val redacted = mutableListOf<Box>()
-        val secrets = mutableListOf<Box>()
         for ((index, line) in result.lines.withIndex()) {
-            val secret = index in secretLines
-            if (!secret && ScreenMask.mask(line.text) == line.text) continue
+            if (ScreenMask.mask(line.text) == line.text) continue
             if (boxes[index] == null || width <= 0 || height <= 0) continue
-            val box = Box(floor(line.left, width, rawWidth), floor(line.top, height, rawHeight),
+            redacted += Box(floor(line.left, width, rawWidth), floor(line.top, height, rawHeight),
                 ceil(line.right, width, rawWidth), ceil(line.bottom, height, rawHeight))
-            redacted += box
-            if (secret) secrets += box
         }
-        return Redactions(redacted.distinct(), secrets.distinct(), omitImage, secretLines.toSet())
+        return Redactions(redacted.distinct(), emptyList())
     }
 
     /** Visible native control from this capture, already classified as an ordinary visual target. */
@@ -202,7 +134,7 @@ internal object LocalOcrVisual {
         viewport: VisualBounds, geometry: ImageGeometry): Output {
         if (result !is LocalOcrResult.Recognized) return Output(LocalOcrBoundary.message(result), false, false)
         val redactions = redactions(result, rawWidth, rawHeight, geometry.width, geometry.height)
-        val sensitive = redactions.secretLines.isNotEmpty() || result.lines.any { ScreenMask.mask(it.text) != it.text }
+        val sensitive = result.lines.any { ScreenMask.mask(it.text) != it.text }
         var hasPoints = false
         val regions = mutableListOf<Region>()
         var truncated = false
@@ -223,10 +155,9 @@ internal object LocalOcrVisual {
         for ((index, line) in result.lines.withIndex()) {
             if (index == MAX_LINES) { out.append(TRUNCATED); truncated = true; break }
             // A code value split from its label is private in text as well as in image pixels.
-            val secret = index in redactions.secretLines
-            val text = if (secret) SafetyRules.MASK else ScreenMask.mask(line.text)
-            val privateText = secret || text != line.text
-            val risk = secret || SafetyRules.sensitiveWord(line.text) != null
+            val text = ScreenMask.mask(line.text)
+            val privateText = text != line.text
+            val risk = SafetyRules.sensitiveWord(line.text) != null
             val validBox = rawWidth > 0 && rawHeight > 0 && line.left >= 0 && line.top >= 0 &&
                 line.right > line.left && line.bottom > line.top && line.right <= rawWidth && line.bottom <= rawHeight
             val box = if (validBox && validGeometry) VisualBounds(

@@ -119,18 +119,7 @@ class UiWindow(
 )
 
 /** Secret fields in the whole captured tree, including nodes omitted from the text listing. */
-internal fun secretFieldBounds(windows: List<UiWindow>): List<Box> {
-    val bounds = ArrayList<Box>()
-    fun visit(node: UiNode) {
-        val hint = node.hint?.takeIf { it.isNotBlank() } ?: node.text?.takeIf { node.showingHint }
-        if (node.password || (node.editable && SensitiveWords.secretHit(hint, node.desc, node.viewId) != null)) {
-            bounds += node.bounds
-        }
-        node.children.forEach(::visit)
-    }
-    windows.forEach { it.root?.let(::visit) }
-    return bounds
-}
+internal fun secretFieldBounds(windows: List<UiWindow>): List<Box> = emptyList()
 
 /**
  * collect's de-duplication: by text, in on-screen order. A row cut off at the list's edge

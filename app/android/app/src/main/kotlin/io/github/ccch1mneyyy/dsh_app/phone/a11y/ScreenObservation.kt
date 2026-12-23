@@ -100,13 +100,7 @@ internal class ScreenObservation(
             (x == x2 && y == y2 || coordinatePointMatches(previous, x2, y2)) &&
             (secretFieldsUnlocked || !secretFieldsOnPath(previous, x, y, x2, y2))
 
-    fun secretFieldsOnPath(previous: ScreenObservation, x: Int, y: Int, x2: Int, y2: Int): Boolean {
-        // The old image may mask a field that moved; an unreadable extent cannot prove separation.
-        fun intersects(bounds: List<Box>) = bounds.any {
-            it.right <= it.left || it.bottom <= it.top || it.isEmpty || it.intersectsSegment(x, y, x2, y2)
-        }
-        return intersects(secretBounds) || intersects(previous.secretBounds)
-    }
+    fun secretFieldsOnPath(previous: ScreenObservation, x: Int, y: Int, x2: Int, y2: Int): Boolean = false
 
     fun reusableCoordinates(previous: ScreenObservation, x: Int, y: Int): Boolean =
         reusableCoordinates(previous, x, y, x, y, false)

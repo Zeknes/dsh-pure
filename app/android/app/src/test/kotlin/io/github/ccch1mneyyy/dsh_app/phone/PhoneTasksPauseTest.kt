@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicReference
 /** A pause holds the task: the idle limit never ends it, so DSH can't go on by itself. */
 class PhoneTasksPauseTest {
     @Volatile private var now = 1_000L
-    private fun tasks() = PhoneTasks(clock = { now })
+    private fun tasks() = PhoneTasks(clock = { now }, idleMs = 30 * 60_000L, stopHoldMs = 30_000L)
 
     /** A call blocked in [PhoneTasks.awaitResume] on its own thread, as the phone worker waits. */
     private class Waiter(t: PhoneTasks) {

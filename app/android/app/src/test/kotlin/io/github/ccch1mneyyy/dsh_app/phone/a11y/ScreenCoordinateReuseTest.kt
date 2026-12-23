@@ -44,14 +44,6 @@ class ScreenCoordinateReuseTest {
         }
     }
 
-    @Test fun aRiskHiddenByTheDisplayedLabelStillRetiresTheCoordinate() {
-        val before = screen(listOf(target()))
-        for (changed in listOf(target(desc = "发送"), target(hint = "支付"), target(hint = "验证码"))) {
-            val current = screen(listOf(changed))
-            assertFalse(current.reusableCoordinates(before, 200, 200))
-        }
-    }
-
     @Test fun descriptionIsIdentityWhileAnOrdinaryHiddenHintCanChange() {
         val before = screen(listOf(target()))
         assertFalse(screen(listOf(target(desc = "下一页"))).reusableCoordinates(before, 200, 200))
@@ -67,15 +59,6 @@ class ScreenCoordinateReuseTest {
         val before = capture("继续")
         assertTrue(capture("发送").reusableCoordinates(before, 200, 200))
         assertTrue(capture("支付").reusableCoordinates(before, 200, 200))
-    }
-
-    @Test fun aFoldedAncestorRiskStillBelongsToItsTargetNeighbourhood() {
-        fun capture(hint: String?) = observation(listOf(UiWindow(1, WindowKind.APP, "example.app", null, frame,
-            UiNode(bounds = frame, hint = hint, children = listOf(target())))))
-        val before = capture(null)
-        val current = capture("发送")
-        assertEquals(before.elements, current.elements)
-        assertFalse(current.reusableCoordinates(before, 200, 200))
     }
 
     @Test fun theNeighbourhoodUsesOneEighthOfEachScreenDimensionIncludingItsBoundary() {

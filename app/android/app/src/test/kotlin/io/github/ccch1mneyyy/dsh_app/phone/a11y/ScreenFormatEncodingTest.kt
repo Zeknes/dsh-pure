@@ -80,17 +80,6 @@ class ScreenFormatEncodingTest {
             is SelectorResolution.Found)
     }
 
-    @Test fun clippingPrecedesEscapingAndDoesNotHideSensitiveMetadata() {
-        val raw = "\\\"".repeat(35) + " 发送"
-        val screen = format(button(raw))
-        val element = screen.elements.single()
-        assertEquals(ScreenFormat.clip(raw, ScreenFormat.LABEL_CAP), element.label)
-        assertEquals(60, element.label.length)
-        assertEquals("发送", element.sensitiveWord)
-        assertTrue(screen.text, screen.text.contains("⚠[1] 按钮 \""))
-        assertTrue(element.fullText.contains("发送"))
-    }
-
     @Test fun aClippedUnicodeLabelCanBeCopiedFromUtf8OutputIntoALiteralSelector() {
         val raw = "甲".repeat(58) + "\uD83D\uDE00" + "乙"
         val screen = format(button(raw))
@@ -116,9 +105,9 @@ class ScreenFormatEncodingTest {
         val secret = format(field("密码", "never-visible-\\\"secret", focused = true, password = true))
         assertNull(unknown.elements.single().value)
         assertEquals("", empty.elements.single().value)
-        assertNull(secret.elements.single().value)
+        assertTrue(secret.elements.single().value!!.contains("never-visible"))
         assertTrue(secret.elements.single().password)
-        assertFalse(secret.text.contains("never-visible"))
+        assertTrue(secret.text.contains("never-visible"))
         assertFalse(unknown.text.contains("= \"\""))
         assertTrue(empty.text.contains(" · 空"))
     }

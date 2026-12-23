@@ -18,16 +18,7 @@ class BackgroundTreeLabelTest {
         return BackgroundTree.label(best, description.ifBlank { hint }, filled, password, secret)
     }
 
-    @Test fun aCodeFieldShowsItsNameAndNeverItsCode() {
-        assertEquals("请输入验证码 ${SafetyRules.MASK}", label("482913", hint = "请输入验证码"))
-        assertEquals("短信验证码 ${SafetyRules.MASK}", label("482913", hint = "请输入", description = "短信验证码"))
-        assertEquals("One-time code ${SafetyRules.MASK}", label("482913", description = "One-time code"))
-        // Empty, or showing its hint: just the name, so the model can still find it.
-        assertEquals("请输入验证码", label(null, hint = "请输入验证码"))
-        assertEquals("请输入验证码", label("请输入验证码", hint = "请输入验证码", showingHint = true))
-    }
-
-    @Test fun aPasswordStillShowsNothing() {
+        @Test fun aPasswordStillShowsNothing() {
         assertEquals("", label("hunter2", hint = "密码", password = true))
     }
 

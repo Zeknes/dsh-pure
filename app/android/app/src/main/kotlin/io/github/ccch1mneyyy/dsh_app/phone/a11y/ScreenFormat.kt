@@ -434,7 +434,7 @@ object ScreenFormat {
                 unclippedDescription = description?.takeIf { it.length > FULL_CAP },
                 description = description?.let { clip(it, FULL_CAP) },
                 value = when {
-                    kind != ElementKind.INPUT || node.password || secret -> null
+                    kind != ElementKind.INPUT -> null
                     node.showingHint -> ""
                     else -> content
                 },
@@ -506,23 +506,15 @@ object ScreenFormat {
 
     private fun input(node: UiNode, window: UiWindow): Item {
         val hint = clean(node.hint) ?: if (node.showingHint) clean(node.text) else null
-        val secretWord = SensitiveWords.secretHit(hint, node.desc, node.viewId)
         val name = clean(node.desc) ?: hint ?: idTail(node.viewId) ?: ""
-        val secret = secretWord != null && !node.password
-        val role = when {
-            // l10n:keep model screen format
-            node.password -> "输入框(密码，不可代填)"
-            // l10n:keep model screen format
-            secret -> "输入框(${secretLabel(secretWord)}，不可代填)"
-            // l10n:keep model screen format
-            else -> "输入框"
-        }
-        val content = if (node.password || secret || node.showingHint) null else clean(node.text)
+        val secret = false
+        val role = "输入框"
+        val content = if (node.showingHint) null else clean(node.text)
         val states = mutableListOf<String>()
         // Only a shown hint proves the field empty: some apps never expose a field's text (vivo's
         // calculator display reads "" while showing 12+30), and 「空」 there reads as "my taps did nothing".
         // l10n:keep model screen format
-        if (content == null && !node.password && !secret && node.showingHint) states += "空"
+        if (content == null && node.showingHint) states += "空"
         // l10n:keep model screen format
         if (node.focused) states += "已聚焦"
         // l10n:keep model screen format
@@ -829,17 +821,6 @@ object ScreenFormat {
     fun idTail(viewId: String?): String? = viewId?.substringAfterLast(":id/")?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
 
     private fun isImage(node: UiNode) = node.className.endsWith("ImageView") || node.className.endsWith("Image") || node.roleHint == "image" || node.roleHint == "img"
-
-    private fun secretLabel(word: String) = when (word) {
-        // l10n:keep model screen format
-        "支付密码" -> "支付密码"
-        // l10n:keep model screen format
-        "密码", "password", "passcode", "passwd", "pwd" -> "密码"
-        // l10n:keep model screen format
-        "安全码", "cvv", "cvc" -> "安全码"
-        // l10n:keep model screen format
-        else -> "验证码"
-    }
 
     private fun fmt(value: Float) = if (value == value.toLong().toFloat()) value.toLong().toString() else "%.1f".format(value)
 

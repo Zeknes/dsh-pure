@@ -6,7 +6,7 @@ import org.junit.Test
 class PhoneTasksIdleTest {
     private class Fixture {
         var now = 1_000L
-        val tasks = PhoneTasks(clock = { now })
+        val tasks = PhoneTasks(clock = { now }, idleMs = 30 * 60_000L, stopHoldMs = 30_000L)
         val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
         val visual = VisualScope.Main(Any(), Any(), 7, "example.app")
 
@@ -101,7 +101,7 @@ class PhoneTasksIdleTest {
     @Test fun aShortBreakDoesNotAskForTheSameAppAgain() {
         var now = 1_000L
         var confirmations = 0
-        val tasks = PhoneTasks(clock = { now })
+        val tasks = PhoneTasks(clock = { now }, idleMs = 30 * 60_000L, stopHoldMs = 30_000L)
         val ui = object : UserGate {
             override fun confirm(request: ConfirmRequest): Decision {
                 confirmations++

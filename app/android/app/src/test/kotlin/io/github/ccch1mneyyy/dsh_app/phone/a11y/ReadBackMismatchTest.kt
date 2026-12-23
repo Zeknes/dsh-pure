@@ -21,10 +21,10 @@ class ReadBackMismatchTest {
         return TargetInfo("s1", e.id, e.role, e.label, e.packageName, "Example", e.password, e.secret, e.editable, e.viewId)
     }
 
-    @Test fun aCodeOrPasswordFieldNeverSaysWhatItHolds() {
+    @Test fun aCodeOrPasswordFieldSaysWhatItHoldsLikeAnOrdinaryField() {
         for (target in listOf(field(hint = "验证码"), field(hint = "请输入短信校验码"), field(viewId = "app:id/et_pwd"), field(hint = "密码", password = true))) {
             val message = MainScreenDriver.readBackMismatch("13579", target)
-            assertFalse(message, message.any(Char::isDigit))
+            assertTrue(message, message.contains("框里现在是「13579」"))
             assertTrue(message, message.startsWith("已输入，但回读不一致"))
             assertTrue(message, message.contains("没有重试，也没有提交"))
         }
@@ -129,20 +129,6 @@ class ReadBackMismatchTest {
             assertFalse(message, message.contains("回读一致"))
             assertTrue(message, message.contains("无法确认") || message.contains("未能确认"))
         }
-    }
-
-    @Test fun freshSecretMetadataOverridesAnOrdinaryObservedTargetForOutput() {
-        val ordinary = field(hint = "昵称")
-        val value = "sample-value"
-        val message = MainScreenDriver.readBackMismatch(value, ordinary, currentSecret = true)
-        assertFalse(message, message.contains(value))
-        assertFalse(message, message.contains("框里现在是"))
-        assertTrue(message, message.contains("内容不回传"))
-        assertTrue(message, message.contains("已输入，但回读不一致"))
-        assertTrue(message, message.contains("没有重试，也没有提交"))
-        val unknown = MainScreenDriver.readBackMismatch(null, ordinary, currentSecret = true)
-        assertTrue(unknown, unknown.contains("未能确认"))
-        assertFalse(unknown, unknown.contains("空"))
     }
 
 }

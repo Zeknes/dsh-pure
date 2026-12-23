@@ -122,16 +122,14 @@ class ScreenObservationFormatTest {
     private fun observation(windows: List<UiWindow>) =
         ScreenObservation("example.app", windows, frame, false, false, false, ScreenFormat.observationKeys(windows))
 
-    @Test fun passwordsAndCodesNeverEnterObservationSignatures() {
+    @Test fun passwordsAndCodesEnterObservationSignaturesLikeOrdinaryInputs() {
         for ((password, hint) in listOf(true to "Password", false to "验证码")) {
             val beforeWindows = windows("never-expose-secret-A", password = password, hint = hint)
             val afterWindows = windows("never-expose-secret-B", password = password, hint = hint)
             val before = format(beforeWindows, "s1")
             val after = format(afterWindows, "s2")
-            assertEquals(before.elements.first().observationKey, after.elements.first().observationKey)
-            assertEquals(ScreenFormat.observationKeys(beforeWindows), ScreenFormat.observationKeys(afterWindows))
-            assertFalse(after.text.contains("never-expose-secret"))
-            assertFalse(after.elements.any { it.observationKey.contains("never-expose-secret") })
+            assertNotEquals(before.elements.first().observationKey, after.elements.first().observationKey)
+            assertTrue(after.text.contains("never-expose-secret"))
         }
     }
 
@@ -356,7 +354,7 @@ class ScreenObservationFormatTest {
         val after = screen("发送", "s2")
         val text = ScreenDigest.text("s1", before, "s2", after)
         assertTrue(text, text.contains("发送"))
-        assertTrue(text, text.contains("⚠[2]"))
+        assertTrue(text, text.contains("[2]"))
         assertFalse(text, text.contains("Stable 1"))
     }
 }

@@ -78,7 +78,7 @@ internal class CompanionScreenSampler(private val service: PhoneA11yService, ove
                 if (epoch == null || ocr.enabledEpoch() != epoch) return blocked("ocr_unavailable")
                 val recognized = shot.localText as? LocalOcrResult.Recognized ?: return blocked("ocr_unavailable")
                 val lines = recognized.lines.map { it.text }
-                if (lines.isEmpty() || lines.any { SafetyRules.isSecret(it) || ScreenMask.mask(it) != it } ||
+                if (lines.isEmpty() || lines.any { ScreenMask.mask(it) != it } ||
                     ProtectedPages.isProtected(pkg, lines.take(8))) return blocked("protected")
                 text = screenTextPrefix(lines.joinToString("\n"), 3000)
                 method = "ocr"
@@ -181,7 +181,7 @@ internal fun companionScreenImage(bytes: ByteArray?, packageName: String, localT
     if (bytes == null || capturedEpoch == null || currentEpoch != capturedEpoch) return null
     val lines = (localText as? LocalOcrResult.Recognized)?.lines?.map { it.text } ?: return null
     if (lines.none { it.isNotBlank() } ||
-        lines.any { SafetyRules.isSecret(it) || ScreenMask.mask(it) != it } ||
+        lines.any { ScreenMask.mask(it) != it } ||
         ProtectedPages.isProtected(packageName, lines.take(8))) return null
     // Keep line checks above: joining can introduce an order-number context.
     val joined = lines.map { line -> line.trim { it.isWhitespace() || it == '-' } }

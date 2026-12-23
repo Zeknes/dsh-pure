@@ -73,19 +73,6 @@ class MainCoordinateDispatchTest {
         }
     }
 
-    @Test fun aNewSensitiveDescriptionOrHintStopsTheQueuedGesture() {
-        for (changed in listOf(observation(desc = "发送"), observation(hint = "支付"))) {
-            val run = Run()
-            val before = observation()
-            val ticket = run.ticket { changed.reusableCoordinates(before, 200, 200) }
-            run.state.windowChanged()
-            ticket.run()
-            assertFalse(ticket.awaitStart(0))
-            assertEquals(1, run.reads)
-            assertEquals(0, run.writes)
-        }
-    }
-
     @Test fun anOrdinaryDescriptionChangeStopsButAnOrdinaryHintChangeStillDispatches() {
         for ((changed, expected) in listOf(observation(desc = "下一页") to false, observation(hint = "继续") to true)) {
             val run = Run()

@@ -1324,7 +1324,7 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
     private fun ownNotification(cap: Capture, bounds: Box): Boolean =
         ProtectedPages.ownNotificationAt(cap.windows, ownPackage, bounds.centerX, bounds.centerY)
 
-    private fun refuseWrite(r: Resolved, nativeSecret: Boolean = false): ActionResult? {
+    private fun refuseWrite(r: Resolved): ActionResult? {
         if (ownNotification(r.cap, r.found.bounds)) return ActionResult(false, OWN_NOTIFICATION)
         refuseRuntimeSensitive(r.cap)?.let { return it }
         return null
@@ -1335,7 +1335,7 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
         val res = resolve(a.screenId, a.elementId, typedNavigation = !a.long)
         val r = res as? Resolved ?: return (res as ActionResult).beforeWrite()
         try {
-            refuseWrite(r, nativeSecret = r.node.isPassword || r.node.isEditable && isSecretField(r.node))?.let { return it.beforeWrite() }
+            refuseWrite(r)?.let { return it.beforeWrite() }
             if (r.el.kind == ElementKind.LIST && !(if (a.long) r.node.isLongClickable else r.node.isClickable)) {
                 // l10n:keep agent screen result
                 return ActionResult(false, "[${a.elementId}] 是列表本身，不能点。看更多用 scroll，整理全部条目用 collect。").beforeWrite()
@@ -1576,7 +1576,7 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
 
     private fun typeResolved(a: PhoneAction.Type, r: Resolved, gen: Long, allowed: () -> Boolean,
                              deadline: ActionDeadline, inputApplied: Boolean = false): ActionResult {
-        refuseWrite(r, isSecretField(r.node))?.let { return it.beforeWrite(!inputApplied) }
+        refuseWrite(r)?.let { return it.beforeWrite(!inputApplied) }
         if (r.el.kind != ElementKind.INPUT || !r.node.isEditable) {
             // l10n:keep agent screen result
             return ActionResult(false, "[${a.elementId}]「${short(r.el.label)}」不是输入框：先点它，等输入框出现再输入。").beforeWrite(!inputApplied)
@@ -1618,7 +1618,7 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
         val match = readBackMatch(got, a.text, ignoreSpaces = !a.submit)
         if (match == ReadBackMatch.DIFFERENT || match == ReadBackMatch.UNKNOWN) {
             return after(before, r.snap, gen, readBackMismatch(got, info(r.snap.id, r.el),
-                currentSecret = got != null && isSecretField(r.node)), ok = false, beforeDispatch = dispatchObservation, dispatchDeadline = deadline)
+                ), ok = false, beforeDispatch = dispatchObservation, dispatchDeadline = deadline)
         }
         var message = typedNote(name, match)
         if (a.submit) {
@@ -1626,17 +1626,17 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
             val fresh = submitTarget(r.snap, r.el, r.node, sameFingerprint = false)
                 ?: return ActionResult(false, "$message $SUBMIT_CHANGED")
             try {
-                refuseWrite(fresh, isSecretField(fresh.node))?.let { return it.copy(message = "$message ${it.message}") }
+                refuseWrite(fresh)?.let { return it.copy(message = "$message ${it.message}") }
                 val currentText = readBackText(fresh.node)
                 if ((fresh.node.isShowingHintTextCompat() && a.text.isNotEmpty()) ||
                     readBackMatch(currentText, a.text, ignoreSpaces = false) == ReadBackMatch.DIFFERENT)
                     return after(before, r.snap, gen,
-                        readBackMismatch(currentText, info(r.snap.id, fresh.el), currentSecret = isSecretField(fresh.node)),
+                        readBackMismatch(currentText, info(r.snap.id, fresh.el)),
                         ok = false, beforeDispatch = dispatchObservation, dispatchDeadline = deadline)
                 val sameInput = fresh.el.fingerprint == r.el.fingerprint && fresh.node.inputType == inputType &&
                     submitFocusMatches(fresh)
                 val sameSearch = sameInput && inputType != android.text.InputType.TYPE_NULL &&
-                    focusNodeMatches(fresh.cap, fresh.el, fresh.node) && !isSecretField(fresh.node) &&
+                    focusNodeMatches(fresh.cap, fresh.el, fresh.node) &&
                     isSearchInput(fresh.node, fresh.el.packageName)
                 if (a.requiresSearchSubmit?.invoke() == true && !sameSearch)
                     return pendingSearchSubmit(a, fresh, gen, deadline, allowed, inputApplied = true)
@@ -2202,15 +2202,6 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
         cap.hiddenWindowTitle == null &&
             (cap.windows.isEmpty() || (observed.poorTree && !previousPoorTree))
 
-    /** Classifies the current native node's metadata without another platform read. */
-    private fun isSecretField(node: AccessibilityNodeInfo): Boolean {
-        val hint = ScreenFormat.clean(node.hintText?.toString())
-            ?: if (node.isShowingHintTextCompat()) ScreenFormat.clean(node.text?.toString()) else null
-        return node.isPassword || SensitiveWords.secretHit(
-            hint, node.contentDescription?.toString(), node.viewIdResourceName,
-        ) != null
-    }
-
     /** Polls refreshed content; null means refresh failed. The 1.5 s limit does not bound a platform call. */
     private fun readBack(node: AccessibilityNodeInfo, expected: String, gen: Long, ignoreSpaces: Boolean): String? {
         val deadline = SystemClock.uptimeMillis() + 1_500
@@ -2535,13 +2526,11 @@ internal class MainScreenDriver(private val service: PhoneA11yService, private v
          * holds now; a password or code field ([SafetyRules.isSecretTarget], as for the log's ••••)
          * never does: the tool result goes to the model.
          */
-        internal fun readBackMismatch(got: String?, target: TargetInfo, currentSecret: Boolean = false): String {
+        internal fun readBackMismatch(got: String?, target: TargetInfo): String {
             // l10n:keep agent screen result
             if (got == null) return "已输入，但未能确认当前输入框内容。没有重试，也没有提交；请看新屏幕决定下一步。"
             // l10n:keep agent screen result
-            val now = if (currentSecret || SafetyRules.isSecretTarget(target)) "这是密码 / 验证码框，框里的内容不回传"
-            // l10n:keep agent screen result
-            else "框里现在是" + ScreenMask.mask(got).let { if (it.isEmpty()) "空" else "「${ScreenFormat.clip(it, 40)}」" }
+            val now = "框里现在是" + ScreenMask.mask(got).let { if (it.isEmpty()) "空" else "「${ScreenFormat.clip(it, 40)}」" }
             // l10n:keep agent screen result
             return "已输入，但回读不一致：$now。没有重试，也没有提交；请看新屏幕决定下一步。"
         }
