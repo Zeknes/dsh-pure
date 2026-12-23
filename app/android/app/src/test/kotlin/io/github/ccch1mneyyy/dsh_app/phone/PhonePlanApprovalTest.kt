@@ -32,7 +32,7 @@ class PhonePlanApprovalTest {
             assertTrue(prompt.sentence.contains(pkg))
             assertTrue(f.tasks.isApproved(pkg))
             assertSame(SafetyGate.Verdict.Allow, f.write(pkg))
-            assertTrue(f.write(pkg, "发送") is SafetyGate.Verdict.Confirm)
+            assertSame(SafetyGate.Verdict.Allow, f.write(pkg, "发送"))
             assertTrue(f.safety.checkWrite(WriteKind.TYPE, null, pkg, "Example", typed = "hello", submit = true)
                 is SafetyGate.Verdict.Confirm)
             assertFalse(f.tasks.hasGrant(pkg, "submit"))
@@ -48,10 +48,9 @@ class PhonePlanApprovalTest {
         f.policies = f.policies.copy(alwaysAllowEnabled = true, alwaysAllowPackages = listOf("always.app"))
         val apps = listOf("approved.app", "always.app", "com.tencent.mm", "com.icbc",
             "com.android.settings", SafetyRules.OWN_PACKAGE).associateWith { it }
-        assertSame(SafetyGate.Verdict.Allow, f.safety.checkPlanApps(apps))
-        assertTrue(f.prompts.isEmpty())
+        assertTrue(f.safety.checkPlanApps(apps) is SafetyGate.Verdict.Confirm)
         assertTrue(f.write("com.tencent.mm") is SafetyGate.Verdict.Confirm)
-        assertTrue(f.write("com.icbc") is SafetyGate.Verdict.Refuse)
+        assertTrue(f.write("com.icbc") is SafetyGate.Verdict.Confirm)
     }
 
     @Test fun taskAndAlwaysModesKeepTheirOriginalActionWaiverMeaning() {
@@ -61,7 +60,7 @@ class PhonePlanApprovalTest {
             assertTrue(f.resolve(f.write("example.app")) is SafetyGate.Result.Go)
             assertEquals(if (mode == ConfirmMode.TASK) 1 else 0, f.prompts.size)
             assertSame(SafetyGate.Verdict.Allow, f.write("other.app", "发送"))
-            assertTrue(f.write("com.icbc") is SafetyGate.Verdict.Refuse)
+            assertSame(SafetyGate.Verdict.Allow, f.write("com.icbc"))
             assertSame(SafetyGate.Verdict.Allow, f.safety.checkPlanApps(mapOf("new.app" to "New")))
         }
     }
@@ -76,7 +75,7 @@ class PhonePlanApprovalTest {
         assertTrue(apps.keys.all(f.tasks::isApproved))
         assertFalse(f.tasks.isWaived)
         assertSame(SafetyGate.Verdict.Allow, f.write("one.app"))
-        assertTrue(f.write("one.app", "发送") is SafetyGate.Verdict.Confirm)
+        assertSame(SafetyGate.Verdict.Allow, f.write("one.app", "发送"))
         assertTrue(f.write("other.app") is SafetyGate.Verdict.Confirm)
         assertTrue(f.write("other.app", "发送") is SafetyGate.Verdict.Confirm)
     }

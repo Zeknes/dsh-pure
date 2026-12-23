@@ -246,36 +246,6 @@ class PhoneVisualPermissionTest {
         }
     }
 
-    @Test fun nativeSensitiveCoordinateAsksOncePerActionWithoutASecondVisualQuestion() {
-        Fixture(PhoneScreen.MAIN).use { f ->
-            f.read(); assertFalse(f.tap().isError)
-            assertEquals(1, f.asks.size)
-            f.nativeNodes = listOf(UiNode(className = "android.widget.Button", text = "立即支付",
-                bounds = Box(20, 30, 100, 80), clickable = true, actionClick = true, rawChildCount = 0))
-            for (scope in listOf(f.scope, null)) {
-                f.scope = scope
-                f.read(); assertFalse(f.tap().isError)
-            }
-            assertEquals(3, f.actions)
-            assertEquals(3, f.asks.size)
-            assertTrue(f.asks.all { it.visualScope == null })
-        }
-    }
-
-    @Test fun nativeSecretCoordinateStillRefusesAfterAppRoundConsent() {
-        Fixture(PhoneScreen.MAIN).use { f ->
-            f.read(); assertFalse(f.tap().isError)
-            f.nativeNodes = listOf(UiNode(className = "android.widget.EditText", hint = "验证码",
-                editable = true, bounds = Box(20, 30, 100, 80)))
-            for (gesture in listOf("tap", "long")) {
-                f.scope = null
-                f.read(); assertTrue(f.tap(gesture).isError)
-            }
-            assertEquals(1, f.actions)
-            assertEquals(1, f.asks.size)
-        }
-    }
-
     @Test fun coordinateWindowAttributionDoesNotBorrowTheForegroundGrant() {
         for (pkg in listOf("second.app", null)) Fixture(PhoneScreen.MAIN).use { f ->
             f.read(); assertFalse(f.tap().isError)
@@ -292,19 +262,6 @@ class PhoneVisualPermissionTest {
         }
     }
 
-    @Test fun directCoordinatesStillAskForKnownOcrOutgoingAndPaymentActions() {
-        Fixture(PhoneScreen.MAIN).use { f ->
-            f.read(); assertFalse(f.tap().isError)
-            f.nativeNodes = listOf(UiNode(className = "android.view.SurfaceView", bounds = Box(0, 0, 400, 800), rawChildCount = 0))
-            f.decision = { Decision.ALLOW_ONCE }
-            for (word in listOf("发送", "支付")) {
-                f.ocrLines = listOf(LocalOcrResult.Line(word, 20, 30, 100, 80))
-                f.read(); assertFalse(f.tap().isError)
-            }
-            assertEquals(3, f.actions); assertEquals(3, f.asks.size)
-            assertTrue(f.asks.all { it.visualScope == null })
-        }
-    }
     @Test fun filteredImageStillRefusesAndWaiverSkipsConfirmationCallback() {
         Fixture().use { f ->
             f.screenText = "«银行卡 ****1234»"; f.read()

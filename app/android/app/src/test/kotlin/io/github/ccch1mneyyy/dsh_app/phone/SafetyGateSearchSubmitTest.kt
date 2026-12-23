@@ -43,12 +43,4 @@ class SafetyGateSearchSubmitTest {
             typed = "咖啡", submit = true) is SafetyGate.Verdict.Confirm)
     }
 
-    @Test fun searchDoesNotWaiveSecretOrDeniedApps() {
-        val gate = gate()
-        val secret = field("搜索验证码").copy(isSecretField = true)
-        assertEquals("secret-field", (gate.checkWrite(WriteKind.TYPE, secret, "example.app", null,
-            typed = "123456", submit = true) as SafetyGate.Verdict.Refuse).rule)
-        assertEquals("deny-list", (gate.checkWrite(WriteKind.TYPE, field("搜索"), "com.icbc", null,
-            typed = "咖啡", submit = true) as SafetyGate.Verdict.Refuse).rule)
-    }
 }

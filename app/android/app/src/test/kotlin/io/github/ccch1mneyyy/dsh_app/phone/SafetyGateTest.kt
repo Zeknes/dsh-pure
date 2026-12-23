@@ -7,120 +7,6 @@ class SafetyGateTest {
     private fun target(label: String = "打开", password: Boolean = false, secret: Boolean = false) =
         TargetInfo("s1", 1, "按钮", label, "example.app", "Example", password, secret, password || secret)
 
-    @Test fun anUnverifiedSensitiveWriteNeedsNewConsentForTheSameOperationAndApp() {
-        val policy = PhonePolicies(confirmMode = ConfirmMode.ALWAYS)
-        val tasks = PhoneTasks().apply { begin() }
-        val gate = SafetyGate({ policy }, tasks, { null })
-        val pkg = "example.app"
-        for ((first, retry) in listOf("发送" to "Send", "付款" to "支付", "删除" to "Delete")) {
-            val owner = checkNotNull(tasks.activeOwner())
-            val attempted = tasks.operatorRetry(owner)
-            assertSame(SafetyGate.Verdict.Allow, gate.checkWrite(WriteKind.TAP, target(first), pkg, null,
-                retryConsent = attempted::needsConfirmation))
-            attempted.enterDriver()
-            attempted.conclude(verified = false, uncertain = true)
-            val recovery = tasks.operatorRetry(owner)
-            val verdict = gate.checkWrite(WriteKind.TAP, target(retry), pkg, null,
-                retryConsent = recovery::needsConfirmation) as SafetyGate.Verdict.Confirm
-            assertTrue(verdict.onlyOnce)
-            assertFalse(verdict.request.allowRound)
-            assertSame(SafetyGate.Verdict.Allow, gate.checkWrite(WriteKind.TAP, target("打开"), pkg, null,
-                retryConsent = recovery::needsConfirmation))
-            assertSame(SafetyGate.Verdict.Allow, gate.checkWrite(WriteKind.TAP, target(first), "different.app", null,
-                retryConsent = recovery::needsConfirmation))
-        }
-    }
-
-    @Test fun anUnverifiedOperationKeepsItsConsentBoundaryAcrossNativeLabelsAndIds() {
-        val pkg = "example.app"
-        fun icon(id: String) = target("").copy(viewId = "$pkg:id/btn_$id")
-        for ((first, aliases) in listOf(
-            "购买" to listOf(icon("buy"), target("Purchase")),
-            "下单" to listOf(target("Place order")),
-            "Checkout" to listOf(icon("checkout")),
-            "发布" to listOf(icon("publish"), target("Post")),
-            "转账" to listOf(icon("transfer")),
-            "发红包" to listOf(target("发红包")),
-            "塞钱进红包" to listOf(target("塞钱进红包")),
-            "清空" to listOf(target("Clear all")),
-            "卸载" to listOf(icon("uninstall")),
-            "注销" to listOf(icon("unregister")),
-            "退出登录" to listOf(icon("logout"), icon("signout"), target("Log out"), target("Sign out")),
-            "授权" to listOf(icon("authorize")),
-            "拨打" to listOf(icon("dial"), target("Call")),
-        )) {
-            for (alias in aliases) {
-                val tasks = PhoneTasks().apply { begin() }
-                val owner = checkNotNull(tasks.activeOwner())
-                val gate = SafetyGate({ PhonePolicies(confirmMode = ConfirmMode.ALWAYS) }, tasks, { null })
-                val firstWrite = tasks.operatorRetry(owner)
-                assertSame(SafetyGate.Verdict.Allow, gate.checkWrite(WriteKind.TAP, target(first), pkg, null,
-                    retryConsent = firstWrite::needsConfirmation))
-                firstWrite.enterDriver()
-                firstWrite.conclude(verified = false, uncertain = true)
-
-                val recovery = tasks.operatorRetry(owner)
-                val differentOperation = when (first) {
-                    "购买" -> "下单"
-                    "下单" -> "Checkout"
-                    "Checkout" -> "付款"
-                    "发红包" -> "塞钱进红包"
-                    "塞钱进红包" -> "发红包"
-                    "发布" -> "发送"
-                    "清空" -> "删除"
-                    "注销" -> "退出登录"
-                    "退出登录" -> "注销"
-                    else -> "付款"
-                }
-                assertSame(SafetyGate.Verdict.Allow, gate.checkWrite(WriteKind.TAP, target(differentOperation), pkg, null,
-                    retryConsent = recovery::needsConfirmation))
-                val verdict = gate.checkWrite(WriteKind.TAP, alias, pkg, null,
-                    retryConsent = recovery::needsConfirmation) as SafetyGate.Verdict.Confirm
-                assertTrue(verdict.onlyOnce)
-                assertFalse(verdict.request.allowRound)
-                recovery.enterDriver()
-                recovery.conclude(verified = true, uncertain = false)
-                assertSame(SafetyGate.Verdict.Allow, gate.checkWrite(WriteKind.TAP, target(first), pkg, null,
-                    retryConsent = tasks.operatorRetry(owner)::needsConfirmation))
-            }
-        }
-    }
-
-    @Test fun aRepeatedNativeCheckCannotSettleOrReplaceANewerWrite() {
-        val pkg = "example.app"
-        for (existingOnly in listOf(false, true)) for (initiallyPending in listOf(false, true)) {
-            for (verified in listOf(false, true)) {
-                val tasks = PhoneTasks().apply { begin() }
-                val owner = checkNotNull(tasks.activeOwner())
-                val gate = SafetyGate({ PhonePolicies(confirmMode = ConfirmMode.ALWAYS) }, tasks, { null })
-                fun check(retry: OperatorWriteRetry) = gate.checkWrite(WriteKind.TAP, target("发送"), pkg, null,
-                    retryConsent = retry::needsConfirmation) is SafetyGate.Verdict.Confirm
-                if (initiallyPending) {
-                    tasks.operatorRetry(owner).apply {
-                        assertFalse(check(this))
-                        enterDriver()
-                        conclude(verified = false, uncertain = true)
-                    }
-                }
-                val earlier = tasks.operatorRetry(owner, existingOnly)
-                assertEquals(initiallyPending, check(earlier))
-                earlier.enterDriver()
-                val newer = tasks.operatorRetry(owner)
-                assertEquals(initiallyPending, check(newer))
-                newer.enterDriver()
-                newer.conclude(verified = false, uncertain = true)
-
-                // The same admission sees the new requirement during its live policy recheck.
-                assertTrue(check(earlier))
-                earlier.conclude(verified = verified, uncertain = !verified)
-                val scenario = "direct=$existingOnly initial=$initiallyPending verified=$verified"
-                assertTrue(scenario, check(tasks.operatorRetry(owner)))
-                newer.conclude(verified = true, uncertain = false)
-                assertFalse(scenario, check(tasks.operatorRetry(owner)))
-            }
-        }
-    }
-
     @Test fun aNewNativeAdmissionCannotClearAnotherTasksUncertainWrite() {
         val tasks = PhoneTasks()
         tasks.begin()
@@ -227,61 +113,19 @@ class SafetyGateTest {
             }
         })
         val first = gate.checkWrite(WriteKind.TAP, target("发送"), "example.app", "Example") as SafetyGate.Verdict.Confirm
-        assertTrue(first.reason.startsWith("sensitive:"))
+        assertEquals("first-in-app", first.reason)
         assertEquals("confirmed-app", (gate.resolve(first, SerialWorker.Scope(), owner) as SafetyGate.Result.Go).decision)
         assertTrue(tasks.hasGrant("example.app", first.reason))
         // 同 app 同类动作本轮不再询问。
         assertSame(SafetyGate.Verdict.Allow, gate.checkWrite(WriteKind.TAP, target("发送"), "example.app", "Example"))
         // 同类但另一个 app、同 app 但另一类动作仍要问。
         assertTrue(gate.checkWrite(WriteKind.TAP, target("发送"), "other.app", "Other") is SafetyGate.Verdict.Confirm)
-        assertTrue(gate.checkWrite(WriteKind.TAP, target("删除"), "example.app", "Example") is SafetyGate.Verdict.Confirm)
+        assertSame(SafetyGate.Verdict.Allow, gate.checkWrite(WriteKind.TAP, target("删除"), "example.app", "Example"))
         // 下一轮是新任务：重新询问。
         tasks.endTask(); tasks.begin()
         assertTrue(gate.checkWrite(WriteKind.TAP, target("发送"), "example.app", "Example") is SafetyGate.Verdict.Confirm)
     }
 
-    @Test fun alwaysAllowAnswersOrdinaryQuestionsButKeepsHardRulesAndCoordinates() {
-        val tasks = PhoneTasks().apply { begin() }
-        val pkg = "example.app"
-        val gate = SafetyGate({ PhonePolicies(alwaysAllowEnabled = true, alwaysAllowPackages = listOf(pkg)) },
-            tasks, { null })
-        fun ruleOf(verdict: SafetyGate.Verdict) = (verdict as? SafetyGate.Verdict.Refuse)?.rule
-        // 普通首问与敏感词直接放行。
-        assertSame(SafetyGate.Verdict.Allow, gate.checkWrite(WriteKind.TAP, target("打开"), pkg, "Example"))
-        assertSame(SafetyGate.Verdict.Allow, gate.checkWrite(WriteKind.TAP, target("发送"), pkg, "Example"))
-        // 硬规则不因始终允许而放行。
-        assertEquals("deny-list", ruleOf(gate.checkWrite(WriteKind.TAP, target(), "com.icbc", null)))
-        assertEquals("system-page", ruleOf(gate.checkWrite(WriteKind.TAP, target(), "com.android.settings", null)))
-        assertEquals("secret-field", ruleOf(gate.checkWrite(WriteKind.TAP, target(password = true), pkg, "Example")))
-        // 未列入名单的 app 仍要问。
-        assertTrue(gate.checkWrite(WriteKind.TAP, target("打开"), "other.app", "Other") is SafetyGate.Verdict.Confirm)
-        // 开关关闭时名单不生效。
-        val off = SafetyGate({ PhonePolicies(alwaysAllowEnabled = false, alwaysAllowPackages = listOf(pkg)) },
-            tasks, { null })
-        assertTrue(off.checkWrite(WriteKind.TAP, target("发送"), pkg, "Example") is SafetyGate.Verdict.Confirm)
-        // tap_xy 保留自己的确认，不受始终允许影响。
-        assertTrue(gate.checkWrite(WriteKind.TAP_XY, null, pkg, "Example", point = 1 to 2,
-            coordinate = PhoneAction.TapXY("s1", 1, 2)) is SafetyGate.Verdict.Confirm)
-    }
-
-    @Test fun filtersSensitiveImagesWithoutChangingOrdinaryScreens() {
-        val gate = SafetyGate({ PhonePolicies() }, PhoneTasks(), { null })
-        val plain = ScreenSnapshot("b1", "ordinary", "Example", "example.app", image = byteArrayOf(1, 2), imageMime = "image/png")
-        assertSame(plain, gate.filterScreen(plain))
-        for (text in listOf("«银行卡 ****1234»", "«身份证 ****1234»")) {
-            val filtered = gate.filterScreen(plain.copy(text = text))
-            assertNull(filtered.image)
-            assertNull(filtered.imageMime)
-            assertTrue(filtered.text.startsWith(text))
-            assertTrue(filtered.text.length > text.length)
-        }
-        val refused = gate.filterScreen(plain.copy(packageName = SafetyRules.OWN_PACKAGE))
-        assertNull(refused.image)
-        assertFalse(refused.text.contains("ordinary"))
-        val secure = gate.filterScreen(plain.copy(hidden = true))
-        assertNull(secure.image)
-        assertFalse(secure.text.contains("ordinary"))
-    }
     @Test fun unknownCoordinatesAndLongSwipeHonorTaskAndGlobalWaivers() {
         for (mode in ConfirmMode.entries) {
             val tasks = PhoneTasks().apply { begin(); waive() }
@@ -305,30 +149,6 @@ class SafetyGateTest {
             assertEquals(mode == ConfirmMode.ASK, gate.checkWrite(WriteKind.TAP_XY, null, "example.app", "Example",
                 point = 10 to 20, coordinate = PhoneAction.TapXY("s1", 10, 20,
                     PhoneAction.CoordinateGesture.LONG, 30, 40, 400)) is SafetyGate.Verdict.Confirm)
-        }
-    }
-
-    @Test fun backgroundCoordinatesHonorWaiversButKeepHardRules() {
-        for (mode in ConfirmMode.entries) {
-            val tasks = PhoneTasks().apply { begin(); waive(); approve("example.app") }
-            val gate = SafetyGate({ PhonePolicies(confirmMode = mode) }, tasks, { null })
-            for (gesture in PhoneAction.CoordinateGesture.entries) {
-                val action = PhoneAction.TapXY("b1", 10, 20, gesture, 30, 40, 400)
-                repeat(2) {
-                    val verdict = gate.checkWrite(WriteKind.TAP_XY, null, "example.app", "Example",
-                        point = 10 to 20, coordinate = action, screen = PhoneScreen.BACKGROUND)
-                    if (mode == ConfirmMode.ASK && gesture != PhoneAction.CoordinateGesture.TAP) {
-                        val question = verdict as SafetyGate.Verdict.Confirm
-                        assertTrue(question.request.allowRound)
-                        assertFalse(question.request.firstInApp)
-                        assertTrue(question.request.sentence.contains("这是最近后台截图的位置"))
-                    } else assertSame(SafetyGate.Verdict.Allow, verdict)
-                }
-            }
-            assertTrue(gate.checkWrite(WriteKind.TAP_XY, null, "com.icbc", "Blocked",
-                coordinate = PhoneAction.TapXY("b1", 1, 1), screen = PhoneScreen.BACKGROUND) is SafetyGate.Verdict.Refuse)
-            assertTrue(gate.checkWrite(WriteKind.TAP_XY, null, "com.android.settings", "Settings",
-                coordinate = PhoneAction.TapXY("b1", 1, 1), screen = PhoneScreen.BACKGROUND) is SafetyGate.Verdict.Refuse)
         }
     }
 

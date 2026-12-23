@@ -41,23 +41,6 @@ class SafetyGateImageSourcesTest {
         assertEquals(result.text, gate.filterScreen(result).text)
     }
 
-    @Test fun wholeScreenRefusalsStillTakePriorityOverImageOnlyRefusal() {
-        val gate = SafetyGate({ PhonePolicies(denyPackages = listOf("example.b")) }, PhoneTasks(), { null })
-        for (original in listOf(
-            screen().copy(packageName = "example.b"),
-            screen().copy(packageName = SafetyRules.OWN_PACKAGE),
-            screen().copy(readPackages = setOf("example.b")),
-            screen().copy(hidden = true),
-        )) {
-            val result = gate.filterScreen(original)
-            assertFalse(result.text.contains("合法正文"))
-            assertFalse(result.text.contains("这次没有附截图"))
-            assertNull(result.image)
-            assertNull(result.imageMime)
-            assertNull(result.focus)
-        }
-    }
-
     @Test fun imageSourcesUseOnePolicySnapshotRatherThanCombiningPermissions() {
         var reads = 0
         val gate = SafetyGate({

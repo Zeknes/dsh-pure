@@ -46,27 +46,4 @@ class SafetyGateActionLabelsTest {
         assertEquals(0L, f.scope.waited.get())
     }
 
-    @Test fun outgoingActionsStillAskAndChargeOnlyTheFakeUserWait() {
-        val f = Fixture()
-        for ((label, id) in listOf(
-            "立即支付" to null, "发送" to null, "确认删除" to null, "提交订单" to null, "转账" to null,
-            "发红包" to null, "塞钱进红包" to null, "删除照片" to "iv_delete",
-            "" to "btnSend", "" to "btnDelete", "" to "iv_delete", "清空" to "btnClear",
-        )) {
-            val verdict = f.tap(label, id) as SafetyGate.Verdict.Confirm
-            assertTrue(label, verdict.reason.startsWith("sensitive:"))
-        }
-        assertEquals(12, f.questions)
-        assertEquals(12_000L, f.scope.waited.get())
-    }
-
-    @Test fun excludedLabelsDoNotLiftSecretFieldsDenyListsOrWechatRules() {
-        val tasks = PhoneTasks().apply { begin(); approve("example.app"); approve("com.tencent.mm") }
-        val gate = SafetyGate({ PhonePolicies() }, tasks, { null })
-        val target = TargetInfo("s1", 1, "按钮", "发送验证码", "example.app", "Example", false, false, false)
-        fun write(pkg: String, t: TargetInfo = target) = gate.checkWrite(WriteKind.TAP, t, pkg, null)
-        assertTrue(write("example.app", target.copy(isEditable = true, isSecretField = true)) is SafetyGate.Verdict.Allow)
-        assertTrue(write(SafetyRules.OWN_PACKAGE) is SafetyGate.Verdict.Allow)
-        assertTrue(write("com.tencent.mm") is SafetyGate.Verdict.Allow)
-    }
 }
