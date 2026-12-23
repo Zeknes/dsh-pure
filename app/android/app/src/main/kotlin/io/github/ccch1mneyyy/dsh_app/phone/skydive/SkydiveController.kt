@@ -653,7 +653,6 @@ class SkydiveController(
         if (resuming && !session.stopping.get()) {
             session.safetyRule = null
             session.safetyReason = null
-            session.safetyGuard.resetFrameMonitor()
             webrtc.setVideoPaused(false)
             session.safetyPaused = false
             emitPhase(session, PHASE_STREAMING)

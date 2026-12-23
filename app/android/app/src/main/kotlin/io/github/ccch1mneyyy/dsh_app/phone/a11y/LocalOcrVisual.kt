@@ -21,9 +21,7 @@ internal object LocalOcrVisual {
         RegexOption.IGNORE_CASE)
     private val codeValue = Regex("\\p{Nd}(?:[\\p{Zs}\\t-]*\\p{Nd}){3,7}")
     private val inlineCode = Regex("^[\\s:：=]*(?:为|是)?[\\s:：=]*\\p{Nd}(?:[\\p{Zs}\\t-]*\\p{Nd}){3,7}(?![\\p{Zs}\\t-]*\\p{Nd})")
-    private val secretLabel = Regex(codeLabel.pattern + "|" + SensitiveWords.secret
-        .filterNot { codeLabel.matches(it) }.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) },
-        RegexOption.IGNORE_CASE)
+    private val secretLabel = codeLabel
     private val valuePrefix = Regex("^[\\s:：=]*(?:为|是)?[\\s:：=]*")
     private val passwordDots = Regex("[•●·∙⋅＊*]{2,}")
     // l10n:keep external OCR button labels; these cannot prove that a password value was found.

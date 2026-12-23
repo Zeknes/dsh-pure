@@ -772,7 +772,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
                     MarkLook.RUNNING -> R.string.overlay_ball_running
                 },
             ),
-            badge = u.any && !stoppedNote,
+            badge = !stoppedNote,
             stopLabel = if (stoppedNote) null else s(R.string.overlay_stop_description),
             icon = icon,
         )
