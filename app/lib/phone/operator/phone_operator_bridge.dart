@@ -226,7 +226,7 @@ class PhoneOperatorBridge {
       // Keep the image tied to its exact observation across model requests.
       ({PhoneOperatorScreen screen, Uint8List? jpeg})? visual;
       enteredLoop = true;
-      const stepBudget = 32;
+      const stepBudget = 100000;
       final resume = args['supportsContinuation'] == true;
       final prior = args['previousCompletedSteps'];
       final history =
@@ -234,7 +234,7 @@ class PhoneOperatorBridge {
               hint is String &&
               hint.trim().isNotEmpty &&
               prior is List &&
-              prior.length <= stepBudget &&
+              prior.isNotEmpty &&
               prior.every(PhoneOperatorStep.isAction)
           ? List<String>.from(prior)
           : const <String>[];

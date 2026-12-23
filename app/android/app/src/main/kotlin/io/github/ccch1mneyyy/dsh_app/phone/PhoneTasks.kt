@@ -87,8 +87,8 @@ internal class OperatorWriteRetry(
  */
 class PhoneTasks(
     private val clock: () -> Long = System::currentTimeMillis,
-    val idleMs: Long = 30 * 60_000L,
-    val stopHoldMs: Long = 30_000L,
+    val idleMs: Long = Long.MAX_VALUE,
+    val stopHoldMs: Long = 0L,
     private val idSource: (() -> Long)? = null,
 ) {
     enum class StopSource { USER, SCREEN_OFF, ENVIRONMENT }

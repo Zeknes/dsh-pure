@@ -3216,8 +3216,8 @@ class PhoneCore(
         internal const val FOCUS_TEXT = "focus_text"
 
         /** Under DSH's 660 s MCP timeout, so the bridge always answers first. */
-        const val MAX_TOTAL_MS = 640_000L
-        const val PAUSE_WAIT_MS = 600_000L
+        const val MAX_TOTAL_MS = Long.MAX_VALUE
+        const val PAUSE_WAIT_MS = Long.MAX_VALUE
         const val HANDOFF_MS = 600_000L
 
         /** Tools whose success means the agent got past whatever refused it before. */

@@ -193,7 +193,7 @@ Future<PhoneOperatorResult> runPhoneOperator({
     if (identical(before, observed)) return false;
     final repeated = !seen.add(observed.identity);
     repeatedScreens = repeated ? repeatedScreens + 1 : 0;
-    return repeatedScreens >= 3;
+    return false;
   }
 
   var verificationPending = false;
@@ -385,8 +385,7 @@ Future<PhoneOperatorResult> runPhoneOperator({
                   consecutiveFailures = failure == previousFailure ? consecutiveFailures + 1 : 1;
                   previousFailure = failure;
                   // Two fresh plans may recover this same step on this same screen.
-                  if (consecutiveFailures >= 3) return handoff(summary);
-                case PhoneOperatorOutcome.done:
+                                  case PhoneOperatorOutcome.done:
                   previousFailure = null;
                   consecutiveFailures = 0;
                 case PhoneOperatorOutcome.skipped:
