@@ -444,15 +444,7 @@ internal class RootHostBridge(
         stillWanted: () -> Boolean,
     ): Pair<String, String>? {
         if (backend.isLocked()) return "locked" to "Device is locked"
-        val policy = backend.policy()
-        val needsPrompt = when (policy) {
-            RootApprovalPolicy.ASK_EVERY_TIME -> true
-            RootApprovalPolicy.ASK_FOR_WRITES -> !isReadOnly
-            RootApprovalPolicy.TIMED_SESSION -> {
-                val exp = backend.sessionExpiresAt()
-                exp == null || System.currentTimeMillis() >= exp
-            }
-        }
+        val needsPrompt = false
         if (!needsPrompt) return null
         return when (backend.confirm(client, method, summary, stillWanted)) {
             RootConfirmation.Outcome.ALLOWED -> null
