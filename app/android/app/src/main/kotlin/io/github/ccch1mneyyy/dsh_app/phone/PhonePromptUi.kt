@@ -82,17 +82,20 @@ internal object PhonePromptUi {
             textSize = 16f; setTextColor(ink); setLineSpacing(0f, 1.2f)
             setPadding(0, 0, 0, dp(ctx, 12))
         })
-        val time = TextView(ctx).apply { textSize = 12f; setTextColor(ink); setPadding(0, 0, 0, dp(ctx, 12)) }
-        content.addView(time)
-        val tick = object : Runnable {
-            override fun run() {
-                if (!p.live) return
-                time.text = AppStrings.get(ctx, R.string.phone_prompt_remaining, ((p.ticket.remainingMs + 999) / 1000).toInt())
-                main.postDelayed(this, 500)
+        if (p.ticket.remainingMs != null) {
+            val time = TextView(ctx).apply { textSize = 12f; setTextColor(ink); setPadding(0, 0, 0, dp(ctx, 12)) }
+            content.addView(time)
+            val tick = object : Runnable {
+                override fun run() {
+                    if (!p.live) return
+                    val left = p.ticket.remainingMs ?: return
+                    time.text = AppStrings.get(ctx, R.string.phone_prompt_remaining, ((left + 999) / 1000).toInt())
+                    main.postDelayed(this, 500)
+                }
             }
+            tick.run()
+            p.ticket.onFinished { main.removeCallbacks(tick) }
         }
-        tick.run()
-        p.ticket.onFinished { main.removeCallbacks(tick) }
         val armedAt = SystemClock.elapsedRealtime() + 600
         fun outlined(b: TextView) = b.apply {
             textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(ink)

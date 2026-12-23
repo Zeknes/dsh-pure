@@ -114,7 +114,7 @@ class PromptArbiter(
     private var active: PromptTicket? = null
     private val recent = linkedMapOf<String, Pair<Any, PromptRevocation>>()
 
-    fun begin(requestId: String?, owner: Any, content: PromptContent, timeoutMs: Long,
+    fun begin(requestId: String?, owner: Any, content: PromptContent, timeoutMs: Long? = null,
               current: () -> Boolean): PromptTicket? = synchronized(lock) {
         val previous = active
         // Its waiter may have returned before its slot-release callback acquired this lock.
@@ -127,7 +127,8 @@ class PromptArbiter(
             // not run yet. Bounded history must not turn a forgotten request into authority.
             while (recent.size > 64) recent.remove(recent.keys.first())?.second?.retire("stale")
         }
-        PromptTicket(requestId, owner, content, clock() + timeoutMs.coerceIn(1, 600_000), clock, nonce, current, revoked)
+        val deadline = timeoutMs?.let { clock() + it.coerceIn(1, 600_000) } ?: Long.MAX_VALUE
+        PromptTicket(requestId, owner, content, deadline, clock, nonce, current, revoked)
             .also { ticket ->
                 active = ticket
                 ticket.onFinished { synchronized(lock) { if (active === ticket) active = null } }
@@ -152,7 +153,7 @@ class PromptArbiter(
     fun current(): PromptTicket? = synchronized(lock) { active }
 }
 
-/** A total deadline and immutable owner check shared by every presentation attempt. */
+/** The same owner and optional deadline govern every presentation attempt. */
 class PromptTicket internal constructor(
     val requestId: String?,
     val owner: Any,
@@ -172,7 +173,7 @@ class PromptTicket internal constructor(
 
     init { revoked.listen { finish(PromptOutcome.STOPPED, revoked.reason ?: "stale") } }
 
-    val remainingMs: Long get() = (deadline - clock()).coerceAtLeast(0)
+    val remainingMs: Long? get() = if (deadline == Long.MAX_VALUE) null else (deadline - clock()).coerceAtLeast(0)
     val live: Boolean get() { check(); return synchronized(lock) { result == null } }
 
     fun check() {
@@ -267,7 +268,9 @@ class PromptTicket internal constructor(
     /** Native bridge worker only. Engine requests use [onFinished] and never block main/IO. */
     fun await(): PromptResult {
         try {
-            if (!latch.await(remainingMs, TimeUnit.MILLISECONDS)) finish(PromptOutcome.TIMEOUT)
+            val remaining = remainingMs
+            if (remaining == null) latch.await()
+            else if (!latch.await(remaining, TimeUnit.MILLISECONDS)) finish(PromptOutcome.TIMEOUT)
         } catch (_: InterruptedException) {
             stop()
             Thread.currentThread().interrupt()

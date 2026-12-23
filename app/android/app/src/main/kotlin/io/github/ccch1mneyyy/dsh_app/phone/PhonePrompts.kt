@@ -45,8 +45,9 @@ class PhonePrompts(
         val taskOwner = if (request.taskId == null) bound.beforeTaskOwner() else bound.activeOwner(request.taskId)
         if (taskOwner == null || locked()) { reply(unavailable("stale")); return }
         val ticket = arbiter.begin(request.requestId, owner,
-            PromptContent(request.kind, request.text, sessionId = request.sessionId, host = request.host), 30_000,
-            { sourceCurrent() && enabled() && !locked() && bound.isCurrent(taskOwner) })
+            PromptContent(request.kind, request.text, sessionId = request.sessionId, host = request.host)) {
+            sourceCurrent() && enabled() && !locked() && bound.isCurrent(taskOwner)
+        }
         if (ticket == null) { reply(unavailable("busy")); return }
         ticket.onFinished {
             onMain {
@@ -77,7 +78,7 @@ class PhonePrompts(
         // A plan grant must show every package it will approve, including after the session label.
         val text = if (shown.appPackages.isEmpty()) shown.sentence.take(4096) else shown.sentence
         val ticket = arbiter.begin(null, task,
-            PromptContent(PromptKind.NATIVE_CONFIRM, text, shown, sessionId = sessionId), request.timeoutMs.coerceIn(1, 120_000),
+            PromptContent(PromptKind.NATIVE_CONFIRM, text, shown, sessionId = sessionId), request.timeoutMs,
             { enabled() && !locked() && task.isCurrent(taskOwner) }) ?: return Decision.UNAVAILABLE
         schedule(ticket)
         val result = ticket.await()
@@ -175,7 +176,7 @@ class PhonePrompts(
         val tick = object : Runnable {
             override fun run() {
                 if (!ticket.live) return
-                main.postDelayed(this, minOf(250, ticket.remainingMs).coerceAtLeast(1))
+                main.postDelayed(this, ticket.remainingMs?.coerceIn(1, 250) ?: 250L)
             }
         }
         ticket.onFinished {

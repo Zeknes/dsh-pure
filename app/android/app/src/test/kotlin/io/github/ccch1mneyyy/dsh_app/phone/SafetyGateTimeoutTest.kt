@@ -9,7 +9,7 @@ class SafetyGateTimeoutTest {
     private val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
     private val scope = SerialWorker.Scope { now }
     private val requests = mutableListOf<ConfirmRequest>()
-    private var answer: (ConfirmRequest) -> Decision = { request -> now += request.timeoutMs; Decision.TIMEOUT }
+    private var answer: (ConfirmRequest) -> Decision = { now += 120_000; Decision.TIMEOUT }
     private val ui = object : UserGate {
         override fun confirm(request: ConfirmRequest): Decision {
             requests += request
@@ -28,6 +28,7 @@ class SafetyGateTimeoutTest {
         assertTrue(result.message.contains("用户尚未回应"))
         assertFalse(result.message.contains("用户拒绝"))
         assertEquals(1, requests.size)
+        assertNull(requests.single().timeoutMs)
         assertEquals(120_000L, scope.waited.get())
         assertEquals(0L, scope.charged(1_000, now))
         assertTrue(tasks.isCurrent(owner))

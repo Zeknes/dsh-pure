@@ -354,7 +354,8 @@ data class ConfirmRequest(
     val packageName: String?,
     /** First action in this app during this turn: shown in the card's header. */
     val firstInApp: Boolean,
-    val timeoutMs: Long = 120_000,
+    /** Only callers with a separate deadline (shell, diagnostics) supply a timer. */
+    val timeoutMs: Long? = null,
     /**
      * Offer 本轮允许 ([Decision.ALLOW_APP_FOR_TASK]): the same app and kind of action is not asked
      * again for the rest of the turn. A gate that hides it still answers correctly, just asks more.

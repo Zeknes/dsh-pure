@@ -832,7 +832,7 @@ class ChatAlertsController extends Notifier<ChatAlert?> {
       if (!_phoneCurrent(prompt)) return;
       final decision = switch (result.decision) {
         PhonePromptDecision.allowOnce when result.presented != 'none' => ApprovalDecision.allowOnce,
-        PhonePromptDecision.reject || PhonePromptDecision.timeout => ApprovalDecision.reject,
+        PhonePromptDecision.reject => ApprovalDecision.reject,
         _ => null,
       };
       if (approval != null &&

@@ -64,7 +64,6 @@
     <string name="overlay_steer_sent">DSH에 전송됨: %1$s</string>
     <string name="overlay_first_app">“%1$s” 첫 동작</string>
     <string name="overlay_action_title">DSH가 실행하려는 동작</string>
-    <string name="overlay_timeout_hint">30초 내에 선택하지 않으면 취소됩니다</string>
     <string name="overlay_handoff_title">직접 조작할 차례입니다</string>
     <string name="overlay_handoff_hint">완료 후 “계속”을 탭하면 DSH가 이어서 진행합니다.</string>
     <string name="overlay_handoff_hint_background">앱이 백그라운드 화면에 그대로 남아 있습니다. 필요하면 기본 화면으로 가져와 조작하세요.</string>

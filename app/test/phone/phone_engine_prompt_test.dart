@@ -245,13 +245,13 @@ void main() {
     expectAnswer(request, ApprovalDecision.allowOnce);
   });
 
-  test('the native timeout rejects a still-current approval once', () async {
+  test('an unanswered prompt does not submit a decision to the engine', () async {
     await make();
-    final request = await announce();
-    answer.complete({'decision': 'timeout', 'presented': 'overlay'});
-    await responseSeen.future.timeout(const Duration(seconds: 2));
+    await announce();
+    answer.complete({'decision': 'dismissed', 'presented': 'notification'});
     await notify.settle();
-    expectAnswer(request, ApprovalDecision.reject);
+    expect(replies(), isEmpty);
+    expect(notifyChannel.shown.single.canApprove, isFalse);
   });
 
   for (final decision in ['allowed-always', 'allowed-once']) {

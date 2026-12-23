@@ -76,7 +76,7 @@ class PhoneTraceTest {
 
     @Test fun anUnansweredConfirmationKeepsTheDeniedTraceOutcome() {
         val delegate = object : UserGate {
-            override fun confirm(request: ConfirmRequest): Decision { advance(request.timeoutMs); return Decision.TIMEOUT }
+            override fun confirm(request: ConfirmRequest): Decision { advance(120_000); return Decision.TIMEOUT }
             override fun handoff(reason: String, timeoutMs: Long) = HandoffResult.CONTINUE
             override fun status(text: String?) {}
         }

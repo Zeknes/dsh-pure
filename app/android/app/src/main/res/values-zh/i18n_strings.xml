@@ -68,7 +68,6 @@
     <string name="overlay_steer_sent">已发给 DSH：%1$s</string>
     <string name="overlay_first_app">首次操作「%1$s」</string>
     <string name="overlay_action_title">DSH 想做这件事</string>
-    <string name="overlay_timeout_hint">30 秒内不选，按「取消」处理</string>
     <string name="overlay_handoff_title">需要你来操作</string>
     <string name="overlay_handoff_hint">完成后点「继续」，DSH 接着做。</string>
     <string name="overlay_handoff_hint_background">应用还停在后台屏，进度都在。要亲自操作就点「在主屏接手」。</string>

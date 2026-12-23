@@ -241,7 +241,10 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
             return true
         }
 
-        fun await(ms: Long): T? { latch.await(ms, TimeUnit.MILLISECONDS); return value }
+        fun await(ms: Long?): T? {
+            if (ms == null) latch.await() else latch.await(ms, TimeUnit.MILLISECONDS)
+            return value
+        }
     }
 
     private class Card(val root: FrameLayout, val params: WindowManager.LayoutParams, val tick: Runnable?)
@@ -349,7 +352,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
             return PhoneRegistry.notificationGate?.confirm(request) ?: Decision.DENY
         }
         val decision = try {
-            pending.await(request.timeoutMs + 1_500) ?: run { pending.resolve(Decision.TIMEOUT); pending.value!! }
+            pending.await(request.timeoutMs?.plus(1_500)) ?: run { pending.resolve(Decision.TIMEOUT); pending.value!! }
         } catch (_: InterruptedException) {
             // The core's stop interrupts the worker: answer STOP and keep the flag for the caller.
             pending.resolve(Decision.STOP)
@@ -1299,7 +1302,6 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         dismissConfirm()
         val c = colors()
         darkBuilt = isDark()
-        val deadline = SystemClock.uptimeMillis() + request.timeoutMs
         val root = FrameLayout(service).apply { setPadding(dp(6), dp(8), dp(6), dp(6)); clipToPadding = false }
         val card = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
@@ -1313,8 +1315,6 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
             text = if (request.firstInApp && app != null) AppStrings.get(service, R.string.overlay_first_app, app) else AppStrings.get(service, R.string.overlay_action_title)
             textSize = 12f; setTextColor(c.accent); typeface = Typeface.DEFAULT_BOLD
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val countdown = TextView(service).apply { textSize = 12f; setTextColor(c.muted) }
-        head.addView(countdown)
         card.addView(head)
         val body = TextView(service).apply {
             text = request.sentence
@@ -1323,10 +1323,6 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         }
         card.addView(ScrollView(service).apply { addView(body); isVerticalScrollBarEnabled = false },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        card.addView(TextView(service).apply {
-            text = AppStrings.get(service, R.string.overlay_timeout_hint)
-            textSize = 12f; setTextColor(c.faint); setLineSpacing(0f, 1.2f); setPadding(0, 0, 0, dp(10))
-        })
 
         val armedAt = SystemClock.uptimeMillis() + ARM_MS
         val guarded = mutableListOf<GuardedButton>()
@@ -1372,12 +1368,17 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         guarded.forEach { it.alpha = 0.5f }
         main.postDelayed({ guarded.forEach { it.animate().alpha(1f).setDuration(120).start() } }, ARM_MS)
 
-        val tick = object : Runnable {
-            override fun run() {
-                val left = deadline - SystemClock.uptimeMillis()
-                if (left <= 0) { decide(Decision.TIMEOUT); return }
-                countdown.text = AppStrings.plural(service, R.plurals.overlay_seconds, ((left + 999) / 1000).toInt(), (left + 999) / 1000)
-                main.postDelayed(this, 1_000)
+        val tick = request.timeoutMs?.let { limit ->
+            val deadline = SystemClock.uptimeMillis() + limit
+            val countdown = TextView(service).apply { textSize = 12f; setTextColor(c.muted) }
+            head.addView(countdown)
+            object : Runnable {
+                override fun run() {
+                    val left = deadline - SystemClock.uptimeMillis()
+                    if (left <= 0) { decide(Decision.TIMEOUT); return }
+                    countdown.text = AppStrings.plural(service, R.plurals.overlay_seconds, ((left + 999) / 1000).toInt(), (left + 999) / 1000)
+                    main.postDelayed(this, 1_000)
+                }
             }
         }
         showWindow(root)
@@ -1388,7 +1389,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         confirmCard = Card(root, params, tick)
         root.addOnLayoutChangeListener(obstacleWatch)
         pendingConfirm = pending
-        tick.run()
+        tick?.run()
         enter(root)
         holdFold(FoldClock.Hold.CONFIRM)
         renderPill()

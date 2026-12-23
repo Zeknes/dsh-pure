@@ -193,22 +193,36 @@ class PhonePromptTest {
         assertEquals(PromptOutcome.TIMEOUT, t.finalResult().outcome)
     }
 
-    @Test fun nativeConfirmationCanBeAnsweredAfterThirtySecondsOnEverySurface() {
+    @Test fun nativeConfirmationWaitsForAnExplicitAnswerOnEverySurface() {
         for (surface in listOf(PromptSurface.OVERLAY, PromptSurface.NOTIFICATION, PromptSurface.APP)) {
             val request = ConfirmRequest("step", "Example", "example.app", false)
             val ticket = arbiter.begin(null, source, PromptContent(PromptKind.NATIVE_CONFIRM, "step", request),
                 request.timeoutMs) { true }!!
             val p = shown(ticket, surface)
-            now += 30_000
+            assertNull(ticket.remainingMs)
+            now += 3_600_000
             assertTrue(ticket.live)
             assertTrue(p.choose(PromptChoice.ALLOW_ONCE))
             assertEquals(PromptOutcome.ALLOW_ONCE, ticket.finalResult().outcome)
         }
     }
 
-    @Test fun nativeConfirmationTimesOutAtTwoMinutesOnEverySurface() {
+    @Test fun engineApprovalAndReviewStayPendingUntilTheRequestRetires() {
+        for (kind in listOf(PromptKind.APPROVAL, PromptKind.REVIEW)) {
+            var current = true
+            val ticket = arbiter.begin(kind.name, source, content(kind)) { current }!!
+            val p = shown(ticket)
+            now += 3_600_000
+            assertTrue(p.live)
+            current = false
+            assertFalse(p.live)
+            assertEquals(PromptOutcome.STOPPED, ticket.await().outcome)
+        }
+    }
+
+    @Test fun explicitConfirmationDeadlineIsRespectedOnEverySurface() {
         for (surface in listOf(PromptSurface.OVERLAY, PromptSurface.NOTIFICATION, PromptSurface.APP)) {
-            val request = ConfirmRequest("step", "Example", "example.app", false)
+            val request = ConfirmRequest("step", "Example", "example.app", false, timeoutMs = 120_000)
             val ticket = arbiter.begin(null, source, PromptContent(PromptKind.NATIVE_CONFIRM, "step", request),
                 request.timeoutMs) { true }!!
             val p = shown(ticket, surface)
@@ -220,7 +234,7 @@ class PhonePromptTest {
         }
     }
 
-    @Test fun nativeConfirmationFallbackKeepsTheOriginalTwoMinuteDeadline() {
+    @Test fun nativeConfirmationStillWaitsWhenTheAnsweringSurfaceChanges() {
         val request = ConfirmRequest("step", "Example", "example.app", false)
         val ticket = arbiter.begin(null, source, PromptContent(PromptKind.NATIVE_CONFIRM, "step", request),
             request.timeoutMs) { true }!!
@@ -228,11 +242,11 @@ class PhonePromptTest {
         now += 90_000
         overlay.retire()
         val app = shown(ticket, PromptSurface.APP)
-        assertEquals(30_000L, ticket.remainingMs)
+        assertNull(ticket.remainingMs)
         assertFalse(overlay.choose(PromptChoice.ALLOW_ONCE))
-        now += 30_000
-        assertFalse(app.choose(PromptChoice.ALLOW_ONCE))
-        assertEquals(PromptOutcome.TIMEOUT, ticket.finalResult().outcome)
+        now += 600_000
+        assertTrue(app.choose(PromptChoice.REJECT))
+        assertEquals(PromptOutcome.REJECT, ticket.await().outcome)
     }
 
     @Test fun aLateTouchIsRejectedAtTheDeadline() {

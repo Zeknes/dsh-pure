@@ -69,7 +69,7 @@ Go back to a chat and say what you want done. While a task runs:
 
 - Keep the screen on and unlocked. Turning the screen off stops the task.
 - Passwords, verification codes, payments and system settings are up to you (unless you turn them on under Lift limits below). When a step needs you, **Your turn** appears; tap **Continue** when you're done. When one of these rules is the reason, the card's title says so, like **Passwords and codes are yours to enter** or **System settings are yours to change**.
-- A task ends on its own when DSH makes no new move for 3 minutes.
+- A task ends with its conversation turn. Individual tool calls still have deadlines. If one times out, check the screen to see what happened before continuing.
 
 Alarms, events, maps and sharing don't need the accessibility service.
 
@@ -120,7 +120,9 @@ The card and the notification always have the same three answers:
 
 When you pick Phone control during first-time setup, you choose once after agreeing to the disclosure: **Ask me at key steps** (Always ask) or **Fully automatic** (Always skip). You can change it here anytime.
 
-An approval card left for 30 seconds counts as **Cancel**. In every mode, system settings and permission pages, passwords and verification codes, and DSH Pure itself stay with you unless turned on under **Lift limits**; apps set to Hands off are changed in **App rules**. Confirmation lists these, with links to both.
+Ordinary approval cards wait for your choice. Silence is neither approval nor rejection. Locking the device, stopping the task, withdrawing the request, or reaching the tool call’s deadline invalidates the card. Android Shell has a separate countdown for command approval.
+
+In every mode, system settings and permission pages, passwords and verification codes, and DSH Pure itself stay with you unless turned on under **Lift limits**; apps set to Hands off are changed in **App rules**. Confirmation lists these, with links to both.
 
 ## Always allow
 

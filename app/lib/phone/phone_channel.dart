@@ -828,7 +828,7 @@ class PhoneOverlayPrefs {
 // ── Results ──────────────────────────────────────────────────────────────────
 
 /// Only explicit one-shot native choices may answer an engine approval.
-enum PhonePromptDecision { allowOnce, reject, open, dismissed, timeout, stopped, unavailable }
+enum PhonePromptDecision { allowOnce, reject, open, dismissed, stopped, unavailable }
 
 class PhonePromptResult {
   const PhonePromptResult({this.decision = PhonePromptDecision.unavailable, this.presented = 'none'});
@@ -839,7 +839,6 @@ class PhonePromptResult {
       'rejected' => PhonePromptDecision.reject,
       'open' => PhonePromptDecision.open,
       'dismissed' => PhonePromptDecision.dismissed,
-      'timeout' => PhonePromptDecision.timeout,
       'stopped' => PhonePromptDecision.stopped,
       _ => PhonePromptDecision.unavailable,
     },
@@ -1664,7 +1663,7 @@ class PhoneChannel {
   Future<bool> pauseTask(int taskId, bool paused) => _bool('pauseTask', {'taskId': taskId, 'paused': paused});
 
   /// Private, structured engine request. Native owns the UI identity, nonce,
-  /// one-active-card policy and 30-second deadline; text is never an action.
+  /// and single active card. The caller cancels it when the request retires.
   Future<PhonePromptResult> presentPrompt({
     required String requestId,
     required String sessionId,
@@ -1685,20 +1684,15 @@ class PhoneChannel {
       return const PhonePromptResult();
     }
     try {
-      final map = await _methods
-          .invokeMapMethod<Object?, Object?>('presentPrompt', {
-            'requestId': requestId,
-            'taskId': ?taskId,
-            'sessionId': sessionId,
-            'host': host,
-            'kind': canApprove ? 'approval' : 'review',
-            'text': text,
-          })
-          .timeout(const Duration(seconds: 35));
+      final map = await _methods.invokeMapMethod<Object?, Object?>('presentPrompt', {
+        'requestId': requestId,
+        'taskId': ?taskId,
+        'sessionId': sessionId,
+        'host': host,
+        'kind': canApprove ? 'approval' : 'review',
+        'text': text,
+      });
       return map == null ? const PhonePromptResult() : PhonePromptResult.fromMap(map);
-    } on TimeoutException {
-      unawaited(cancelPrompt(requestId));
-      return const PhonePromptResult(decision: PhonePromptDecision.timeout);
     } on MissingPluginException {
       return const PhonePromptResult();
     } on PlatformException {
@@ -1714,7 +1708,7 @@ class PhoneChannel {
     } on PlatformException {
       // Native also retires prompts with its task and engine lifecycle.
     } on TimeoutException {
-      // The native 30-second deadline remains the final bound.
+      // The native task still owns the card if cancellation could not be delivered.
     }
   }
 

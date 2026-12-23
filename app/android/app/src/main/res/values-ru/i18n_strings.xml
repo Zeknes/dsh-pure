@@ -70,7 +70,6 @@
     <string name="overlay_steer_sent">Отправлено DSH: %1$s</string>
     <string name="overlay_first_app">Первое действие в «%1$s»</string>
     <string name="overlay_action_title">DSH хочет выполнить действие</string>
-    <string name="overlay_timeout_hint">Без ответа за 30 секунд сработает Отмена</string>
     <string name="overlay_handoff_title">Ваша очередь</string>
     <string name="overlay_handoff_hint">Когда закончите, нажмите «Продолжить», и DSH продолжит.</string>
     <string name="overlay_handoff_hint_background">Приложение осталось на фоновом экране в том же месте. При необходимости перенесите его на главный экран.</string>

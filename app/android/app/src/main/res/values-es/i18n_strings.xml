@@ -66,7 +66,6 @@
     <string name="overlay_steer_sent">Enviado a DSH: %1$s</string>
     <string name="overlay_first_app">Primera acción en “%1$s”</string>
     <string name="overlay_action_title">DSH quiere hacer esto</string>
-    <string name="overlay_timeout_hint">Sin respuesta en 30 segundos se cancelará</string>
     <string name="overlay_handoff_title">Tu turno</string>
     <string name="overlay_handoff_hint">Toca Continuar cuando termines. DSH tomará el relevo.</string>
     <string name="overlay_handoff_hint_background">La app sigue en la pantalla en segundo plano tal como estaba. Tráela a la pantalla principal si lo necesitas.</string>

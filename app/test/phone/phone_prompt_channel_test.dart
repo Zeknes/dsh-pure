@@ -9,7 +9,7 @@ import 'support.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('a silent native prompt is cancelled at the Dart deadline', (tester) async {
+  testWidgets('a pending native prompt waits for the person without a Dart timer', (tester) async {
     final pending = Completer<Object?>();
     final calls = <MethodCall>[];
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -26,12 +26,11 @@ void main() {
       canApprove: true,
     );
     await tester.pump();
-    await tester.pump(const Duration(seconds: 35));
-    expect((await result).decision, PhonePromptDecision.timeout);
-    expect(calls.map((c) => c.method), ['presentPrompt', 'cancelPrompt']);
-    expect(calls.last.arguments, {'requestId': 'opaque-id'});
+    await tester.pump(const Duration(hours: 1));
+    expect(calls.map((c) => c.method), ['presentPrompt']);
     pending.complete({'decision': 'allowed-once', 'presented': 'overlay'});
     await tester.pump();
+    expect((await result).decision, PhonePromptDecision.allowOnce);
   });
 
   test('oversize native text fails closed before calling the platform', () async {
