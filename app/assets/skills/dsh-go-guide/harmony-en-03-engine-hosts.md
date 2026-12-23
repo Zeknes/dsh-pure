@@ -51,9 +51,9 @@ Gitee, Huawei Cloud and other mirrors in China always connect directly. The prox
 
 Resetting or uninstalling the runtime doesn't delete what is installed in Linux; **Reinstall Linux** or uninstalling the app does. If it won't turn on, see [FAQ](11-faq.md).
 
-## Resume after restart and account notices
+## Account notices
 
-If a host restarted while chats were running, an **After the restart** banner appears at the top once reconnected: tap **Resume all** or **Details** to pick which interrupted chats to continue (unselected ones are left stopped). Important DeepSeek account or host notices also appear in a notice card at the top of the shell.
+If a host restarted while chats were running, DSH continues them automatically from where they stopped once reconnected. Important DeepSeek account or host notices also appear in a notice card at the top of the shell.
 
 ## Workspace index recovery
 
