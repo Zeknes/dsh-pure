@@ -7,7 +7,6 @@ import 'package:dsh_app/ui/common/app_sheet.dart';
 import 'package:dsh_app/ui/common/ask_ai.dart';
 import 'package:dsh_app/ui/common/list_page_row.dart';
 import 'package:dsh_app/ui/common/risk_notice.dart';
-import 'package:dsh_app/ui/phone/app_rules_page.dart';
 import 'package:dsh_app/ui/phone/dnd_mode_page.dart';
 import 'package:dsh_app/ui/phone/phone_widgets.dart';
 import 'package:dsh_app/ui/phone/restricted_settings_guide.dart';
@@ -287,81 +286,6 @@ void main() {
         dndSummary(const PhoneBackgroundStatus(androidOk: true, mode: PhoneBackgroundMode.shizuku)),
         'Shizuku · 还没准备好',
       );
-    });
-  });
-
-  group('应用名单', () {
-    testWidgets('banks and payment are off limits; WeChat confirms each step', (tester) async {
-      await pumpPhone(tester, const PhoneAppRulesPage());
-      final deny = groupTitled('不碰');
-      for (final app in ['支付宝', '云闪付', '招商银行', '中国工商银行']) {
-        expect(find.descendant(of: deny, matching: find.text(app)), findsOneWidget);
-      }
-      expect(find.descendant(of: groupTitled('每一步都确认'), matching: find.text('微信')), findsOneWidget);
-      expect(find.text('密码、验证码、付款和系统设置都由你来'), findsOneWidget);
-    });
-
-    testWidgets('loosening shows the risk first; tightening does not', (tester) async {
-      final h = await pumpPhone(tester, const PhoneAppRulesPage());
-      Future<void> pick(String app, String rule) async {
-        await tester.tap(find.text(app));
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.descendant(of: find.byType(SheetGroup), matching: find.widgetWithText(ListPageRow, rule)),
-        );
-        await tester.pumpAndSettle();
-      }
-
-      await pick('支付宝', '照常');
-      expect(find.text('让 DSH 操作「支付宝」？'), findsOneWidget);
-      expect(find.textContaining('冻结账号'), findsOneWidget);
-      // Every time, in the danger colour: the cost lands outside the app.
-      final notice = tester.widget<RiskNoticeSheet>(find.byType(RiskNoticeSheet)).notice;
-      expect(notice.level, RiskLevel.high);
-      expect(notice.ask, AskAiTopic.appRules);
-      await tester.tap(find.descendant(of: find.byType(SheetHeader), matching: find.byType(SheetIconButton)));
-      await tester.pumpAndSettle();
-      expect(h.native!.callsOf('setPolicies'), isEmpty);
-
-      await pick('支付宝', '照常');
-      await tester.tap(find.text('我知道风险，仍然修改'));
-      await tester.pumpAndSettle();
-      expect(h.native!.callsOf('setPolicies'), hasLength(1));
-      expect(
-        (h.native!.callsOf('setPolicies').single.arguments as Map)['denyPackages'],
-        isNot(contains('com.eg.android.AlipayGphone')),
-      );
-      // Still listed, so it can be put back.
-      expect(find.descendant(of: groupTitled('照常 · 你改过的'), matching: find.text('支付宝')), findsOneWidget);
-
-      await pick('支付宝', '不碰');
-      expect(find.byType(RiskNoticeSheet), findsNothing);
-      expect(h.native!.callsOf('setPolicies'), hasLength(2));
-
-      await pick('微信', '照常');
-      expect(find.text('「微信」不再逐步确认？'), findsOneWidget);
-      expect(find.textContaining('强制下线'), findsOneWidget);
-    });
-
-    testWidgets('adds an app by package name', (tester) async {
-      final h = await pumpPhone(tester, const PhoneAppRulesPage());
-      await tester.tap(find.text('添加 App'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'not a package');
-      await tester.pump();
-      expect(button(tester, '添加').onPressed, isNull);
-      await tester.enterText(find.byType(TextField), 'com.taobao.taobao');
-      await tester.pump();
-      await tester.tap(find.text('添加'));
-      await tester.pumpAndSettle();
-      expect((h.native!.callsOf('setPolicies').single.arguments as Map)['denyPackages'], contains('com.taobao.taobao'));
-      expect(find.descendant(of: groupTitled('不碰'), matching: find.text('淘宝')), findsOneWidget);
-    });
-
-    testWidgets('unreadable list says so', (tester) async {
-      await pumpPhone(tester, const PhoneAppRulesPage(), missingNative: true);
-      expect(find.text('读不到应用名单'), findsOneWidget);
-      expect(find.byType(ListPageRow), findsNothing);
     });
   });
 

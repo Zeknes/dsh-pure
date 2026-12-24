@@ -26,12 +26,6 @@ void main() {
     for (final label in ['每次都询问', '本任务免确认', '始终免确认']) {
       expect(find.descendant(of: find.byType(BottomSheet), matching: find.text(label)), findsOneWidget);
     }
-    // Under the three: what stays with you whichever is picked (test/phone/phone_unlock_test.dart).
-    final yours = find.descendant(of: find.byType(BottomSheet), matching: find.text('这些由你来操作'));
-    expect(yours, findsOneWidget);
-    // Its group title sits on the column of the sheet's group titles.
-    final title = find.descendant(of: find.byType(BottomSheet), matching: find.text('确认方式'));
-    expect(tester.getTopLeft(yours).dx, greaterThan(tester.getTopLeft(title).dx));
     await tester.tap(find.text('始终免确认'));
     await tester.pumpAndSettle();
     // The every-time risk notice: no 「不再提示」, the action named on its key.
@@ -50,8 +44,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('risk-confirm')));
     await tester.pumpAndSettle();
     expect(sentMode(h.native!), 'always');
-    // The lists go along unchanged.
-    expect((h.native!.callsOf('setPolicies').single.arguments as Map)['denyPackages'], isNotEmpty);
     expect(find.text('始终免确认'), findsOneWidget);
     expect(find.text('从不询问，直接操作'), findsNothing);
   });
@@ -92,11 +84,8 @@ void main() {
     expect(PhonePolicies.fromMap({}).confirmMode, PhoneConfirmMode.ask);
     expect(PhonePolicies.fromMap({'confirmMode': 'yolo'}).confirmMode, PhoneConfirmMode.ask);
     expect(PhonePolicies.fromMap({'confirmMode': 'task'}).confirmMode, PhoneConfirmMode.task);
-    final p = PhonePolicies.fromMap({
-      'denyPackages': ['a.b'],
-      'confirmMode': 'always',
-    });
-    expect(p.withRule('c.d', AppRule.deny).confirmMode, PhoneConfirmMode.always);
+    final p = PhonePolicies.fromMap({'confirmMode': 'always'});
+    expect(p.withConfirmMode(PhoneConfirmMode.task).confirmMode, PhoneConfirmMode.task);
     expect(p.toWire()['confirmMode'], 'always');
     expect(PhoneDecision.parse('confirmed-task'), PhoneDecision.allowed);
   });

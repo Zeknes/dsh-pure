@@ -928,18 +928,6 @@ class ScreenTestResult {
 
 // ── Policies ─────────────────────────────────────────────────────────────────
 
-/// What DSH may do in one app.
-enum AppRule {
-  /// Neither read nor act (banks, payment by default).
-  deny,
-
-  /// Read freely; every write action asks first (WeChat by default).
-  confirmEachStep,
-
-  /// The general rules only (sensitive actions still ask).
-  normal,
-}
-
 /// Labels for well-known packages, used when the native side sends none:
 /// the apps' own names in the app language.
 Map<String, String> get knownAppLabels => AppLocale.isChinese ? _knownAppLabelsZh : _knownAppLabelsEn;
@@ -992,8 +980,7 @@ const _knownAppLabelsEn = <String, String>{
 };
 
 /// How much the person is asked before DSH acts (`confirmMode`; the wire
-/// value is the name). The hard rules refuse in every mode, unless lifted
-/// ([PhoneUnlock]).
+/// value is the name).
 enum PhoneConfirmMode {
   /// 每次都询问: a new app, sending, deleting, paying… ask first.
   ask,
@@ -1009,31 +996,21 @@ enum PhoneConfirmMode {
   static PhoneConfirmMode parse(Object? wire) => values.firstWhere((m) => m.name == wire, orElse: () => ask);
 }
 
-/// `getPolicies` / `setPolicies`. Only the two lists, 始终允许 and
-/// [confirmMode] go back over the wire; [labels] and the defaults are optional
-/// extras the native side may send. [unlocks] never rides along: it changes
-/// only through [PhoneChannel.setUnlock], so a stale copy can't lift or
-/// restore a rule. [localOcrEnabled] and [autoDismissEnabled] also use
-/// separate single-field updates.
+/// `getPolicies` / `setPolicies`. Only 始终允许 and [confirmMode] go back over
+/// the wire; [labels] is an optional extra the native side may send.
+/// [localOcrEnabled] and [autoDismissEnabled] use separate single-field updates.
 class PhonePolicies {
   const PhonePolicies({
-    this.denyPackages = const [],
-    this.confirmEveryWritePackages = const [],
     this.alwaysAllowEnabled = false,
     this.alwaysAllowPackages = const [],
     this.labels = const {},
-    this.defaultDeny = const [],
-    this.defaultConfirm = const [],
     this.confirmMode = PhoneConfirmMode.ask,
     this.localOcrEnabled,
     this.autoDismissEnabled,
   });
 
   factory PhonePolicies.fromMap(Map<Object?, Object?> m) {
-    final defaults = _map(m['defaults']);
     return PhonePolicies(
-      denyPackages: _strings(m['denyPackages']),
-      confirmEveryWritePackages: _strings(m['confirmEveryWritePackages']),
       // Only an explicit true turns it on; a missing or malformed value is off.
       alwaysAllowEnabled: m['alwaysAllowEnabled'] == true,
       alwaysAllowPackages: _strings(m['alwaysAllowPackages']),
@@ -1041,16 +1018,11 @@ class PhonePolicies {
         for (final e in _map(m['labels']).entries)
           if (e.key is String && e.value is String) e.key as String: e.value as String,
       },
-      defaultDeny: _strings(defaults['denyPackages']),
-      defaultConfirm: _strings(defaults['confirmEveryWritePackages']),
       confirmMode: PhoneConfirmMode.parse(m['confirmMode']),
       localOcrEnabled: _maybeFlag(m['localOcrEnabled']),
       autoDismissEnabled: _maybeFlag(m['autoDismissEnabled']),
     );
   }
-
-  final List<String> denyPackages;
-  final List<String> confirmEveryWritePackages;
 
   /// 始终允许: send content to these apps without asking.
   final bool alwaysAllowEnabled;
@@ -1058,10 +1030,6 @@ class PhonePolicies {
 
   /// Package → app label, from the native side.
   final Map<String, String> labels;
-
-  /// The lists as shipped with this APK, when the native side says.
-  final List<String> defaultDeny;
-  final List<String> defaultConfirm;
 
   final PhoneConfirmMode confirmMode;
 
@@ -1072,104 +1040,45 @@ class PhonePolicies {
   final bool? autoDismissEnabled;
 
   Map<String, Object?> toWire() => {
-    'denyPackages': denyPackages,
-    'confirmEveryWritePackages': confirmEveryWritePackages,
     'alwaysAllowEnabled': alwaysAllowEnabled,
     'alwaysAllowPackages': alwaysAllowPackages,
     'confirmMode': confirmMode.name,
   };
 
   PhonePolicies withConfirmMode(PhoneConfirmMode mode) => PhonePolicies(
-    denyPackages: denyPackages,
-    confirmEveryWritePackages: confirmEveryWritePackages,
     alwaysAllowEnabled: alwaysAllowEnabled,
     alwaysAllowPackages: alwaysAllowPackages,
     labels: labels,
-    defaultDeny: defaultDeny,
-    defaultConfirm: defaultConfirm,
     confirmMode: mode,
     localOcrEnabled: localOcrEnabled,
     autoDismissEnabled: autoDismissEnabled,
   );
 
   PhonePolicies withLocalOcrEnabled(bool? enabled) => PhonePolicies(
-    denyPackages: denyPackages,
-    confirmEveryWritePackages: confirmEveryWritePackages,
     alwaysAllowEnabled: alwaysAllowEnabled,
     alwaysAllowPackages: alwaysAllowPackages,
     labels: labels,
-    defaultDeny: defaultDeny,
-    defaultConfirm: defaultConfirm,
     confirmMode: confirmMode,
     localOcrEnabled: enabled,
     autoDismissEnabled: autoDismissEnabled,
   );
 
   PhonePolicies withAutoDismissEnabled(bool? enabled) => PhonePolicies(
-    denyPackages: denyPackages,
-    confirmEveryWritePackages: confirmEveryWritePackages,
     alwaysAllowEnabled: alwaysAllowEnabled,
     alwaysAllowPackages: alwaysAllowPackages,
     labels: labels,
-    defaultDeny: defaultDeny,
-    defaultConfirm: defaultConfirm,
     confirmMode: confirmMode,
     localOcrEnabled: localOcrEnabled,
     autoDismissEnabled: enabled,
   );
 
-  AppRule ruleFor(String package) {
-    if (denyPackages.contains(package)) return AppRule.deny;
-    if (confirmEveryWritePackages.contains(package)) {
-      return AppRule.confirmEachStep;
-    }
-    return AppRule.normal;
-  }
-
-  /// What the shipped defaults say about [package] (null when unknown).
-  AppRule? defaultRuleFor(String package) {
-    if (defaultDeny.contains(package)) return AppRule.deny;
-    if (defaultConfirm.contains(package)) return AppRule.confirmEachStep;
-    if (defaultDeny.isEmpty && defaultConfirm.isEmpty) return null;
-    return AppRule.normal;
-  }
-
   String labelFor(String package) => labels[package] ?? knownAppLabels[package] ?? package;
-
-  PhonePolicies withRule(String package, AppRule rule) {
-    final deny = [...denyPackages]..remove(package);
-    final confirm = [...confirmEveryWritePackages]..remove(package);
-    switch (rule) {
-      case AppRule.deny:
-        deny.add(package);
-      case AppRule.confirmEachStep:
-        confirm.add(package);
-      case AppRule.normal:
-        break;
-    }
-    return PhonePolicies(
-      denyPackages: deny,
-      confirmEveryWritePackages: confirm,
-      alwaysAllowEnabled: alwaysAllowEnabled,
-      alwaysAllowPackages: alwaysAllowPackages,
-      labels: labels,
-      defaultDeny: defaultDeny,
-      defaultConfirm: defaultConfirm,
-      confirmMode: confirmMode,
-        localOcrEnabled: localOcrEnabled,
-      autoDismissEnabled: autoDismissEnabled,
-    );
-  }
 
   /// 始终允许: the switch and the app list, written together.
   PhonePolicies withAlwaysAllow({required bool enabled, required List<String> packages}) => PhonePolicies(
-    denyPackages: denyPackages,
-    confirmEveryWritePackages: confirmEveryWritePackages,
     alwaysAllowEnabled: enabled,
     alwaysAllowPackages: packages,
     labels: labels,
-    defaultDeny: defaultDeny,
-    defaultConfirm: defaultConfirm,
     confirmMode: confirmMode,
     localOcrEnabled: localOcrEnabled,
     autoDismissEnabled: autoDismissEnabled,

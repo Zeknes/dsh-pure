@@ -164,8 +164,6 @@ void main() {
     await channel.actionLog(limit: 7);
     await channel.setPolicies(
       const PhonePolicies(
-        denyPackages: ['cmb.pb'],
-        confirmEveryWritePackages: ['com.tencent.mm'],
         labels: {'cmb.pb': '招商银行'},
       ),
     );
@@ -174,10 +172,8 @@ void main() {
     expect(native.callsOf('adbPair').single.arguments, {'code': '482913', 'port': 37123});
     expect(native.callsOf('adbConnect').single.arguments, {'port': 45269});
     expect(native.callsOf('actionLog').single.arguments, {'limit': 7});
-    // The two lists, 始终允许 and the confirm mode go over the wire.
+    // 始终允许 and the confirm mode go over the wire.
     expect(native.callsOf('setPolicies').single.arguments, {
-      'denyPackages': ['cmb.pb'],
-      'confirmEveryWritePackages': ['com.tencent.mm'],
       'alwaysAllowEnabled': false,
       'alwaysAllowPackages': <String>[],
       'confirmMode': 'ask',
@@ -262,30 +258,17 @@ void main() {
     expect(calls.last.arguments, {'name': 'phone-search', 'parameter': 'input1', 'newName': ' '});
   });
 
-  test('policies: rules, labels, defaults and edits', () async {
+  test('policies: labels and edits', () async {
     FakePhoneNative(
       policies: {
         ...defaultPolicies(),
         'labels': {'com.unionpay': '云闪付 App'},
-        'defaults': {
-          'denyPackages': ['com.eg.android.AlipayGphone', 'com.unionpay'],
-          'confirmEveryWritePackages': ['com.tencent.mm'],
-        },
       },
     ).install();
     final p = (await channel.getPolicies())!;
-    expect(p.ruleFor('com.eg.android.AlipayGphone'), AppRule.deny);
-    expect(p.ruleFor('com.tencent.mm'), AppRule.confirmEachStep);
-    expect(p.ruleFor('com.taobao.taobao'), AppRule.normal);
     expect(p.labelFor('com.unionpay'), '云闪付 App'); // native label wins
     expect(p.labelFor('com.tencent.mm'), '微信'); // built-in fallback
     expect(p.labelFor('org.example.x'), 'org.example.x');
-    expect(p.defaultRuleFor('com.tencent.mm'), AppRule.confirmEachStep);
-
-    final edited = p.withRule('com.tencent.mm', AppRule.normal).withRule('com.taobao.taobao', AppRule.deny);
-    expect(edited.confirmEveryWritePackages, isEmpty);
-    expect(edited.denyPackages, contains('com.taobao.taobao'));
-    expect(edited.defaultConfirm, ['com.tencent.mm']);
   });
 
   test('action log entries tolerate time formats and odd decisions', () async {

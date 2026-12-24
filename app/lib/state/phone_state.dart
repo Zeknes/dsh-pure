@@ -23,7 +23,6 @@ class PhoneState {
     this.status = const PhoneStatus.notReady(),
     this.loaded = false,
     this.policies,
-    this.retained = const [],
     this.log = const [],
     this.toggling = false,
     this.retryingCleanup = const {},
@@ -37,10 +36,6 @@ class PhoneState {
 
   /// Null until read, or when the native side doesn't answer.
   final PhonePolicies? policies;
-
-  /// Packages the person changed this session: they stay listed after leaving
-  /// both lists, so a change can be undone without typing the package again.
-  final List<String> retained;
 
   /// Newest first.
   final List<PhoneLogEntry> log;
@@ -58,7 +53,6 @@ class PhoneState {
     PhoneStatus? status,
     bool? loaded,
     PhonePolicies? policies,
-    List<String>? retained,
     List<PhoneLogEntry>? log,
     bool? toggling,
     Set<int>? retryingCleanup,
@@ -67,7 +61,6 @@ class PhoneState {
     status: status ?? this.status,
     loaded: loaded ?? this.loaded,
     policies: policies ?? this.policies,
-    retained: retained ?? this.retained,
     log: log ?? this.log,
     toggling: toggling ?? this.toggling,
     retryingCleanup: retryingCleanup ?? this.retryingCleanup,
@@ -324,20 +317,6 @@ class PhoneController extends Notifier<PhoneState> {
 
   Future<PhoneResult> adbConnect({int? port}) => _thenRefresh(_channel.adbConnect(port: port));
 
-  /// Changes one app's rule; false when the native side refused (nothing changes).
-  Future<bool> setRule(String package, AppRule rule) async {
-    final current = state.policies;
-    if (current == null) return false;
-    final next = current.withRule(package, rule);
-    final ok = await _channel.setPolicies(next);
-    if (!ok || !ref.mounted) return false;
-    state = state.copyWith(
-      policies: _acceptedPolicyWrite(next),
-      retained: state.retained.contains(package) ? state.retained : [...state.retained, package],
-    );
-    return true;
-  }
-
   /// 始终允许: the switch and the app list, written together. False when the
   /// native side refused (nothing changes).
   Future<bool> setAlwaysAllow({required bool enabled, required List<String> packages}) async {
@@ -370,14 +349,10 @@ class PhoneController extends Notifier<PhoneState> {
     final current = state.policies;
     if (current == null) return null;
     return PhonePolicies(
-      denyPackages: written.denyPackages,
-      confirmEveryWritePackages: written.confirmEveryWritePackages,
       alwaysAllowEnabled: written.alwaysAllowEnabled,
       alwaysAllowPackages: written.alwaysAllowPackages,
       confirmMode: written.confirmMode,
       labels: current.labels,
-      defaultDeny: current.defaultDeny,
-      defaultConfirm: current.defaultConfirm,
       localOcrEnabled: current.localOcrEnabled,
       autoDismissEnabled: current.autoDismissEnabled,
     );

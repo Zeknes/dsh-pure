@@ -49,7 +49,6 @@ void main() {
       for (final copy in [
         policies.withConfirmMode(PhoneConfirmMode.task),
         policies,
-        policies.withRule('example.app', AppRule.deny),
         policies.withAlwaysAllow(enabled: true, packages: ['allowed.app']),
         policies.withLocalOcrEnabled(false),
       ]) {
@@ -63,13 +62,9 @@ void main() {
 
   test('changing the local dismissal mirror preserves every other policy field', () {
     const policies = PhonePolicies(
-      denyPackages: ['denied.app'],
-      confirmEveryWritePackages: ['confirmed.app'],
       alwaysAllowEnabled: true,
       alwaysAllowPackages: ['allowed.app'],
       labels: {'allowed.app': 'Allowed'},
-      defaultDeny: ['default.denied'],
-      defaultConfirm: ['default.confirmed'],
       confirmMode: PhoneConfirmMode.task,
       localOcrEnabled: false,
       autoDismissEnabled: true,
@@ -78,8 +73,6 @@ void main() {
     expect(copy.autoDismissEnabled, isFalse);
     expect(copy.toWire(), policies.toWire());
     expect(copy.labels, policies.labels);
-    expect(copy.defaultDeny, policies.defaultDeny);
-    expect(copy.defaultConfirm, policies.defaultConfirm);
     expect(copy.localOcrEnabled, isFalse);
   });
 
@@ -173,14 +166,14 @@ void main() {
     };
     native.onGetPolicies = () async => {...defaultPolicies(), 'autoDismissEnabled': false};
     final controller = container.read(phoneProvider.notifier);
-    final olderWrite = controller.setRule('new.denied', AppRule.deny);
+    final olderWrite = controller.setAlwaysAllow(enabled: true, packages: ['allowed.app']);
     await settlePolicies();
     expect(await controller.setAutoDismissEnabled(false), isTrue);
     write.complete(true);
     expect(await olderWrite, isTrue);
     final policies = container.read(phoneProvider).policies!;
     expect(policies.autoDismissEnabled, isFalse);
-    expect(policies.denyPackages, contains('new.denied'));
+    expect(policies.alwaysAllowPackages, ['allowed.app']);
     final olderArgs = native.callsOf('setPolicies').first.arguments as Map;
     expect(olderArgs.containsKey('autoDismissEnabled'), isFalse);
   });

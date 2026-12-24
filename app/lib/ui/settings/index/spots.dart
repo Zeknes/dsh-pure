@@ -65,7 +65,6 @@ enum SettingsPageId {
   replyPrefs,
   agentPresets,
   phone,
-  phoneAppRules,
   phoneAlwaysAllow,
   phoneAndroidShell,
   phoneDnd,
@@ -448,12 +447,6 @@ final _pages = <SettingsPageMeta>[
     freq: Freq.low,
     links: const ['linux'],
     ohosOnly: true,
-  ),
-  SettingsPageMeta(
-    SettingsPageId.phoneAppRules,
-    title: (l) => l.phoneAppRulesTitle,
-    parent: SettingsPageId.phone,
-    keywords: (l) => l.searchKwAppRules,
   ),
   SettingsPageMeta(
     SettingsPageId.phoneAlwaysAllow,

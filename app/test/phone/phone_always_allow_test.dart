@@ -45,22 +45,14 @@ void main() {
 
     test('withAlwaysAllow keeps every other field', () {
       const p = PhonePolicies(
-        denyPackages: ['cmb.pb'],
-        confirmEveryWritePackages: ['com.tencent.mm'],
         labels: {'cmb.pb': '招商银行'},
-        defaultDeny: ['com.icbc'],
-        defaultConfirm: ['com.tencent.mm'],
         confirmMode: PhoneConfirmMode.always,
         localOcrEnabled: false,
       );
       final next = p.withAlwaysAllow(enabled: true, packages: ['com.taobao.taobao']);
       expect(next.alwaysAllowEnabled, isTrue);
       expect(next.alwaysAllowPackages, ['com.taobao.taobao']);
-      expect(next.denyPackages, p.denyPackages);
-      expect(next.confirmEveryWritePackages, p.confirmEveryWritePackages);
       expect(next.labels, p.labels);
-      expect(next.defaultDeny, p.defaultDeny);
-      expect(next.defaultConfirm, p.defaultConfirm);
       expect(next.confirmMode, p.confirmMode);
       expect(next.localOcrEnabled, p.localOcrEnabled);
     });
@@ -68,7 +60,6 @@ void main() {
     test('the existing with* keep both 始终允许 fields', () {
       const p = PhonePolicies(alwaysAllowEnabled: true, alwaysAllowPackages: ['com.taobao.taobao']);
       for (final next in [
-        p.withRule('com.taobao.taobao', AppRule.deny),
         p.withConfirmMode(PhoneConfirmMode.task),
         p,
         p.withLocalOcrEnabled(false),
@@ -112,9 +103,8 @@ void main() {
       final args = native.callsOf('setPolicies').single.arguments as Map;
       expect(args['alwaysAllowEnabled'], isTrue);
       expect(args['alwaysAllowPackages'], ['com.taobao.taobao']);
-      // The other policy fields still go along, as before.
-      expect(args['denyPackages'], defaultPolicies()['denyPackages']);
       expect(args['confirmMode'], 'ask');
+      expect(args.containsKey('denyPackages'), isFalse);
       final s = c.read(phoneProvider);
       expect(s.policies!.alwaysAllowEnabled, isTrue);
       expect(s.policies!.alwaysAllowPackages, ['com.taobao.taobao']);

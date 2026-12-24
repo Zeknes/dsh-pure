@@ -28,7 +28,6 @@ void main() {
     for (final value in [true, false]) {
       final p = PhonePolicies.fromMap({'localOcrEnabled': value});
       expect(p.localOcrEnabled, value);
-      expect(p.withRule('example.app', AppRule.deny).localOcrEnabled, value);
       expect(p.withConfirmMode(PhoneConfirmMode.ask).localOcrEnabled, value);
       expect(p.localOcrEnabled, value);
       expect(p.toWire().containsKey('localOcrEnabled'), isFalse);
@@ -93,7 +92,7 @@ void main() {
     await settlePhone(tester);
     await refresh;
     expect(phoneOf(tester).policies!.localOcrEnabled, isNull);
-    expect(phoneOf(tester).policies!.denyPackages, previous.denyPackages);
+    expect(phoneOf(tester).policies!.labels, previous.labels);
     expect(phoneOf(tester).policies!.confirmMode, previous.confirmMode);
   });
 

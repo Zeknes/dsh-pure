@@ -144,7 +144,7 @@ void main() {
     final s = c.read(phoneProvider);
     expect(s.loaded, isTrue);
     expect(s.status.ready, isTrue);
-    expect(s.policies!.denyPackages, contains('com.eg.android.AlipayGphone'));
+    expect(s.policies!.confirmMode, PhoneConfirmMode.ask);
     expect(s.log, hasLength(4));
     // Newest first.
     expect(s.log.first.summary, '点「路线」');
@@ -266,30 +266,6 @@ void main() {
     again.read(phoneProvider);
     await settle();
     expect(again.read(phoneProvider).disclosureAccepted, isTrue);
-  });
-
-  test('setRule saves both lists and keeps the app listed', () async {
-    final native = FakePhoneNative()..install();
-    final c = make();
-    c.read(phoneProvider);
-    await settle();
-    final ok = await c.read(phoneProvider.notifier).setRule('com.tencent.mm', AppRule.normal);
-    expect(ok, isTrue);
-    expect(native.callsOf('setPolicies').single.arguments, {
-      'denyPackages': ['com.eg.android.AlipayGphone', 'com.unionpay', 'cmb.pb', 'com.icbc'],
-      'confirmEveryWritePackages': <String>[],
-      'alwaysAllowEnabled': false,
-      'alwaysAllowPackages': <String>[],
-      'confirmMode': 'ask',
-    });
-    final s = c.read(phoneProvider);
-    expect(s.policies!.ruleFor('com.tencent.mm'), AppRule.normal);
-    expect(s.retained, ['com.tencent.mm']);
-
-    native.accept = false;
-    final refused = await c.read(phoneProvider.notifier).setRule('cmb.pb', AppRule.normal);
-    expect(refused, isFalse);
-    expect(c.read(phoneProvider).policies!.ruleFor('cmb.pb'), AppRule.deny);
   });
 
   test('background calls refresh the status afterwards', () async {

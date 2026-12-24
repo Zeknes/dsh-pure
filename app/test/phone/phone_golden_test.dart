@@ -4,7 +4,6 @@
 //
 //   flutter test --update-goldens test/phone/phone_golden_test.dart
 
-import 'package:dsh_app/ui/phone/app_rules_page.dart';
 import 'package:dsh_app/ui/phone/a11y_restore_sheet.dart';
 import 'package:dsh_app/ui/phone/phone_control_screen.dart';
 import 'package:dsh_app/ui/phone/restricted_settings_guide.dart';
@@ -85,6 +84,5 @@ void main() {
 
   phoneGolden('phone_restricted_guide', () => const RestrictedSettingsGuidePage(), size: const Size(390, 1240));
 
-  phoneGolden('phone_app_rules', () => const PhoneAppRulesPage(), size: const Size(390, 1000));
 
 }
