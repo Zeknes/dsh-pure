@@ -33,14 +33,5 @@ class SafetyGateSearchSubmitTest {
         }
     }
 
-    @Test fun searchDoesNotSkipFirstAppOrEveryWriteConsent() {
-        val search = field("搜索").copy(isSearchField = true)
-        val unapproved = gate(PhoneTasks().apply { begin() })
-        assertTrue(unapproved.checkWrite(WriteKind.TYPE, search, search.packageName, null,
-            typed = "咖啡", submit = true) is SafetyGate.Verdict.Confirm)
-        val everyWrite = gate(policies = PhonePolicies(confirmEveryWritePackages = listOf("example.app")))
-        assertTrue(everyWrite.checkWrite(WriteKind.TYPE, search, search.packageName, null,
-            typed = "咖啡", submit = true) is SafetyGate.Verdict.Confirm)
-    }
 
 }

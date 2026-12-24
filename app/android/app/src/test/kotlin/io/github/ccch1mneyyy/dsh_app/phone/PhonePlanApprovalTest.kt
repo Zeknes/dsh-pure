@@ -106,15 +106,4 @@ class PhonePlanApprovalTest {
         assertFalse(f.tasks.isApproved("two.app"))
     }
 
-    @Test fun changingPerWritePolicyDuringTheQuestionDoesNotApproveThatApp() {
-        val f = Fixture()
-        f.answer = {
-            f.policies = f.policies.copy(confirmEveryWritePackages = listOf("one.app"), denyPackages = listOf("two.app"))
-            Decision.ALLOW_APP_FOR_TASK
-        }
-        assertTrue(f.resolve(f.safety.checkPlanApps(mapOf("one.app" to "One", "two.app" to "Two"))) is SafetyGate.Result.Go)
-        assertFalse(f.tasks.isApproved("one.app"))
-        assertEquals("every-write", (f.write("one.app") as SafetyGate.Verdict.Confirm).reason)
-        assertTrue(f.write("two.app") is SafetyGate.Verdict.Refuse)
-    }
 }

@@ -91,32 +91,8 @@ class PhoneOriginalImageSourcesTest {
         override fun close() { core.worker.shutdown() }
     }
 
-    @Test fun originalImageSourcesAreCopiedBeforeConfirmationWaits() = Fixture().use { f ->
-        assertNotNull(f.read().image)
-        f.confirm = {
-            // Deliberate mutable-source unit control: the action must retain the already-public set.
-            f.imageSources.remove(IMAGE_ONLY)
-            f.policy = f.policy.copy(denyPackages = listOf(IMAGE_ONLY))
-            Decision.ALLOW_ONCE
-        }
-        f.assertOneClaim(f.tap(), sent = false)
-    }
 
-    @Test fun normalizedOcrTapUsesTheOriginalPublicImageSources() = Fixture().use { f ->
-        f.ocrTarget = true
-        assertNotNull(f.read().image)
-        f.denyAtConfirmation(IMAGE_ONLY)
-        val result = f.core.call(PhoneToolCatalog.TAP, mapOf("screen" to f.snapshot.id, "id" to 1))
-        assertTrue(f.received is PhoneAction.TapXY)
-        f.assertOneClaim(result, sent = false)
-    }
 
-    @Test fun currentNativeSourcesAreStillCheckedAlongsideTheOriginalImage() = Fixture().use { f ->
-        assertNotNull(f.read().image)
-        f.nativeSources = setOf(APP, "current.native")
-        f.denyAtConfirmation("current.native")
-        f.assertOneClaim(f.tap(), sent = false)
-    }
 
     @Test fun absentPublicImageMissingFrameAndBackgroundKeepExistingAdmission() {
         for (kind in listOf("text-only", "no-frame", "background")) {

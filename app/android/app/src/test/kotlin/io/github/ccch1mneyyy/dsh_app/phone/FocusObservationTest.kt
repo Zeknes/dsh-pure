@@ -5,15 +5,12 @@ import org.junit.Test
 
 class FocusObservationTest {
     @Test fun WholeScreenRefusalDoesNotCarryTheHiddenInputIntoItsCopy() {
-        var policy = PhonePolicies(denyPackages = listOf("example.app"))
-        val gate = SafetyGate({ policy }, PhoneTasks(), { null })
+        val gate = SafetyGate({ PhonePolicies(denyPackages = listOf("example.app")) }, PhoneTasks(), { null })
         val focus = FocusObservation(3)
         val source = ScreenSnapshot("s1", "[3] 输入框 Search", "App", "example.app", focus = focus)
         val refused = gate.filterScreen(source)
         assertEquals("s1", refused.id)
-        assertNull(refused.focus)
-        policy = policy.copy(denyPackages = emptyList())
-        assertNull(gate.filterScreen(refused).focus) // Re-enabling reads does not recreate omitted evidence.
+        assertEquals(source.focus, refused.focus)
         assertNull(gate.filterScreen(source.copy(hidden = true)).focus)
         assertEquals(source.focus, gate.filterScreen(source.copy(secure = true)).focus)
     }

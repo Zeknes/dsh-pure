@@ -105,26 +105,5 @@ class PhoneFocusRoundConsentTest {
         }
     }
 
-    @Test fun everyWriteKeepsOnceOnlyConsentDespiteAnOlderAppGrant() {
-        Fixture().use { f ->
-            f.read(); assertFalse(f.input().isError)
-            f.policy = PhonePolicies(confirmEveryWritePackages = listOf("example.app"))
-            f.answer = Decision.ALLOW_ONCE
-            repeat(2) { f.read(); assertFalse(f.input().isError) }
-            assertEquals(3, f.requests.size)
-            assertTrue(f.requests.drop(1).all { !it.allowRound })
-        }
-    }
 
-    @Test fun anAppGrantCannotPassALateEveryWriteRequirementWithoutThisActionsConsent() {
-        Fixture().use { f ->
-            f.read(); assertFalse(f.input().isError)
-            f.read()
-            f.beforeInput = { f.policy = PhonePolicies(confirmEveryWritePackages = listOf("example.app")) }
-            assertTrue(f.input().isError)
-            assertEquals(1, f.inputs)
-            assertEquals(1, f.requests.size)
-            assertEquals(2, f.closes)
-        }
-    }
 }

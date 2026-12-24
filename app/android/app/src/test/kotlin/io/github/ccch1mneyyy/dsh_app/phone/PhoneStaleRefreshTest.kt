@@ -99,24 +99,6 @@ class PhoneStaleRefreshTest {
         }
     }
 
-    @Test fun cancellationOrReadRestrictionAfterRejectionSkipsRefresh() {
-        for (kind in listOf("stop", "replace", "locked", "denied", "interrupt")) Fixture().use { f ->
-            f.onPerform = {
-                when (kind) {
-                    "stop" -> f.tasks.stop("stop")
-                    "replace" -> f.replace()
-                    "locked" -> f.locked = true
-                    "denied" -> f.policy = PhonePolicies(denyPackages = listOf("example.app"))
-                    "interrupt" -> Thread.currentThread().interrupt()
-                }
-            }
-            val out = f.tap()
-            assertTrue(kind, out.isError)
-            assertTrue(kind, out.text.startsWith(REJECTION))
-            assertEquals(kind, 0, f.reads)
-            assertEquals(kind, 1, f.writes)
-        }
-    }
 
     @Test fun replacementOrLockDuringReadSuppressesReturnedContent() {
         for (lock in listOf(false, true)) Fixture().use { f ->
@@ -128,17 +110,6 @@ class PhoneStaleRefreshTest {
         }
     }
 
-    @Test fun actualReturnedPackageIsFilteredEvenWhenPreflightPackageWasAllowed() {
-        Fixture().use { f ->
-            f.policy = PhonePolicies(denyPackages = listOf("blocked.app"))
-            f.next = ScreenSnapshot("b2", "PRIVATE CONTENT", "Blocked", "blocked.app")
-            val out = f.tap()
-            assertTrue(out.isError)
-            assertTrue(out.text.startsWith(REJECTION))
-            assertFalse(out.text.contains("PRIVATE CONTENT"))
-            assertEquals(1, f.reads)
-        }
-    }
 
     @Test fun missingTargetCannotAdoptOwnerReplacedDuringAvailability() {
         Fixture().use { f ->

@@ -11,21 +11,6 @@ class SafetyGateImageSourcesTest {
         imageReadPackages = linkedSetOf("example.a", "example.b"),
     )
 
-    @Test fun deniedImageSourceDropsOnlyAttachmentAndKeepsSourceFacts() {
-        val gate = SafetyGate({ PhonePolicies(denyPackages = listOf("example.b")) }, PhoneTasks(), { null })
-        val original = screen()
-        val result = gate.filterScreen(original)
-        assertNotSame(original, result)
-        assertTrue(result.text.startsWith(original.text + "\n"))
-        assertTrue(result.text.contains("这次没有附截图"))
-        assertNull(result.image)
-        assertNull(result.imageMime)
-        assertEquals(original.id, result.id)
-        assertEquals(original.packageName, result.packageName)
-        assertEquals(original.readPackages, result.readPackages)
-        assertEquals(original.imageReadPackages, result.imageReadPackages)
-        assertNotNull(original.image)
-    }
 
     @Test fun screenshotRefusalKeepsReadableTextAndDropsOnlyTheImage() {
         val gate = SafetyGate({ PhonePolicies() }, PhoneTasks(), { null })
@@ -41,18 +26,6 @@ class SafetyGateImageSourcesTest {
         assertEquals(result.text, gate.filterScreen(result).text)
     }
 
-    @Test fun imageSourcesUseOnePolicySnapshotRatherThanCombiningPermissions() {
-        var reads = 0
-        val gate = SafetyGate({
-            reads++
-            PhonePolicies(denyPackages = listOf(if (reads == 1) "example.b" else "example.a"))
-        }, PhoneTasks(), { null })
-        val result = gate.filterScreen(screen())
-        assertTrue(result.text.startsWith("合法正文\n"))
-        assertNull(result.image)
-        assertNull(result.imageMime)
-        assertEquals(1, reads)
-    }
 
     @Test fun explicitPolicyAndAllAllowedReturnTheSameObject() {
         val gate = SafetyGate({ error("The supplied output policy must not be sampled again") }, PhoneTasks(), { null })

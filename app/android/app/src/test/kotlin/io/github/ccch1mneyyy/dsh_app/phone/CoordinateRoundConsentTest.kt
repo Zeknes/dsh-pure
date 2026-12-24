@@ -52,13 +52,6 @@ class CoordinateRoundConsentTest {
         }
     }
 
-    @Test fun everyWritePackageStillAsksForEachCoordinateEvenWithAnOlderAppGrant() {
-        val f = Fixture()
-        f.approveApp()
-        f.policy = PhonePolicies(confirmEveryWritePackages = listOf("example.app"))
-        repeat(2) { assertTrue(f.resolve(f.tap()) is SafetyGate.Result.Go) }
-        assertEquals(3, f.asks)
-    }
 
     @Test fun aNewTaskDoesNotInheritCoordinateConsent() {
         val f = Fixture()

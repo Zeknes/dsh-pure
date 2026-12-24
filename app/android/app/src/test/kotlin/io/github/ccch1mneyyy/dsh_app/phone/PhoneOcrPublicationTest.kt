@@ -257,64 +257,7 @@ class PhoneOcrPublicationTest {
         }
     }
 
-    @Test fun withdrawingTheOcrProjectionBeforeDeliveryCannotVerifyAnEarlierWrite() {
-        for (which in PhoneScreen.entries) {
-            var sawLateWithdrawal = false
-            fun observe(cut: Int): Int = Fixture(which, nativeComplete = true).use { f ->
-                val imageSource = "example.image"
-                f.next = f.next.copy(imageReadPackages = setOf(imageSource))
-                assertFalse(f.read().isError)
-                val owner = checkNotNull(f.tasks.activeOwner())
-                val args = mapOf("screen" to which.name.lowercase(), "steps" to listOf(
-                    mapOf("do" to "read", "expect" to mapOf("exists" to mapOf("text" to "Continue")))))
-                val call = when (val prepared = f.core.prepareCall(PhoneToolCatalog.RUN, args, owner)) {
-                    is Either.Right -> prepared.value
-                    is Either.Left -> error(prepared.value.text)
-                }
-                call.operatorObservationOnly = true
-                var observed = false
-                var reads = 0
-                f.onFrame = { observed = true }
-                f.readPolicy = {
-                    if (observed && ++reads >= cut) f.policy.copy(denyPackages = listOf(imageSource)) else f.policy
-                }
-                val out = f.core.call(call, f.core.worker)
-                val plan = checkNotNull(out.nativePlanResult)
-                val confirmed = PhoneOperatorBridge.output(out, "observeForVerification")["postScreenConfirmed"] == true
-                if (cut == Int.MAX_VALUE) {
-                    assertEquals(PlanOutcome.DONE, plan.outcome)
-                    assertTrue(confirmed)
-                } else if (plan.outcome == PlanOutcome.DONE && "[2] 文字区域" !in plan.screen.orEmpty()) {
-                    sawLateWithdrawal = true
-                    assertFalse("A withdrawn numbered OCR target cannot verify another write", confirmed)
-                }
-                assertEquals(0, f.sends)
-                reads
-            }
-            val policyReads = observe(Int.MAX_VALUE)
-            for (cut in 1..policyReads) observe(cut)
-            assertTrue("Expected a final-publication withdrawal on $which", sawLateWithdrawal)
-        }
-    }
 
-    @Test fun finalReadRefusalRevokesAnAlreadyAcceptedTextOnlyCandidate() {
-        for (which in PhoneScreen.entries) Fixture(which, publicImage = false).use { f ->
-            var acquiredBeforeFinalFilter = 0
-            f.onFrame = {
-                acquiredBeforeFinalFilter = f.acquisitions
-                f.policy = f.policy.copy(denyPackages = listOf(PKG))
-            }
-            val output = f.runRead()
-            assertReadOnly(checkNotNull(output.nativePlanResult).screen.orEmpty())
-            assertEquals(1, f.accepts); assertTrue(f.rejects > 0)
-            assertFalse(f.candidateAccepted()); assertEquals(1, f.reads)
-            assertEquals(acquiredBeforeFinalFilter, f.acquisitions)
-            // Clearing a read restriction cannot reconstruct evidence withheld from the reply.
-            f.policy = f.policy.copy(denyPackages = emptyList())
-            f.physical.acceptVisualObservation(f.id)
-            assertFalse(f.candidateAccepted()); assertEquals(0, f.sends)
-        }
-    }
 
     @Test fun privateOcrOutsideTheTextBudgetStillRequiresTheActualMaskedImage() {
         val lines = (0 until 100).map { LocalOcrResult.Line("ordinary " + "a".repeat(132),
@@ -354,33 +297,6 @@ class PhoneOcrPublicationTest {
         }
     }
 
-    @Test fun visualWithdrawalKeepsNativeTargetCompletenessAndReadOnlyConditionSemantics() {
-        Fixture(PhoneScreen.MAIN).use { f ->
-            val original = checkNotNull(f.physical.runtimeFrame(f.id)).copy(
-                complete = true, targetComplete = false, treeNodeVisits = 17,
-                observationMetadataKeys = setOf("windows"))
-            f.policy = f.policy.copy(denyPackages = listOf("blocked"))
-            val gate = SafetyGate({ f.policy }, f.tasks, { null })
-            val shown = gate.filterScreen(original.snapshot.copy(imageReadPackages = setOf("blocked")))
-            val withdrawn = original.withoutOcrTargets(shown)
-
-            assertNull(shown.image)
-            assertTrue(shown.text.contains("Continue"))
-            assertReadOnly(shown.text)
-            assertTrue(withdrawn.complete)
-            assertFalse(withdrawn.targetComplete)
-            assertEquals(original.treeNodeVisits, withdrawn.treeNodeVisits)
-            assertEquals(original.observationMetadataKeys, withdrawn.observationMetadataKeys)
-            assertEquals(original.observationKeys, withdrawn.observationKeys)
-            assertEquals(f.native.elements, withdrawn.formatted.elements)
-            assertTrue(withdrawn.formatted.readOnlyOcrTexts.contains("Continue"))
-            val selector = PlanSelector.Literal(text = "Continue")
-            for (condition in listOf(PlanCondition.Exists(selector),
-                PlanCondition.TextEquals(selector, "Continue"), PlanCondition.Gone(selector))) {
-                assertEquals(ConditionCheck.Pending, RuntimeConditions.check(condition, withdrawn, null))
-            }
-        }
-    }
 
     private fun textConditions(): List<Map<String, Any>> = listOf(
         mapOf("exists" to mapOf("text" to "Continue")),
@@ -483,25 +399,6 @@ class PhoneOcrPublicationTest {
             }
     }
 
-    @Test fun finalReadDenialStopsTextAndExistsPlans() {
-        for (which in PhoneScreen.entries) for (condition in textConditions()) Fixture(which).use { f ->
-            f.onFrame = { f.policy = f.policy.copy(denyPackages = listOf(PKG)) }
-            val output = f.runCondition(condition)
-            val result = checkNotNull(output.nativePlanResult)
-            println("final-denial $which ${condition.keys.single()}: ${result.outcome} " +
-                "steps=${result.steps.size} reads=${f.reads} waits=${f.waits}")
-            assertTrue(output.isError)
-            assertEquals(PlanOutcome.DENIED, result.outcome)
-            assertEquals(1, result.stoppedAt)
-            assertEquals(1, result.steps.size)
-            assertNull(result.steps.single().satisfiedExpect)
-            assertFalse(result.screen.orEmpty().contains("Continue"))
-            assertEquals(1, f.reads)
-            assertEquals(0, f.waits)
-            assertEquals(0, f.sends)
-            assertFalse(f.candidateAccepted())
-        }
-    }
 
     @Test fun repeatedSecureFilteringKeepsAlreadyPublishedReadOnlyText() {
         for (which in PhoneScreen.entries) for (candidate in listOf(false, true))

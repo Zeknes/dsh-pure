@@ -105,23 +105,6 @@ class PhoneCorePolicyRevocationTest {
     private fun coordinate() = core.call(PhoneToolCatalog.TAP_XY, mapOf("observation" to "s1", "x" to 2, "y" to 3))
     @After fun close() = core.worker.shutdown()
 
-    @Test fun denyPublishedWhileTheRealConfirmationWaitsPreventsTheOriginalWrite() {
-        observe()
-        val owner = checkNotNull(tasks.activeOwner())
-        val entered = CountDownLatch(1); val release = CountDownLatch(1)
-        confirm = { entered.countDown(); check(release.await(3, TimeUnit.SECONDS)); Decision.ALLOW_ONCE }
-        val caller = Executors.newSingleThreadExecutor()
-        try {
-            val result = caller.submit<ToolOutput> { tap() }
-            assertTrue(entered.await(3, TimeUnit.SECONDS))
-            policies = policies.copy(denyPackages = listOf("example.app"))
-            release.countDown()
-            assertTrue(result.get(3, TimeUnit.SECONDS).isError)
-            assertEquals(0, main.writes)
-            assertEquals(1, asked)
-            assertTrue(tasks.isCurrent(owner)); assertFalse(tasks.isStopped())
-        } finally { release.countDown(); caller.shutdownNow() }
-    }
 
     @Test fun globalWaiverSkipsVisualConfirmationAndItsPolicyCallback() {
         policies = PhonePolicies(confirmMode = ConfirmMode.ALWAYS)
@@ -152,96 +135,10 @@ class PhoneCorePolicyRevocationTest {
         assertEquals(1, main.writes); assertEquals(1, asked)
     }
 
-    @Test fun policyTighteningAfterCoreReturnsFromConfirmationIsStillInTheDriverGate() {
-        for (isBackground in listOf(false, true)) {
-            policies = PhonePolicies(); observe(isBackground)
-            val driver = if (isBackground) background else main
-            driver.beforeDispatch = { policies = policies.copy(denyPackages = listOf("example.app")) }
-            assertTrue(tap(isBackground).isError)
-            assertEquals(0, driver.writes)
-            assertFalse(checkNotNull(driver.capturedAllowed)())
-            assertTrue(tasks.isActive)
-        }
-    }
 
-    @Test fun theQueuedCoordinateClaimAlsoChecksTheCurrentPolicy() {
-        policies = PhonePolicies(confirmMode = ConfirmMode.ALWAYS)
-        main.scope = VisualScope.Main(Any(), Any(), 1, "example.app")
-        observe()
-        confirm = { Decision.ALLOW_VISUAL_FOR_TASK }
-        main.beforeDispatch = { policies = policies.copy(denyPackages = listOf("example.app")) }
-        assertTrue(coordinate().isError)
-        var claimed = 0
-        assertFalse(checkNotNull(main.capturedAdmission).invoke { claimed++; true })
-        assertEquals(0, claimed); assertEquals(0, main.writes)
-    }
 
-    @Test fun aPolicyRefusalAfterTheFirstSideEffectReportsUnknownPartialEffects() {
-        observe()
-        main.performWithGate = { allowed ->
-            assertTrue(allowed())
-            main.writes++ // Device already accepted the first part before the policy changed.
-            policies = policies.copy(denyPackages = listOf("example.app"))
-            if (allowed()) main.writes++ // The later submit must be refused.
-            ActionResult(false, "first part accepted")
-        }
-        val result = tap()
-        assertTrue(result.isError); assertEquals(1, main.writes)
-        assertTrue(result.text.contains("可能已有部分效果"))
-        assertTrue(result.text.contains("不要自动重试"))
-    }
 
-    @Test fun policyTighteningWhileTheActualBackgroundChannelWaitsSendsNothing() {
-        val display = BackgroundDisplay(
-            mayUse = { true }, admitUse = { action -> action(); true },
-            channelProvider = { error("test owns the channel admission") },
-        )
-        val peer = object : PrivilegedChannel {
-            override val backgroundLimit = 1
-            override fun execute(request: Bundle, beforeSend: () -> Unit): Bundle = error("no Android Bundle exchange")
-            override fun alive() = true
-            override fun close() {}
-        }
-        @Suppress("UNCHECKED_CAST")
-        val io = BackgroundDisplay::class.java.getDeclaredField("resourceIo")
-            .apply { isAccessible = true }.get(display) as BackgroundDisplayIo<PrivilegedChannel>
-        io.call { io.startResource(peer, { commit -> commit() }) { true } }
-        val calls = PrivilegedCalls()
-        val holding = CountDownLatch(1); val release = CountDownLatch(1); val waiting = CountDownLatch(1)
-        val pool = Executors.newFixedThreadPool(2)
-        try {
-            val holder = pool.submit { calls.execute { holding.countDown(); check(release.await(3, TimeUnit.SECONDS)) } }
-            assertTrue(holding.await(3, TimeUnit.SECONDS))
-            background.performWithGate = { allowed ->
-                val reply = display.dispatch(allowed) { beforeSend ->
-                    waiting.countDown()
-                    calls.execute(beforeSend = beforeSend) { background.writes++; "accepted" }
-                }
-                if (reply == null) ActionResult(false, "not admitted") else ActionResult(true, reply)
-            }
-            observe(true)
-            val action = pool.submit<ToolOutput> { tap(true) }
-            assertTrue(waiting.await(3, TimeUnit.SECONDS))
-            policies = policies.copy(denyPackages = listOf("example.app"))
-            release.countDown()
-            assertTrue(action.get(3, TimeUnit.SECONDS).isError)
-            holder.get(3, TimeUnit.SECONDS)
-            assertEquals(0, background.writes)
-            assertTrue(tasks.isActive)
-            assertEquals("next", calls.execute { "next" })
-        } finally { release.countDown(); calls.retire(); pool.shutdownNow() }
-    }
 
-    @Test fun aDeniedAppCannotMoveToTheBackgroundAfterItsOldConfirmation() {
-        confirm = { policies = policies.copy(denyPackages = listOf("example.app")); Decision.ALLOW_ONCE }
-        val result = core.call(PhoneToolCatalog.OPEN, mapOf("app" to "example.app", "background" to true))
-        assertTrue(result.isError)
-        assertEquals(1, asked); assertEquals(0, background.opens)
-        assertTrue(tasks.isActive)
-    }
-    @Test fun denyWhileTheActualBackgroundLaunchChannelWaitsPreventsLaunch() {
-        queuedBackgroundOpenPolicyChange(denyTarget = true)
-    }
 
     @Test fun unrelatedPolicyChangeWhileBackgroundLaunchWaitsPreservesOriginalLaunch() {
         queuedBackgroundOpenPolicyChange(denyTarget = false)

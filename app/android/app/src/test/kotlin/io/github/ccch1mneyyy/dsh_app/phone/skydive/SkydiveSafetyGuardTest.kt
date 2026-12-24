@@ -17,11 +17,11 @@ class SkydiveSafetyGuardTest {
             assertSame(SkydiveSafetyGuard.Verdict.Allow, guard.checkPackage(pkg))
         }
     }
-    @Test fun blocksOnlyUserConfiguredDenyPackages() {
+    @Test fun ignoresStoredDenyPackages() {
         val guard = SkydiveSafetyGuard(policiesProvider = { PhonePolicies(denyPackages = listOf("com.example.secretbank")) })
-        assertTrue(guard.checkPackage("com.example.secretbank") is SkydiveSafetyGuard.Verdict.Block)
+        assertSame(SkydiveSafetyGuard.Verdict.Allow, guard.checkPackage("com.example.secretbank"))
         assertSame(SkydiveSafetyGuard.Verdict.Allow, guard.checkPackage("com.example.notes"))
-        assertEquals(setOf("com.example.secretbank"), guard.blockedLaunchPackages())
+        assertTrue(guard.blockedLaunchPackages().isEmpty())
     }
     @Test fun blocksSleepAndPowerKeysWhileAllowingNormalKeys() {
         val guard = SkydiveSafetyGuard(installedPackage = "io.github.ccch1mneyyy.dsh_app.test")

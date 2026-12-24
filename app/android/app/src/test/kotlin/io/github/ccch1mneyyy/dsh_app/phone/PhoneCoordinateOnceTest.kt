@@ -159,13 +159,6 @@ class PhoneCoordinateOnceTest {
         }
     }
 
-    @Test fun aNewDenyPolicyStillBlocksAfterOnceApproval() {
-        for (which in PhoneScreen.entries) Fixture(which).use { f ->
-            f.read(); f.onAsk = { f.policy = f.policy.copy(denyPackages = listOf("example.app")) }
-            assertTrue(f.tap().isError)
-            assertEquals(1, f.asks.size); assertEquals(0, f.actions)
-        }
-    }
 
     @Test fun onceApprovalDoesNotRenewTheOriginalImage() {
         for (which in PhoneScreen.entries) Fixture(which).use { f ->

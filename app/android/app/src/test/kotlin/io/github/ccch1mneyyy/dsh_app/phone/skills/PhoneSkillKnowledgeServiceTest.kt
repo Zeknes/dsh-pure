@@ -636,42 +636,7 @@ class PhoneSkillKnowledgeServiceTest {
         store.rememberKnowledge(mapOf(pkg to listOf(group)), mapOf(pkg to listOf("Skip")))
     }
 
-    @Test fun revokingAppReadBlocksBothKnowledgeTablesWithoutDeletingHistory() {
-        val store = store()
-        seedKnowledge(store)
-        val expected = read(store)
-        assertEquals(1, (expected["groups"] as List<*>).size)
-        assertEquals(listOf("Skip"), expected["closedControls"])
-        val before = knowledge.readBytes()
 
-        readPolicy = readPolicy.copy(denyPackages = listOf(app))
-        val refused = assertThrows(PhoneSkillProblem::class.java) { read(store) }
-        assertEquals("denied", refused.code)
-        assertEquals(checkNotNull(readGate.checkRead(app, null)).message, refused.detail)
-        assertArrayEquals(before, knowledge.readBytes())
-
-        readPolicy = readPolicy.copy(denyPackages = emptyList())
-        assertEquals(expected, read(store()))
-        assertArrayEquals(before, knowledge.readBytes())
-    }
-
-    @Test fun revokingReadAfterTheFirstCheckCannotPublishKnowledge() {
-        val store = store()
-        seedKnowledge(store)
-        val before = knowledge.readBytes()
-        var checks = 0
-        val changing = PhoneSkillService(runs, { true }, {}, { true }, { "Draft" }, {}, readRefusal = { pkg ->
-            val refusal = readGate.checkRead(pkg, null)
-            if (++checks == 1) readPolicy = readPolicy.copy(denyPackages = listOf(pkg))
-            refusal
-        })
-        val refused = assertThrows(PhoneSkillProblem::class.java) {
-            changing.engine(mapOf("op" to "knowledge", "package" to app), store, runs.epoch(), null)
-        }
-        assertEquals("denied", refused.code)
-        assertEquals(2, checks)
-        assertArrayEquals(before, knowledge.readBytes())
-    }
 
     @Test fun knowledgeIsUnavailableWithoutTheProductionReadPolicyBinding() {
         val store = store()

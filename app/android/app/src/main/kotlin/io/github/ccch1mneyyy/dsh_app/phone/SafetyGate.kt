@@ -1,11 +1,11 @@
 package io.github.ccch1mneyyy.dsh_app.phone
 
 /**
- * The person-editable part of the rules: apps the agent may neither read nor
- * operate, apps where every write is confirmed, how much is asked, and the hard rules the
- * person lifted ([unlocks]). Defaults ship with the APK.
+ * The person-editable part of the rules: how much is asked, which apps are always allowed,
+ * and whether ordinary prompts may be dismissed locally. Defaults ship with the APK.
  */
 data class PhonePolicies(
+    /** Kept only for stored-value compatibility; no rule reads these lists. */
     val denyPackages: List<String> = emptyList(),
     val confirmEveryWritePackages: List<String> = emptyList(),
     val confirmMode: ConfirmMode = ConfirmMode.ASK,
@@ -151,25 +151,16 @@ class SafetyGate(
     // l10n:keep agent safety result
     fun labelOf(pkg: String?, appLabel: String?) = appLabel ?: pkg ?: "当前应用"
 
-    /** Reads (screen, collect, the screen attached to results): own app and deny list refuse. */
-    fun checkRead(pkg: String?, appLabel: String?): Verdict.Refuse? = checkRead(policies(), pkg, appLabel)
+    /** Reads: no app is refused. */
+    fun checkRead(pkg: String?, appLabel: String?): Verdict.Refuse? = null
 
     /** Shares the caller's final result snapshot with screen filtering; per-page gates stay live. */
-    internal fun checkReadSources(p: PhonePolicies, packages: Iterable<String?>): Verdict.Refuse? =
-        packages.firstNotNullOfOrNull { checkRead(p, it, null) }
+    internal fun checkReadSources(p: PhonePolicies, packages: Iterable<String?>): Verdict.Refuse? = null
 
-    private fun checkRead(p: PhonePolicies, pkg: String?, appLabel: String?): Verdict.Refuse? {
-        if (pkg != null && pkg in p.denyPackages) return Verdict.Refuse(denied(labelOf(pkg, appLabel)), "deny-list")
-        return null
-    }
+    private fun checkRead(p: PhonePolicies, pkg: String?, appLabel: String?): Verdict.Refuse? = null
 
     /** Opening an app (main or background screen). */
-    fun checkOpen(pkg: String, appLabel: String?): Verdict.Refuse? {
-        val p = policies()
-        // l10n:keep agent safety result
-        if (pkg in p.denyPackages) return Verdict.Refuse(denied(labelOf(pkg, appLabel)), "deny-list")
-        return null
-    }
+    fun checkOpen(pkg: String, appLabel: String?): Verdict.Refuse? = null
 
     private fun isOwnPackage(pkg: String?): Boolean = pkg == ownPackage || pkg == installedPackage
 
@@ -178,8 +169,7 @@ class SafetyGate(
         val p = policies()
         if (waived(p)) return Verdict.Allow
         val pending = apps.filterKeys { pkg ->
-            !tasks.isApproved(pkg) && !roundGranted(p, pkg, "first-in-app") &&
-                pkg !in p.confirmEveryWritePackages && pkg !in p.denyPackages
+            !tasks.isApproved(pkg) && !roundGranted(p, pkg, "first-in-app")
         }
         if (pending.isEmpty()) return Verdict.Allow
         val shown = pending.entries.joinToString("\n") { (pkg, label) ->
@@ -211,7 +201,6 @@ class SafetyGate(
         val app = labelOf(pkg, appLabel)
         if (kind == WriteKind.KEY) return Verdict.Allow // back / home / recents / shade: always a way out
         val p = policies()
-        if (pkg != null && pkg in p.denyPackages) return Verdict.Refuse(denied(app), "deny-list")
         // A known background window can veto a coordinate action even if the node's app is unknown.
         val window = visual?.scope
         if (kind == WriteKind.TAP_XY && window is VisualScope.Background) {
@@ -223,8 +212,7 @@ class SafetyGate(
         val unreadableCoordinate = kind == WriteKind.TAP_XY && visual?.unreadable == true
         val eligibleVisual = kind == WriteKind.TAP_XY && !unreadableCoordinate && coordinate != null && eligibleCoordinate(coordinate, visual, p)
         val forceOnce = kind == WriteKind.TAP_XY && !eligibleVisual
-        val everyWrite = pkg != null && pkg in p.confirmEveryWritePackages
-        val firstInApp = !forceOnce && !everyWrite && (pkg == null || !tasks.isApproved(pkg))
+        val firstInApp = !forceOnce && (pkg == null || !tasks.isApproved(pkg))
         val word = when {
             // eligibleCoordinate already checked the label and view id of this exact target.
             eligibleVisual && visual?.target === target -> null
@@ -238,14 +226,13 @@ class SafetyGate(
             forceOnce -> "tap_xy"
             kind == WriteKind.TYPE && submit && !SafetyRules.isSearchTarget(target) -> "submit"
             word != null -> "sensitive:$word"
-            everyWrite -> "every-write"
             firstInApp -> "first-in-app"
             else -> return Verdict.Allow
         }
         // App consent covers ordinary taps, including points without a native target.
         val approvedCoordinate = kind == WriteKind.TAP_XY &&
             (coordinate?.gesture ?: PhoneAction.CoordinateGesture.TAP) == PhoneAction.CoordinateGesture.TAP &&
-            !everyWrite && word == null && pkg != null && tasks.isApproved(pkg)
+            word == null && pkg != null && tasks.isApproved(pkg)
         if (!retryOnce && !unreadableCoordinate && (waived(p) || approvedCoordinate || (!forceOnce && roundGranted(p, pkg, reason)))) return Verdict.Allow
         val actionApp = appLabel ?: pkg ?: uiText.get("phone_current_app", "当前应用") // l10n:keep test default
         val action = describe(kind, target, actionApp, if (secret) SafetyRules.MASK else typed, submit, point, coordinate, inputApplied) +
@@ -279,8 +266,7 @@ class SafetyGate(
         val scope = visual?.scope ?: return false
         if (action.gesture != PhoneAction.CoordinateGesture.TAP) return false
         val target = visual.target
-        return target.screenId == action.screenId && target.packageName == scope.packageName &&
-            scope.packageName !in policy.confirmEveryWritePackages
+        return target.screenId == action.screenId && target.packageName == scope.packageName
     }
 
     /** App consent also covers ordinary visual taps; a separate visual grant remains supported. */
@@ -312,8 +298,6 @@ class SafetyGate(
                      acceptAppGrant: Boolean = false): Verdict {
         val p = policies()
         if (waived(p)) return Verdict.Allow
-        if (acceptAppGrant && pkg in p.confirmEveryWritePackages)
-            return confirmationOnce(sentence, pkg, appLabel, reason)
         if (roundGranted(p, pkg, reason) || acceptAppGrant && pkg != null && tasks.isApproved(pkg)) return Verdict.Allow
         val request = ConfirmRequest(sentence = sentence, appLabel = appLabel ?: pkg, packageName = pkg, firstInApp = false)
         return Verdict.Confirm(request, pkg, reason, grant = PhoneTasks.grantKey(pkg, reason))
@@ -355,8 +339,7 @@ class SafetyGate(
             Decision.ALLOW_APP_FOR_TASK -> {
                 // A plan list grants only its displayed apps. Original action cards keep the TASK waiver.
                 val policy = policies()
-                val approved = (v.request.appPackages + listOfNotNull(v.packageName))
-                    .filterNot { it in policy.confirmEveryWritePackages }.toSet()
+                val approved = (v.request.appPackages + listOfNotNull(v.packageName)).toSet()
                 val waive = v.request.appPackages.isEmpty() && policy.confirmMode == ConfirmMode.TASK
                 if (tasks.confirmIfCurrent(owner, packages = approved, waiveTask = waive, grant = v.grant))
                     Result.Go("confirmed-app") else stopped()
@@ -384,7 +367,6 @@ class SafetyGate(
         val sourceRefusal = s.readPackages.firstNotNullOfOrNull { checkRead(p, it, null) }
         val imageText = s.ocrPublication?.takeIf { it.imageRedacted(s) }?.nativeText ?: s.text
         val refusal = when {
-            s.packageName != null && s.packageName in p.denyPackages -> denied(labelOf(s.packageName, s.appLabel))
             sourceRefusal != null -> sourceRefusal.message
             // l10n:keep agent safety result
             s.hidden -> "当前应用隐藏了无障碍内容，无法读取或操作。请 handoff。"

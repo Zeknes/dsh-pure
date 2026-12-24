@@ -204,16 +204,6 @@ class PhoneSearchSubmitContinuationTest {
         assertEquals(1, closes)
     }
 
-    @Test fun lateDenyListIsStillCheckedAfterTheCard() {
-        onConfirm = { policies = policies.copy(denyPackages = listOf("example.app")) }
-        val result = submit()
-        assertTrue(result.isError)
-        assertTrue(result.text, result.text.contains("可能已有部分效果"))
-        assertEquals(1, questions.size)
-        assertEquals(1, writes)
-        assertEquals(0, submits)
-        assertEquals(1, closes)
-    }
 
     @Test fun aReceiptCannotMoveTheCardOrSubmitToAnotherApp() {
         actual = actual.copy(packageName = "other.app")

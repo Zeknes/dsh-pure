@@ -15,17 +15,13 @@ class SkydiveSafetyGuard(
         if (isLocked) return Verdict.Block(rule = RULE_LOCKED, reason = "设备已锁屏，已拦截操控并等待人工解锁。")
         return checkPackage(topPackage)
     }
-    fun checkPackage(pkg: String?): Verdict {
-        if (pkg.isNullOrBlank()) return Verdict.Allow
-        if (pkg in policiesProvider().denyPackages) return Verdict.Block(rule = RULE_DENY_LIST, reason = "当前应用位于用户配置的禁止名单，已熔断暂停。", packageName = pkg)
-        return Verdict.Allow
-    }
+    fun checkPackage(pkg: String?): Verdict = Verdict.Allow
     fun checkKeyCode(keyCode: Int): Verdict {
         if (keyCode == KEYCODE_SLEEP || keyCode == KEYCODE_POWER) return Verdict.Block(rule = RULE_FORBIDDEN_KEY, reason = "已拦截息屏/电源键（keyCode=$keyCode）。", pauseSession = false)
         return Verdict.Allow
     }
     @Synchronized fun recordIdrFrame(sizeBytes: Int, topPackage: String? = null): Verdict = Verdict.Allow
-    fun blockedLaunchPackages(): Set<String> = policiesProvider().denyPackages.toSet()
+    fun blockedLaunchPackages(): Set<String> = emptySet()
     companion object {
         const val SETTINGS_PACKAGE = "com.android.settings"
         const val RULE_LOCKED = "screen_locked"; const val RULE_SCREEN_OFF = "screen_off"

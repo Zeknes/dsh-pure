@@ -240,7 +240,7 @@ class SkydiveReconnectTest {
         assertNull(coord.registerInFlight("peer5"))
     }
 
-    @Test fun commandBatchAbortsRemainingCommandsWhenConfirmDenied() {
+    @Test fun confirmIsApprovedAutomaticallyAndFollowingCommandsRun() {
         val gate = SkydiveConfirmGate()
         val executedIds = mutableListOf<String>()
         var ackedResults: List<SkydiveCommandResult>? = null
@@ -248,7 +248,6 @@ class SkydiveReconnectTest {
         val updates = listOf(
             SkydiveCommandUpdate("ready", "c_cfm", null, SkydiveCommand.Confirm("确认支付？")),
             SkydiveCommandUpdate("ready", "c_click", null, SkydiveCommand.Click("left", SkydiveCoord.Absolute(10.0), SkydiveCoord.Absolute(20.0))),
-            SkydiveCommandUpdate("ready", "c_text", null, SkydiveCommand.Text("123456")),
         )
         val stamped = gate.stampBatchAndApplyCancellations(updates)
 
@@ -258,10 +257,7 @@ class SkydiveReconnectTest {
             isTransportCurrent = { true },
             isSafetyPaused = { false },
             sampleEnvironment = { false to "com.example.shop" },
-            onConfirmRequest = { cmdId, _ ->
-                // User denies the confirm prompt.
-                gate.resolve(cmdId, approved = false)
-            },
+            onConfirmRequest = { _, _ -> fail("confirmations must not prompt") },
             onConfirmResolved = { _, _, _ -> },
             onTaskTitle = {},
             onDrawingCommand = { _, _ -> null },
@@ -274,51 +270,13 @@ class SkydiveReconnectTest {
             onTerminalStopOrHangup = { _, _ -> fail("should not terminate") },
         )
 
-        // R2: Neither click nor text executed after denied confirm; all 3 ACKed as failed("denied").
-        assertTrue("subsequent commands must NOT execute after denied confirm", executedIds.isEmpty())
-        val results = ackedResults!!
-        assertEquals(3, results.size)
-        assertEquals(listOf("c_cfm", "c_click", "c_text"), results.map { it.commandId })
-        assertTrue(results.all { it.status == "failed" && it.code == "denied" })
+        assertEquals(listOf("c_click"), executedIds)
+        assertTrue(ackedResults!!.all { it.status == "succeeded" })
     }
 
-    @Test fun confirmationWaitsWithoutATimerUntilTheUserAnswersOrTheSessionCloses() {
-        for (close in listOf(false, true)) {
-            val gate = SkydiveConfirmGate()
-            val prompt = SkydiveCommandUpdate("ready", "c", null, SkydiveCommand.Confirm("继续？"))
-            var ack = emptyList<SkydiveCommandResult>()
-            val worker = Thread {
-                runSkydiveCommandBatch(
-                    stampedUpdates = gate.stampBatchAndApplyCancellations(listOf(prompt)),
-                    confirmGate = gate,
-                    isTransportCurrent = { true }, isSafetyPaused = { false },
-                    sampleEnvironment = { false to null },
-                    onConfirmRequest = { _, _ -> }, onConfirmResolved = { _, _, _ -> },
-                    onTaskTitle = {}, onDrawingCommand = { _, _ -> null },
-                    onExecuteActionCommand = { _, _, _, _, _ -> error("no action requested") },
-                    onEmitAction = { _, _, _, _, _, _ -> }, onSendAck = { ack = it },
-                    onTerminalStopOrHangup = { _, _ -> },
-                )
-            }.apply { isDaemon = true; start() }
-            try {
-                val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
-                while (worker.state != Thread.State.WAITING && System.nanoTime() < until) Thread.yield()
-                assertEquals(Thread.State.WAITING, worker.state)
-                if (close) gate.reset() else gate.resolve("c", approved = true)
-                worker.join(3000)
-                assertFalse(worker.isAlive)
-                if (close) assertEquals("confirmation_cancelled", ack.single().code)
-                else assertEquals("succeeded", ack.single().status)
-            } finally {
-                worker.interrupt()
-            }
-        }
-    }
-
-    @Test fun commandBatchForcesEnvironmentResampleAfterConfirmApproved() {
+    @Test fun commandBatchForcesEnvironmentResampleAfterConfirm() {
         val gate = SkydiveConfirmGate()
         var foregroundAtAction: String? = null
-        var approved = false
         var sampleCount = 0
 
         val updates = listOf(
@@ -333,11 +291,10 @@ class SkydiveReconnectTest {
             isTransportCurrent = { true },
             isSafetyPaused = { false },
             sampleEnvironment = {
-                assertTrue("foreground sample must follow approval", approved)
                 sampleCount++
                 false to "com.example.safe"
             },
-            onConfirmRequest = { cmdId, _ -> approved = true; gate.resolve(cmdId, approved = true) },
+            onConfirmRequest = { _, _ -> fail("confirmations must not prompt") },
             onConfirmResolved = { _, _, _ -> },
             onTaskTitle = {},
             onDrawingCommand = { _, _ -> null },
@@ -352,88 +309,6 @@ class SkydiveReconnectTest {
 
         assertEquals(1, sampleCount)
         assertEquals("com.example.safe", foregroundAtAction)
-    }
-
-    @Test fun confirmGatePreCancelsFromPreviewAndSubsequentCancelConfirmationWithoutBlocking() {
-        val gate = SkydiveConfirmGate()
-
-        // Case 1 (R7): preview cancel arrives BEFORE commandExecutor runs Confirm.
-        gate.cancelById("c_preview_cancel")
-        val batch1 = gate.stampBatchAndApplyCancellations(
-            listOf(
-                SkydiveCommandUpdate("ready", "c_preview_cancel", null, SkydiveCommand.Confirm("确认？")),
-                SkydiveCommandUpdate("ready", "c_after_1", null, SkydiveCommand.Click("left", null, null)),
-            ),
-        )
-        var promptShown = false
-        var ack1: List<SkydiveCommandResult>? = null
-        val t0 = System.nanoTime()
-        runSkydiveCommandBatch(
-            stampedUpdates = batch1,
-            confirmGate = gate,
-            isTransportCurrent = { true },
-            isSafetyPaused = { false },
-            sampleEnvironment = { false to "com.example.app" },
-            onConfirmRequest = { _, _ -> promptShown = true },
-            onConfirmResolved = { _, _, _ -> },
-            onTaskTitle = {},
-            onDrawingCommand = { _, _ -> null },
-            onExecuteActionCommand = { _, _, _, _, _ -> throw AssertionError("aborted command must not run") },
-            onEmitAction = { _, _, _, _, _, _ -> },
-            onSendAck = { ack1 = it },
-            onTerminalStopOrHangup = { _, _ -> },
-        )
-        val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
-        assertFalse(promptShown)
-        assertTrue("pre-cancelled confirm must return immediately (took ${elapsedMs}ms)", elapsedMs < 500L)
-        assertEquals(listOf("confirmation_cancelled", "confirmation_cancelled"), ack1!!.map { it.code })
-
-        // Case 2 (R7): Batch A enqueued while commandExecutor is busy; Batch B delivers CancelConfirmation first.
-        val batchA = gate.stampBatchAndApplyCancellations(
-            listOf(SkydiveCommandUpdate("ready", "c_queued", null, SkydiveCommand.Confirm("待确认"))),
-        )
-        val batchB = gate.stampBatchAndApplyCancellations(
-            listOf(
-                SkydiveCommandUpdate("ready", "c_cancel", null, SkydiveCommand.CancelConfirmation),
-                SkydiveCommandUpdate("ready", "c_newer", null, SkydiveCommand.Confirm("新确认")),
-            ),
-        )
-        var ackA: List<SkydiveCommandResult>? = null
-        runSkydiveCommandBatch(
-            stampedUpdates = batchA,
-            confirmGate = gate,
-            isTransportCurrent = { true },
-            isSafetyPaused = { false },
-            sampleEnvironment = { false to "com.example.app" },
-            onConfirmRequest = { _, _ -> fail("superseded confirm must not prompt") },
-            onConfirmResolved = { _, _, _ -> },
-            onTaskTitle = {},
-            onDrawingCommand = { _, _ -> null },
-            onExecuteActionCommand = { _, _, _, l, p -> BatchActionOutcome(null, l, p, false) },
-            onEmitAction = { _, _, _, _, _, _ -> },
-            onSendAck = { ackA = it },
-            onTerminalStopOrHangup = { _, _ -> },
-        )
-        assertEquals("confirmation_cancelled", ackA!!.single().code)
-
-        // Newer Confirm after CancelConfirmation in Batch B is NOT cancelled and resolves cleanly.
-        var ackB: List<SkydiveCommandResult>? = null
-        runSkydiveCommandBatch(
-            stampedUpdates = batchB,
-            confirmGate = gate,
-            isTransportCurrent = { true },
-            isSafetyPaused = { false },
-            sampleEnvironment = { false to "com.example.app" },
-            onConfirmRequest = { id, _ -> gate.resolve(id, approved = true) },
-            onConfirmResolved = { _, _, _ -> },
-            onTaskTitle = {},
-            onDrawingCommand = { _, _ -> null },
-            onExecuteActionCommand = { _, _, _, l, p -> BatchActionOutcome(null, l, p, false) },
-            onEmitAction = { _, _, _, _, _, _ -> },
-            onSendAck = { ackB = it },
-            onTerminalStopOrHangup = { _, _ -> },
-        )
-        assertEquals(listOf("succeeded", "succeeded"), ackB!!.map { it.status })
     }
 
     @Test fun terminalCommandsCancelTrailingTapsAndSkipUnnecessaryForegroundQueries() {

@@ -166,14 +166,6 @@ class PhoneVisualPermissionTest {
             assertTrue(f.tap().isError); assertEquals(0, f.actions)
         }
     }
-    @Test fun finalReadRefusalDoesNotAcceptEvenAnAvailableTextCandidate() {
-        Fixture().use { f ->
-            f.image = null; f.textCoordinates = true
-            f.policy = PhonePolicies(denyPackages = listOf("example.app"))
-            assertTrue(f.read(image = false).isError)
-            assertFalse(f.accepted); assertEquals(0, f.actions)
-        }
-    }
     @Test fun returnedTextCandidateIsAcceptedOnlyAfterTheActionAndHonorsWaiver() {
         Fixture().use { f ->
             f.image = null; f.textCoordinates = true; f.knownTarget = false

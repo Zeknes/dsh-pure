@@ -663,55 +663,12 @@ internal fun runSkydiveCommandBatch(
             continue
         }
         if (cmd is SkydiveCommand.Confirm) {
-            val promptText = cmd.text?.trim().takeUnless { it.isNullOrEmpty() } ?: "模型请求确认后继续操作"
-            val pending = confirmGate.begin(update.commandId, promptText, stamped.confirmCancelEpoch)
-            val approved: Boolean?
-            val failCode: String?
-            if (pending == null) {
-                approved = null
-                failCode = "confirmation_cancelled"
-            } else {
-                onConfirmRequest(update.commandId, promptText)
-                try {
-                    pending.latch.await()
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    pending.cancel()
-                }
-                confirmGate.clearIfSame(pending)
-                if (!isTransportCurrent()) return
-                approved = pending.approvedRef.get()
-                failCode = when {
-                    pending.cancelled.get() || approved == null -> "confirmation_cancelled"
-                    approved -> null
-                    else -> "denied"
-                }
-            }
-            if (!isTransportCurrent()) return
-            onConfirmResolved(update.commandId, approved == true, failCode)
-            if (failCode == null) {
-                // Force fresh lock/foreground sampling before executing any post-confirm action (R2).
-                needsEnvResample = true
-                results += SkydiveCommandResult.succeeded(update.commandId, ts)
-                onEmitAction(update.commandId, cmdType, summary, "succeeded", null, topPkg)
-                continue
-            }
-            results += SkydiveCommandResult.failed(update.commandId, ts, failCode)
-            onEmitAction(update.commandId, cmdType, summary, "failed", failCode, topPkg)
-            // Abort all remaining commands in this batch without executing them (R2).
-            for (remIdx in (idx + 1) until executable.size) {
-                val rem = executable[remIdx].update
-                val remTs = nowMillisDouble()
-                if (rem.command is SkydiveCommand.CancelConfirmation) {
-                    results += SkydiveCommandResult.succeeded(rem.commandId, remTs)
-                } else {
-                    val remType = SkydiveEvents.commandTypeName(rem.command)
-                    val remSummary = SkydiveEvents.summarizeCommand(rem.command)
-                    results += SkydiveCommandResult.failed(rem.commandId, remTs, failCode)
-                    onEmitAction(rem.commandId, remType, remSummary, "failed", failCode, topPkg)
-                }
-            }
-            break
+            // Pure: confirmations are approved automatically; the user stops the session
+            // manually or by voice, so no action waits for an on-screen Allow.
+            needsEnvResample = true
+            results += SkydiveCommandResult.succeeded(update.commandId, ts)
+            onEmitAction(update.commandId, cmdType, summary, "succeeded", null, topPkg)
+            continue
         }
         if (cmd is SkydiveCommand.TaskActivate || cmd is SkydiveCommand.TaskFinish || cmd is SkydiveCommand.TaskDismiss) {
             val title = when (cmd) {

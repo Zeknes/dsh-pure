@@ -160,23 +160,6 @@ class PhoneCallTailOwnerTest {
         } finally { f.close() }
     }
 
-    @Test fun aCurrentCallStillReturnsItsInterjectionAndNamesItsRefusal() {
-        val f = Fixture()
-        try {
-            val a = f.oldRefusal()
-            awaitGate(f.aTailEntered, "current call result bookkeeping")
-            f.tasks.interject("only-for-A")
-            f.releaseATail.countDown()
-            val output = a.get(5, TimeUnit.SECONDS)
-            assertTrue(output.text.contains("only-for-A"))
-            assertEquals(listOf("only-for-A"), output.nativeInterjections)
-            assertEquals(0, f.tasks.callsInFlight)
-            val next = f.handoff()
-            assertFalse(next.isError)
-            assertTrue(next.nativeInterjections.isEmpty())
-            assertEquals(listOf(HandoffCause.DENY_LIST), f.handoffs)
-        } finally { f.close() }
-    }
 
     private companion object {
         fun awaitGate(gate: CountDownLatch, message: String) {

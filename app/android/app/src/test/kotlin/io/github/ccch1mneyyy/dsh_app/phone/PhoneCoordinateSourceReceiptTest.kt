@@ -70,38 +70,6 @@ class PhoneCoordinateSourceReceiptTest {
     }
     @After fun close() = core.worker.shutdown()
 
-    @Test fun mainCoordinateSourceRefusalKeepsItsReasonWithoutSuggestingAWrite() {
-        val caller = Executors.newSingleThreadExecutor()
-        try {
-            for (gesture in PhoneAction.CoordinateGesture.values()) {
-                policies = PhonePolicies()
-                observe()
-                val owner = checkNotNull(tasks.activeOwner())
-                val asked = confirmations
-                val checked = sourceChecks
-                main.execute = { action, allowed, sourcesAllowed ->
-                    assertEquals(gesture, (action as PhoneAction.TapXY).gesture)
-                    assertTrue(allowed())
-                    val accepted = caller.submit<Boolean> {
-                        policies = policies.copy(denyPackages = listOf("cover.app"))
-                        sourceChecks++
-                        sourcesAllowed(setOf("example.app", "cover.app"))
-                    }.get(3, TimeUnit.SECONDS)
-                    if (accepted) main.writes++
-                    ActionResult(accepted, "coordinate not sent")
-                }
-                val result = coordinate(gesture)
-                assertTrue(result.isError)
-                assertEquals(0, main.writes)
-                assertEquals(checked + 1, sourceChecks)
-                assertEquals(asked + 1, confirmations)
-                assertTrue(result.text, result.text.contains(SafetyGate.denied("cover.app")))
-                assertFalse(result.text, result.text.contains("可能已有部分效果"))
-                assertEquals("refused:deny-list", core.log.last()!!.decision)
-                assertTrue(tasks.isCurrent(owner)); assertFalse(tasks.isStopped())
-            }
-        } finally { caller.shutdownNow() }
-    }
 
     @Test fun anUnrelatedSourceChangeKeepsOneCoordinateWrite() {
         observe()
@@ -118,39 +86,5 @@ class PhoneCoordinateSourceReceiptTest {
         assertEquals(1, main.writes); assertEquals(1, sourceChecks); assertEquals(1, confirmations)
     }
 
-    @Test fun anElementSourceRefusalAfterInputKeepsThePartialEffectReceipt() {
-        for (tool in listOf(PhoneToolCatalog.TAP, PhoneToolCatalog.SCROLL)) {
-            policies = PhonePolicies()
-            observe()
-            val before = main.writes
-            main.execute = { _, allowed, sourcesAllowed ->
-                assertTrue(allowed())
-                main.writes++ // A Core contract port with an already accepted first input.
-                policies = policies.copy(denyPackages = listOf("cover.app"))
-                assertFalse(sourcesAllowed(setOf("example.app", "cover.app")))
-                ActionResult(false, "first input accepted")
-            }
-            val args = mutableMapOf<String, Any>("screen" to "s1", "id" to 1)
-            if (tool == PhoneToolCatalog.SCROLL) args["direction"] = "down"
-            val result = core.call(tool, args)
-            assertTrue(result.isError); assertEquals(before + 1, main.writes)
-            assertTrue(result.text, result.text.contains("可能已有部分效果"))
-            assertTrue(result.text, result.text.contains("不要自动重试"))
-        }
-    }
 
-    @Test fun aBackgroundCoordinateSourceRefusalDoesNotClaimThatNothingWasSent() {
-        observe(background = true)
-        background.execute = { _, allowed, sourcesAllowed ->
-            assertTrue(allowed())
-            background.writes++ // The Main-only ordering guarantee does not cover this port.
-            policies = policies.copy(denyPackages = listOf("cover.app"))
-            assertFalse(sourcesAllowed(setOf("example.app", "cover.app")))
-            ActionResult(false, "first input accepted")
-        }
-        val result = coordinate(background = true)
-        assertTrue(result.isError); assertEquals(1, background.writes)
-        assertTrue(result.text, result.text.contains("可能已有部分效果"))
-        assertTrue(result.text, result.text.contains("不要自动重试"))
-    }
 }

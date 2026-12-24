@@ -49,23 +49,15 @@ class SafetyGateTest {
         assertTrue(tasks.operatorRetry(owner).needsConfirmation("app", "发送"))
     }
 
-    @Test fun hardRulesRefuseWhileLockedEvenWhenConfirmationsAreWaived() {
+    @Test fun storedDenyPackagesOwnAppAndPasswordFieldsAreNotRefused() {
         for (mode in listOf(ConfirmMode.ASK, ConfirmMode.ALWAYS)) {
             val gate = SafetyGate({ PhonePolicies(confirmMode = mode, denyPackages = listOf("com.icbc")) }, PhoneTasks(), { null })
-            fun rule(pkg: String) = (gate.checkWrite(WriteKind.TAP, target(), pkg, null) as SafetyGate.Verdict.Refuse).rule
-            assertEquals("deny-list", rule("com.icbc"))
-            assertEquals("deny-list", gate.checkRead("com.icbc", null)?.rule)
+            assertNull(gate.checkRead("com.icbc", null))
+            assertNull(gate.checkOpen("com.icbc", null))
             assertNull(gate.checkRead(SafetyRules.OWN_PACKAGE, null))
             assertNull(gate.checkOpen(SafetyRules.OWN_PACKAGE, null))
-            assertTrue(gate.checkWrite(WriteKind.TAP, target(password = true), "example.app", null) !is SafetyGate.Verdict.Refuse)
+            assertTrue(gate.checkWrite(WriteKind.TAP, target(password = true), "com.icbc", null) !is SafetyGate.Verdict.Refuse)
         }
-    }
-
-    @Test fun hardRefusalsAreOnlyDenyList() {
-        val gate = SafetyGate({ PhonePolicies(denyPackages = listOf("com.icbc")) }, PhoneTasks(), { null })
-        assertEquals("deny-list", gate.checkRead("com.icbc", null)?.rule)
-        assertNull(gate.checkRead(SafetyRules.OWN_PACKAGE, null))
-        assertTrue(gate.checkWrite(WriteKind.TAP, target(password = true), "com.android.settings", null) !is SafetyGate.Verdict.Refuse)
     }
 
     @Test fun handoffCauseComesOnlyFromHardRefusals() {

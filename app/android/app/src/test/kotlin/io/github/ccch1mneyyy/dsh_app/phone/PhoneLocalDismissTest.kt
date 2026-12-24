@@ -418,23 +418,6 @@ class PhoneLocalDismissTest {
         }
     }
 
-    @Test fun aDismissTargetWithoutNativeIdentityKeepsClosureUnknown() {
-        for (remaining in listOf(listOf(button("Skipping…")), page())) Fixture().use { f ->
-            f.afterTap = { label -> f.driver.nodes = if (label == "Skip") remaining else listOf(button("Skip")) }
-            val result = f.run(tap(timeoutMs = 100))
-            assertEquals(listOf("Continue", "Skip"), f.tapped)
-            val local = result.steps.single().localActions.single()
-            assertEquals(PlanOutcome.DONE, local.outcome)
-            assertNull(local.closed)
-            assertNull(local.resolved)
-            assertFalse(f.last!!.text, f.last!!.text.contains("本机关了"))
-        }
-    }
-
-    @Test fun refusingAnAuxiliaryTapRedactsARevokedParentInputReceipt() = parentInputReceipt("prompt")
-
-    @Test fun finalSourceFilteringRedactsAnAlreadyPreservedInputReceipt() = parentInputReceipt("final")
-
     @Test fun refusingAnAuxiliaryTapKeepsAReadableParentInputReceipt() = parentInputReceipt("none")
 
     private fun parentInputReceipt(revocation: String) {
@@ -497,6 +480,20 @@ class PhoneLocalDismissTest {
             }
         }
     }
+
+    @Test fun aDismissTargetWithoutNativeIdentityKeepsClosureUnknown() {
+        for (remaining in listOf(listOf(button("Skipping…")), page())) Fixture().use { f ->
+            f.afterTap = { label -> f.driver.nodes = if (label == "Skip") remaining else listOf(button("Skip")) }
+            val result = f.run(tap(timeoutMs = 100))
+            assertEquals(listOf("Continue", "Skip"), f.tapped)
+            val local = result.steps.single().localActions.single()
+            assertEquals(PlanOutcome.DONE, local.outcome)
+            assertNull(local.closed)
+            assertNull(local.resolved)
+            assertFalse(f.last!!.text, f.last!!.text.contains("本机关了"))
+        }
+    }
+
 
     @Test fun anUnconfirmedBackgroundOpenDoesNotGainConfirmationFromADismissal() {
         for (confirmed in listOf(false, true)) Fixture(PhoneScreen.BACKGROUND).use { f ->
@@ -612,29 +609,6 @@ class PhoneLocalDismissTest {
         }
     }
 
-    @Test fun anAuxiliaryFailureKeepsOnlyStillReadableParentInputMetadata() {
-        for (revoke in listOf(false, true)) Fixture().use { f ->
-            f.driver.nodes = listOf(UiNode(ref = 7, className = "android.widget.EditText", hint = "Query",
-                editable = true, bounds = Box(0, 10, 300, 50)))
-            f.afterTap = { label ->
-                if (label == "Skip") {
-                    if (revoke) f.policies = f.policies.copy(denyPackages = listOf("sample.app"))
-                    throw IllegalStateException("auxiliary receipt lost")
-                }
-                f.driver.nodes = popup()
-            }
-            val result = f.run(mapOf("do" to "type", "on" to mapOf("role" to "input"),
-                "text" to "private search", "expect" to exists("Ready")))
-            val step = result.steps.single()
-            assertEquals(PlanOutcome.STOPPED, result.outcome)
-            assertTrue(step.completed)
-            assertEquals(false, step.targetSensitive)
-            assertEquals(if (revoke) null else "Query", step.inputLabel)
-            assertNull(step.satisfiedExpect)
-            assertEquals(listOf(LocalActionResult("Skip")), step.localActions)
-            assertEquals(2, f.actions.size)
-        }
-    }
 
     @Test fun workerRetirementDuringDismissalKeepsTheParentReceiptInItsCheckpoint() {
         Fixture().use { f ->
@@ -677,26 +651,6 @@ class PhoneLocalDismissTest {
         }
     }
 
-    @Test fun revokingTheDismissedOverlayOnlyClearsItsRawLocator() {
-        Fixture().use { f ->
-            f.dismissalPackage = "overlay.app"
-            f.afterTap = { label ->
-                f.driver.nodes = if (label == "Continue") popup() else page()
-                if (label == "Ready") f.policies = f.policies.copy(denyPackages = listOf("overlay.app"))
-            }
-            val out = f.call(PhoneToolCatalog.RUN, mapOf("steps" to listOf(tap(),
-                mapOf("do" to "tap", "on" to mapOf("text" to "Ready")))))
-            val result = checkNotNull(out.nativePlanResult)
-            assertEquals(PlanOutcome.DONE, result.outcome)
-            assertEquals(listOf("Continue", "Skip", "Ready"), f.tapped)
-            val action = result.steps.first().localActions.single()
-            assertEquals(true, action.closed)
-            assertEquals("overlay.app", action.packageName)
-            assertEquals(1, action.traceIndex)
-            assertNull(action.resolved)
-            assertNull(f.recorded.single().steps.first().localActions.single().resolved)
-        }
-    }
 
     @Test fun refusingAnAuxiliaryCloseKeepsTheSuccessfulOpenReceipt() {
         Fixture().use { f ->
@@ -807,19 +761,6 @@ class PhoneLocalDismissTest {
         }
     }
 
-    @Test fun denyingTheAppDuringTheDismissalConfirmationPreventsThePhysicalTap() {
-        Fixture().use { f ->
-            f.answer = {
-                if (f.prompts.size == 2) f.policies = f.policies.copy(denyPackages = listOf("sample.app"))
-                Decision.ALLOW_ONCE
-            }
-            val result = f.run(tap())
-            assertEquals(2, f.prompts.size)
-            assertEquals(listOf("Continue"), f.tapped)
-            assertEquals(PlanOutcome.DENIED, result.outcome)
-            assertFalse(result.screen.orEmpty(), result.screen.orEmpty().contains("[1]"))
-        }
-    }
 
     @Test fun stoppingDuringTheDismissalConfirmationDoesNotContinue() {
         Fixture().use { f ->
@@ -1111,24 +1052,6 @@ class PhoneLocalDismissTest {
         }
     }
 
-    @Test fun aSourceRevokedByTheLocalClickCannotRemainInCollectionOutput() {
-        for (runtime in listOf(false, true)) Fixture().use { f ->
-            f.driver.nodes = listPage()
-            f.collectSources = setOf("earlier.app", "sample.app")
-            f.afterTap = { f.driver.nodes = page(); f.policies = f.policies.copy(denyPackages = listOf("earlier.app")) }
-            val out = if (runtime) {
-                f.run(mapOf("do" to "collect", "on" to mapOf("role" to "列表"), "expect" to exists("Ready")))
-                checkNotNull(f.last)
-            } else {
-                f.call(PhoneToolCatalog.SCREEN, mapOf("image" to false))
-                f.call(PhoneToolCatalog.COLLECT, mapOf("screen" to checkNotNull(f.driver.latest).snapshot.id, "list" to 1))
-            }
-            assertTrue(out.text, out.isError)
-            assertEquals(listOf("Skip"), f.tapped)
-            assertFalse(out.text.contains("row one"))
-            assertNull(out.nativePlanResult!!.steps.single().output)
-        }
-    }
 
     @Test fun explicitReadAndWaitConditionsCanDismissBeforeReturning() {
         for (action in listOf("read", "wait")) Fixture().use { f ->
@@ -1143,72 +1066,7 @@ class PhoneLocalDismissTest {
         }
     }
 
-    @Test fun candidatesAfterLocalDismissalKeepTheirPrivateSourcesWhenTheirFrameIsNotReturned() {
-        for (action in listOf("read", "wait", "tap")) for (denied in listOf("sample.app", "overlay.app", null)) Fixture().use { f ->
-            f.driver.packageName = "final.app"
-            f.dismissalPackage = "final.app"
-            f.driver.nodes = if (action == "tap") listOf(button("Continue")) else popup()
-            f.afterTap = { label ->
-                if (label == "Skip") {
-                    f.driver.packageName = "sample.app"
-                    f.driver.additionalReadPackages = setOf("overlay.app")
-                    f.driver.nodes = listOf(button("private-candidate"), button("private-candidate", 80))
-                } else f.driver.nodes = popup()
-            }
-            f.driver.afterActionSettled = { label ->
-                if (label == "Skip") {
-                    val scope = checkNotNull(f.driver.waiting.current())
-                    assertEquals(WaitedFor.EXPECT, scope.waitedFor)
-                    assertEquals(2, scope.candidates.size)
-                    assertEquals(setOf("sample.app", "overlay.app"), f.driver.latest!!.snapshot.readPackages)
-                    // The condition has already retained candidates, but the action's screen
-                    // attachment can be absent. Only the prior final.app screen remains public.
-                    f.driver.discardActionScreen = true
-                    f.policies = f.policies.copy(denyPackages = listOfNotNull(denied))
-                }
-            }
-            val condition = mapOf("text_equals" to mapOf(
-                "on" to mapOf("text" to "private-candidate"), "text" to "anything"))
-            val step = when (action) {
-                "wait" -> mapOf("do" to action, "until" to condition)
-                "tap" -> tap(condition)
-                else -> mapOf("do" to action, "expect" to condition)
-            }
-            val result = f.run(step)
-            val out = checkNotNull(f.last)
-            assertEquals(PlanOutcome.AMBIGUOUS, result.outcome)
-            assertEquals(if (action == "tap") listOf("Continue", "Skip") else listOf("Skip"), f.tapped)
-            assertEquals("sample.app", f.driver.latest!!.snapshot.packageName)
-            assertTrue(checkNotNull(result.screen).contains("Skip"))
-            assertFalse(checkNotNull(result.screen).contains("private-candidate"))
-            assertEquals(if (denied == null) 2 else 0, result.candidates.size)
-            assertEquals(denied == null, out.text.contains("private-candidate"))
-            val local = result.steps.single().localActions.single()
-            assertEquals("Skip", local.label)
-            assertEquals(PlanOutcome.AMBIGUOUS, local.outcome)
-            assertNull(local.closed)
-        }
-    }
 
-    @Test fun sourceRevocationDuringDismissalStopsBeforeTheNextOriginalStep() {
-        Fixture().use { f ->
-            f.driver.nodes = listPage()
-            f.collectSources = setOf("earlier.app", "sample.app")
-            f.afterTap = {
-                f.driver.nodes = listOf(button("Next"))
-                f.policies = f.policies.copy(denyPackages = listOf("earlier.app"))
-            }
-            val out = f.call(PhoneToolCatalog.RUN, mapOf("steps" to listOf(
-                mapOf("do" to "collect", "on" to mapOf("role" to "列表")),
-                mapOf("do" to "tap", "on" to mapOf("text" to "Next")))))
-            assertTrue(out.isError)
-            assertEquals(listOf("Skip"), f.tapped)
-            assertEquals(PlanOutcome.DENIED, out.nativePlanResult!!.outcome)
-            assertEquals(1, out.nativePlanResult!!.stoppedAt)
-            assertEquals(1, out.nativePlanResult!!.steps.size)
-            assertNull(out.nativePlanResult!!.steps.single().output)
-        }
-    }
 
     @Test fun aDisabledPromptWaitsForItsEnableEventBeforeTheAuxiliaryClick() {
         Fixture().use { f ->

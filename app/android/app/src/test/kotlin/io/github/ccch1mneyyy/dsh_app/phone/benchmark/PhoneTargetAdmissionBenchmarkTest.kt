@@ -56,30 +56,6 @@ class PhoneTargetAdmissionBenchmarkTest {
 
     @Test fun hiddenAccessibilityContentDoesNotSupplyTheReplacementLabel() = matchingRefusalVisibility(hidden = true)
 
-    @Test fun aReplacementDiagnosticDoesNotPublishANewLabelAfterReadPermissionChanges() {
-        val privateLabel = "PRIVATE_NEW_LABEL"
-        val outputs = listOf(1L, 6L).map { changeAfterMs ->
-            // The two captures are the Core target lookup and the final driver dispatch lookup.
-            val scenario = BenchmarkScenario("replacement-read-revoked", frame("Continue", "original"), emptyList(), emptyList())
-            PhoneBenchmarkFixture(scenario, BenchmarkWaitPolicy.RUNTIME).use { fixture ->
-                var policy = PhonePolicies(autoDismissEnabled = false)
-                val env = object : PhoneEnv by fixture.env { override fun policies() = policy }
-                val core = PhoneCore(env, fixture.tasks, ActionLog(clock = { fixture.clock.now }), fixture.worker)
-                assertFalse(core.call("screen", mapOf("image" to false)).isError)
-                fixture.clock.schedule(changeAfterMs, accessibility = false) {
-                    fixture.driver.afterUser(frame(privateLabel, "replacement"))
-                    policy = policy.copy(denyPackages = listOf(DeviceFrame.PACKAGE))
-                }
-                val output = core.call("tap", mapOf("screen" to "s1", "id" to 1))
-                assertTrue(output.text, output.isError)
-                assertEquals(output.text, 1, fixture.driver.targetChangeRefusals)
-                assertEquals(0, fixture.driver.actions)
-                assertTrue(fixture.driver.dispatchedTargets.isEmpty())
-                output.text
-            }
-        }
-        assertTrue(outputs.joinToString("\n"), outputs.none { privateLabel in it })
-    }
 
 
     private fun matchingRefusalVisibility(hidden: Boolean) {
