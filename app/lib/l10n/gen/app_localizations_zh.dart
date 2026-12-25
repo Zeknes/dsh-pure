@@ -28675,6 +28675,9 @@ class L10nZh extends L10n {
   String get skydiveOptions => '高级选项';
 
   @override
+  String get skydiveAccessDisconnected => '无障碍已开启，服务尚未连接';
+
+  @override
   String get skydiveContext => '智能界面辅助';
 
   @override
@@ -28684,7 +28687,34 @@ class L10nZh extends L10n {
   String get skydiveInitialApp => '后台屏先打开的应用';
 
   @override
-  String get skydiveInitialAppHint => '例如 com.android.settings';
+  String get skydiveInitialAppHint => '搜索应用名或输入包名';
+
+  @override
+  String get skydivePickApp => '选择应用';
+
+  @override
+  String get skydiveAppMissing => '找不到这个应用，请重新选择。';
+
+  @override
+  String get skydiveAppLaunchFailed => '应用未能在后台屏打开，请换一个应用或改用主屏。';
+
+  @override
+  String get skydiveFloatingPreview => '悬浮预览';
+
+  @override
+  String get skydivePreview => '后台屏预览';
+
+  @override
+  String get skydivePreviewWaiting => '等待后台屏画面…';
+
+  @override
+  String get skydivePreviewFailed => '本机无法显示预览，后台会话仍在运行。';
+
+  @override
+  String get skydiveAppNoResults => '未找到应用，可输入完整包名后按回车。';
+
+  @override
+  String get skydiveAppListFailed => '应用列表加载失败，可输入完整包名后按回车。';
 
   @override
   String get skydiveTest => '连接自检';

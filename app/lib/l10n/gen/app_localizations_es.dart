@@ -30462,6 +30462,9 @@ class L10nEs extends L10n {
   String get skydiveOptions => 'Opciones avanzadas';
 
   @override
+  String get skydiveAccessDisconnected => 'La accesibilidad está activada. El servicio aún no se ha conectado.';
+
+  @override
   String get skydiveContext => 'Ayuda inteligente de interfaz';
 
   @override
@@ -30472,7 +30475,35 @@ class L10nEs extends L10n {
   String get skydiveInitialApp => 'App que se abre primero en segundo plano';
 
   @override
-  String get skydiveInitialAppHint => 'Por ejemplo, com.android.settings';
+  String get skydiveInitialAppHint => 'Busca una app o escribe el nombre del paquete';
+
+  @override
+  String get skydivePickApp => 'Elegir una app';
+
+  @override
+  String get skydiveAppMissing => 'No se encontró la app. Elige otra.';
+
+  @override
+  String get skydiveAppLaunchFailed =>
+      'No se pudo abrir la app en segundo plano. Elige otra o usa la pantalla principal.';
+
+  @override
+  String get skydiveFloatingPreview => 'Vista flotante';
+
+  @override
+  String get skydivePreview => 'Vista previa en segundo plano';
+
+  @override
+  String get skydivePreviewWaiting => 'Esperando imagen…';
+
+  @override
+  String get skydivePreviewFailed => 'Vista previa no disponible. La sesión en segundo plano sigue activa.';
+
+  @override
+  String get skydiveAppNoResults => 'No se encontraron apps. Escribe el nombre completo del paquete y pulsa Intro.';
+
+  @override
+  String get skydiveAppListFailed => 'No se cargaron las apps. Escribe el nombre completo del paquete y pulsa Intro.';
 
   @override
   String get skydiveTest => 'Prueba de conexión';

@@ -28827,6 +28827,9 @@ class L10nKo extends L10n {
   String get skydiveOptions => '고급 옵션';
 
   @override
+  String get skydiveAccessDisconnected => '접근성이 켜져 있지만 서비스가 아직 연결되지 않았습니다';
+
+  @override
   String get skydiveContext => '스마트 화면 보조';
 
   @override
@@ -28836,7 +28839,34 @@ class L10nKo extends L10n {
   String get skydiveInitialApp => '백그라운드 화면에서 먼저 열 앱';
 
   @override
-  String get skydiveInitialAppHint => '예: com.android.settings';
+  String get skydiveInitialAppHint => '앱 검색 또는 패키지 이름 입력';
+
+  @override
+  String get skydivePickApp => '앱 선택';
+
+  @override
+  String get skydiveAppMissing => '앱을 찾을 수 없습니다. 다른 앱을 선택하세요.';
+
+  @override
+  String get skydiveAppLaunchFailed => '백그라운드 화면에서 앱을 열 수 없습니다. 다른 앱을 선택하거나 기본 화면을 사용하세요.';
+
+  @override
+  String get skydiveFloatingPreview => '플로팅 미리보기';
+
+  @override
+  String get skydivePreview => '백그라운드 화면 미리보기';
+
+  @override
+  String get skydivePreviewWaiting => '화면 대기 중…';
+
+  @override
+  String get skydivePreviewFailed => '미리보기를 표시할 수 없습니다. 백그라운드 세션은 계속 실행 중입니다.';
+
+  @override
+  String get skydiveAppNoResults => '앱을 찾을 수 없습니다. 전체 패키지 이름을 입력하고 Enter 키를 누르세요.';
+
+  @override
+  String get skydiveAppListFailed => '앱 목록을 불러올 수 없습니다. 전체 패키지 이름을 입력하고 Enter 키를 누르세요.';
 
   @override
   String get skydiveTest => '연결 테스트';

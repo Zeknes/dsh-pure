@@ -31332,6 +31332,9 @@ class L10nRu extends L10n {
   String get skydiveOptions => 'Дополнительно';
 
   @override
+  String get skydiveAccessDisconnected => 'Специальные возможности включены, но служба ещё не подключена';
+
+  @override
   String get skydiveContext => 'Умная помощь по интерфейсу';
 
   @override
@@ -31342,7 +31345,35 @@ class L10nRu extends L10n {
   String get skydiveInitialApp => 'Что открыть первым на фоновом экране';
 
   @override
-  String get skydiveInitialAppHint => 'Например, com.android.settings';
+  String get skydiveInitialAppHint => 'Поиск по названию или имени пакета';
+
+  @override
+  String get skydivePickApp => 'Выбрать приложение';
+
+  @override
+  String get skydiveAppMissing => 'Приложение не найдено. Выберите другое.';
+
+  @override
+  String get skydiveAppLaunchFailed =>
+      'Не удалось открыть приложение на фоновом экране. Выберите другое или используйте основной экран.';
+
+  @override
+  String get skydiveFloatingPreview => 'Плавающее окно';
+
+  @override
+  String get skydivePreview => 'Просмотр фонового экрана';
+
+  @override
+  String get skydivePreviewWaiting => 'Ожидание изображения…';
+
+  @override
+  String get skydivePreviewFailed => 'Просмотр недоступен. Фоновый сеанс продолжается.';
+
+  @override
+  String get skydiveAppNoResults => 'Приложения не найдены. Введите полное имя пакета и нажмите Enter.';
+
+  @override
+  String get skydiveAppListFailed => 'Не удалось загрузить список. Введите полное имя пакета и нажмите Enter.';
 
   @override
   String get skydiveTest => 'Проверка связи';

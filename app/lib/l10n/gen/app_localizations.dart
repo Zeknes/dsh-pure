@@ -52448,6 +52448,12 @@ abstract class L10n {
   /// **'高级选项'**
   String get skydiveOptions;
 
+  /// No description provided for @skydiveAccessDisconnected.
+  ///
+  /// In zh, this message translates to:
+  /// **'无障碍已开启，服务尚未连接'**
+  String get skydiveAccessDisconnected;
+
   /// No description provided for @skydiveContext.
   ///
   /// In zh, this message translates to:
@@ -52469,8 +52475,62 @@ abstract class L10n {
   /// No description provided for @skydiveInitialAppHint.
   ///
   /// In zh, this message translates to:
-  /// **'例如 com.android.settings'**
+  /// **'搜索应用名或输入包名'**
   String get skydiveInitialAppHint;
+
+  /// No description provided for @skydivePickApp.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择应用'**
+  String get skydivePickApp;
+
+  /// No description provided for @skydiveAppMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'找不到这个应用，请重新选择。'**
+  String get skydiveAppMissing;
+
+  /// No description provided for @skydiveAppLaunchFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用未能在后台屏打开，请换一个应用或改用主屏。'**
+  String get skydiveAppLaunchFailed;
+
+  /// No description provided for @skydiveFloatingPreview.
+  ///
+  /// In zh, this message translates to:
+  /// **'悬浮预览'**
+  String get skydiveFloatingPreview;
+
+  /// No description provided for @skydivePreview.
+  ///
+  /// In zh, this message translates to:
+  /// **'后台屏预览'**
+  String get skydivePreview;
+
+  /// No description provided for @skydivePreviewWaiting.
+  ///
+  /// In zh, this message translates to:
+  /// **'等待后台屏画面…'**
+  String get skydivePreviewWaiting;
+
+  /// No description provided for @skydivePreviewFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'本机无法显示预览，后台会话仍在运行。'**
+  String get skydivePreviewFailed;
+
+  /// No description provided for @skydiveAppNoResults.
+  ///
+  /// In zh, this message translates to:
+  /// **'未找到应用，可输入完整包名后按回车。'**
+  String get skydiveAppNoResults;
+
+  /// No description provided for @skydiveAppListFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用列表加载失败，可输入完整包名后按回车。'**
+  String get skydiveAppListFailed;
 
   /// No description provided for @skydiveTest.
   ///

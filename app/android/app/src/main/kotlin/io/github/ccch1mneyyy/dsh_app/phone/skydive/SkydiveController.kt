@@ -26,6 +26,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.PhonePolicies
 import io.github.ccch1mneyyy.dsh_app.phone.background.BackgroundControl
 import io.github.ccch1mneyyy.dsh_app.phone.background.Proto
 import io.github.ccch1mneyyy.dsh_app.phone.background.SkydiveStreamSession
+import io.flutter.view.TextureRegistry
 import java.io.BufferedInputStream
 import java.io.Closeable
 import java.io.EOFException
@@ -58,6 +59,7 @@ class SkydiveController(
     private val appContext: Context,
     private val activityProvider: () -> Activity? = { null },
     private val emitEvent: (Map<String, Any?>) -> Unit = {},
+    private val textures: TextureRegistry? = null,
     private val micPermissionChecker: () -> Boolean = {
         appContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     },
@@ -117,6 +119,7 @@ class SkydiveController(
         val geometry: GeometryTracker,
         val planner: SkydiveActionPlanner,
         val safetyGuard: SkydiveSafetyGuard,
+        val preview: SkydivePreview?,
         val startedAtMs: Long,
     ) {
         val transport = SkydiveTransportCoordinator<SkydiveWebRtcSession>()
@@ -477,6 +480,14 @@ class SkydiveController(
             geometry = geometry,
             planner = planner,
             safetyGuard = safetyGuard,
+            preview = if (!params.once && mode == MODE_BACKGROUND_VIRTUAL && textures != null) {
+                SkydivePreview(textures, streamSize.width, streamSize.height, overlayHost.takeIf { params.overlayEnabled }) {
+                    asyncExecutor.execute {
+                        val owner = active?.takeIf { it.params === params } ?: return@execute
+                        teardownSession(owner, false, "user_stopped", null, null)
+                    }
+                }
+            } else null,
             startedAtMs = SystemClock.elapsedRealtime(),
         )
 
@@ -1178,6 +1189,11 @@ class SkydiveController(
         val created = SkydiveWebRtcSession(
             appContext,
             object : SkydiveWebRtcSession.Listener {
+                override fun onVideoFrame(frame: PackedFrame) {
+                    val preview = session.preview ?: return
+                    if (!session.stopping.get() && !session.safetyPaused) preview.submit(frame)
+                }
+
                 private fun currentIdentity(): Pair<SkydiveWebRtcSession, Long>? {
                     val self = selfRef.get() ?: return null
                     val gen = transportGenRef.get()
@@ -2196,9 +2212,11 @@ class SkydiveController(
                 }
 
                 if (session.params.overlayEnabled && !session.params.once) {
+                    val appLabel = resolveAppLabel(topPkg)
+                    session.preview?.update(appLabel, session.actionsExecuted.get())
                     hudOverlay.updateTelemetry(
                         topPackage = topPkg,
-                        appLabel = resolveAppLabel(topPkg),
+                        appLabel = appLabel,
                         actionsExecuted = session.actionsExecuted.get(),
                     )
                 }
@@ -2210,6 +2228,9 @@ class SkydiveController(
                         "width" to (stats?.width ?: session.currentStreamW),
                         "height" to (stats?.height ?: session.currentStreamH),
                         "framesSubmitted" to (stats?.framesSubmitted ?: 0L),
+                        "previewTextureId" to session.preview?.textureId,
+                        "previewFloating" to (session.preview?.floating == true),
+                        "previewFailed" to (session.preview?.failed == true),
                         "keyFramesSubmitted" to (stats?.keyFramesSubmitted ?: 0L),
                         "rttMs" to rttMs,
                         "fractionLost" to session.lastFractionLost,
@@ -2491,6 +2512,7 @@ class SkydiveController(
 
     private fun emitPhase(session: ActiveSession, phase: String) {
         session.phase = phase
+        session.preview?.setStreaming(phase == PHASE_STREAMING && !session.stopping.get() && !session.safetyPaused)
         if (session.foregroundFeedback || session.params.drawingEnabled) annotationOverlay.setStreaming(phase == PHASE_STREAMING)
         if (session.params.overlayEnabled && !session.params.once && phase != PHASE_STOPPING && phase != PHASE_IDLE) {
             hudOverlay.updatePhase(phase)

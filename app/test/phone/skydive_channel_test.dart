@@ -93,6 +93,7 @@ void main() {
       ) async {
         recorded.add(call);
         return switch (call.method) {
+          'launchableApps' => {'example.maps': '地图'},
           'status' => {
             'privilegedMode': 'shizuku',
             'privilegedReady': true,
@@ -148,6 +149,7 @@ void main() {
     });
 
     test('serializes all method channel calls with exact keys', () async {
+      expect(await channel.launchableApps(), {'example.maps': '地图'});
       final st = await channel.status();
       expect(st.ready, isTrue);
       expect(st.privilegedMode, 'shizuku');
@@ -262,6 +264,7 @@ void main() {
         'width': 480,
         'height': 1056,
         'framesSent': 120,
+        'previewTextureId': 0,
         'keyFramesSent': 6,
         'rttMs': 38.2,
         'topPackage': 'com.android.settings',
@@ -269,6 +272,12 @@ void main() {
       expect(telemetry, isA<SkydiveTelemetryEvent>());
       expect((telemetry as SkydiveTelemetryEvent).fps, 19.5);
       expect(telemetry.framesSent, 120);
+      expect(telemetry.previewTextureId, 0);
+      expect(telemetry.previewFloating, isFalse);
+      final floating = SkydiveEvent.fromMap({'type': 'telemetry', 'previewFloating': true}) as SkydiveTelemetryEvent;
+      expect(floating.previewFloating, isTrue);
+      expect(floating.previewTextureId, isNull);
+      expect(telemetry.previewFailed, isFalse);
       expect(telemetry.topPackage, 'com.android.settings');
 
       final action = SkydiveEvent.fromMap({
@@ -959,6 +968,11 @@ void main() {
       final afterStop = container.read(skydiveStateProvider);
       expect(afterStop.activeVoiceEnabled, isFalse);
       expect(afterStop.voiceEnabled, isTrue);
+      container.invalidate(skydiveStateProvider);
+      final restored = container.read(skydiveStateProvider.notifier);
+      await restored.ensureLoaded();
+      expect(await restored.startSession(prompt: '查看电量'), isTrue);
+      await restored.stopSession();
     });
 
     test('live pointer changes only persist after native acceptance, independently of drawing and HUD', () async {

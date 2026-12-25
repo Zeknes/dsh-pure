@@ -26,6 +26,9 @@ class SkydiveTelemetry {
     this.height = 0,
     this.framesSent = 0,
     this.keyFramesSent = 0,
+    this.previewTextureId,
+    this.previewFloating = false,
+    this.previewFailed = false,
     this.rttMs,
     this.topPackage,
   });
@@ -35,8 +38,21 @@ class SkydiveTelemetry {
   final int height;
   final int framesSent;
   final int keyFramesSent;
+  final int? previewTextureId;
+  final bool previewFloating;
+  final bool previewFailed;
   final double? rttMs;
   final String? topPackage;
+
+  SkydiveTelemetry withoutPreview({String? topPackage}) => SkydiveTelemetry(
+    fps: fps,
+    width: width,
+    height: height,
+    framesSent: framesSent,
+    keyFramesSent: keyFramesSent,
+    rttMs: rttMs,
+    topPackage: topPackage ?? this.topPackage,
+  );
 }
 
 class SkydiveActionLogEntry {
@@ -92,7 +108,7 @@ class SkydiveState {
     this.callbackListening = false,
     this.authNotice,
     this.useAsExperimentalChannel = false,
-    this.captureMode = SkydiveCaptureMode.backgroundVirtual,
+    this.captureMode = SkydiveCaptureMode.mainPrivileged,
     this.speed = SkydiveSpeed.standard,
     this.reasoning = SkydiveReasoning.low,
     this.uiContext = true,
@@ -295,7 +311,7 @@ class SkydiveController extends Notifier<SkydiveState> {
 
   Future<void> _loadInitial() async {
     var useExperimental = false;
-    var captureMode = SkydiveCaptureMode.backgroundVirtual;
+    SkydiveCaptureMode? captureMode;
     var speed = SkydiveSpeed.standard;
     var reasoning = SkydiveReasoning.low;
     var uiContext = true;
@@ -309,7 +325,8 @@ class SkydiveController extends Notifier<SkydiveState> {
     try {
       final prefs = await SharedPreferences.getInstance();
       useExperimental = prefs.getBool(_prefUseExperimental) ?? false;
-      captureMode = SkydiveCaptureMode.parse(prefs.getString(_prefCaptureMode));
+      final savedMode = prefs.getString(_prefCaptureMode);
+      if (savedMode != null) captureMode = SkydiveCaptureMode.parse(savedMode);
       speed = SkydiveSpeed.parse(prefs.getString(_prefSpeed));
       reasoning = SkydiveReasoning.parse(prefs.getString(_prefReasoning));
       uiContext = prefs.getBool(_prefUiContext) ?? true;
@@ -392,6 +409,7 @@ class SkydiveController extends Notifier<SkydiveState> {
           safetyAlert: resumed ? null : state.safetyAlert,
           phase: phase,
           sessionActive: active,
+          telemetry: resumed ? state.telemetry : state.telemetry.withoutPreview(),
           activeVoiceEnabled: active ? state.activeVoiceEnabled : false,
           micMuted: active ? state.micMuted : false,
           pendingConfirm: active ? state.pendingConfirm : null,
@@ -407,6 +425,9 @@ class SkydiveController extends Notifier<SkydiveState> {
             height: event.height,
             framesSent: event.framesSent,
             keyFramesSent: event.keyFramesSent,
+            previewTextureId: state.phase == 'streaming' ? event.previewTextureId : null,
+            previewFloating: state.phase == 'streaming' && event.previewFloating,
+            previewFailed: state.phase == 'streaming' && event.previewFailed,
             rttMs: event.rttMs ?? state.telemetry.rttMs,
             topPackage: event.topPackage ?? state.telemetry.topPackage,
           ),
@@ -429,6 +450,7 @@ class SkydiveController extends Notifier<SkydiveState> {
       case SkydiveSafetyEvent():
         state = state.copyWith(
           safetyAlert: event,
+          telemetry: event.paused ? state.telemetry.withoutPreview() : state.telemetry,
           phase: event.paused ? 'paused_safety' : state.phase,
         );
       case SkydiveVoiceStateEvent(:final voiceEnabled, :final micMuted, :final speakerMuted):
@@ -489,6 +511,7 @@ class SkydiveController extends Notifier<SkydiveState> {
       case SkydiveReconnectEvent(:final attempt, :final maxAttempts):
         state = state.copyWith(
           phase: 'reconnecting',
+          telemetry: state.telemetry.withoutPreview(),
           reconnectNotice: '网络波动，正在自动重连（$attempt/$maxAttempts）…',
         );
       case SkydiveErrorEvent(:final code, :final message):
@@ -504,17 +527,7 @@ class SkydiveController extends Notifier<SkydiveState> {
           drawingCount: 0,
           reconnectNotice: null,
           lastStopReason: reason,
-          telemetry: topPackage == null
-              ? state.telemetry
-              : SkydiveTelemetry(
-                  fps: state.telemetry.fps,
-                  width: state.telemetry.width,
-                  height: state.telemetry.height,
-                  framesSent: state.telemetry.framesSent,
-                  keyFramesSent: state.telemetry.keyFramesSent,
-                  rttMs: state.telemetry.rttMs,
-                  topPackage: topPackage,
-                ),
+          telemetry: state.telemetry.withoutPreview(topPackage: topPackage),
         );
       case SkydiveUnknownEvent():
         break;
@@ -945,11 +958,15 @@ class SkydiveController extends Notifier<SkydiveState> {
         final needMic = res.errorCode == 'mic_permission_required';
         state = state.copyWith(
           sessionActive: false,
+          messages: state.sessionId == null ? const [] : state.messages,
           activeVoiceEnabled: false,
           phase: 'idle',
           micPermissionBlocked: needMic ? true : state.micPermissionBlocked,
           voiceNotice: needMic ? '需要麦克风权限才能开启原生实时语音控屏，请前往系统设置开启。' : state.voiceNotice,
-          lastError: res.errorCode == 'forbidden' ? 'forbidden' : res.errorMessage ?? res.errorCode ?? '启动实时会话失败',
+          lastError: switch (res.errorCode) {
+            'forbidden' || 'appNotFound' || 'launchNotVisible' || 'launchDenied' || 'launchCancelled' => res.errorCode,
+            _ => res.errorMessage ?? res.errorCode ?? '启动实时会话失败',
+          },
         );
         return false;
       }

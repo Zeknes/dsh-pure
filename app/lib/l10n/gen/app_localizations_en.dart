@@ -30089,6 +30089,9 @@ class L10nEn extends L10n {
   String get skydiveOptions => 'Advanced options';
 
   @override
+  String get skydiveAccessDisconnected => 'Accessibility is on. The service hasn’t connected yet.';
+
+  @override
   String get skydiveContext => 'Smart UI assistance';
 
   @override
@@ -30099,7 +30102,35 @@ class L10nEn extends L10n {
   String get skydiveInitialApp => 'Opens first on the background screen';
 
   @override
-  String get skydiveInitialAppHint => 'Example: com.android.settings';
+  String get skydiveInitialAppHint => 'Search apps or enter a package name';
+
+  @override
+  String get skydivePickApp => 'Choose an app';
+
+  @override
+  String get skydiveAppMissing => 'App not found. Choose another app.';
+
+  @override
+  String get skydiveAppLaunchFailed =>
+      'Could not open the app on the background screen. Choose another app or use the main screen.';
+
+  @override
+  String get skydiveFloatingPreview => 'Floating preview';
+
+  @override
+  String get skydivePreview => 'Background screen preview';
+
+  @override
+  String get skydivePreviewWaiting => 'Waiting for video…';
+
+  @override
+  String get skydivePreviewFailed => 'Preview unavailable. The background session is still running.';
+
+  @override
+  String get skydiveAppNoResults => 'No apps found. Enter the full package name and press Enter.';
+
+  @override
+  String get skydiveAppListFailed => 'Could not load apps. Enter the full package name and press Enter.';
 
   @override
   String get skydiveTest => 'Connection test';

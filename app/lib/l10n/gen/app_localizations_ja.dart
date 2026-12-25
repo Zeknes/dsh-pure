@@ -28777,6 +28777,9 @@ class L10nJa extends L10n {
   String get skydiveOptions => '詳細設定';
 
   @override
+  String get skydiveAccessDisconnected => 'ユーザー補助はオンですが、サービスはまだ接続されていません';
+
+  @override
   String get skydiveContext => 'スマート画面アシスト';
 
   @override
@@ -28786,7 +28789,34 @@ class L10nJa extends L10n {
   String get skydiveInitialApp => 'バックグラウンド画面で最初に開くアプリ';
 
   @override
-  String get skydiveInitialAppHint => '例：com.android.settings';
+  String get skydiveInitialAppHint => 'アプリを検索またはパッケージ名を入力';
+
+  @override
+  String get skydivePickApp => 'アプリを選択';
+
+  @override
+  String get skydiveAppMissing => 'アプリが見つかりません。別のアプリを選んでください。';
+
+  @override
+  String get skydiveAppLaunchFailed => 'バックグラウンド画面で開けませんでした。別のアプリを選ぶか、メイン画面を使ってください。';
+
+  @override
+  String get skydiveFloatingPreview => 'フローティング表示';
+
+  @override
+  String get skydivePreview => 'バックグラウンド画面のプレビュー';
+
+  @override
+  String get skydivePreviewWaiting => '映像を待っています…';
+
+  @override
+  String get skydivePreviewFailed => 'プレビューを表示できません。バックグラウンドセッションは継続中です。';
+
+  @override
+  String get skydiveAppNoResults => '該当するアプリがありません。パッケージ名をすべて入力して Enter を押してください。';
+
+  @override
+  String get skydiveAppListFailed => '一覧を読み込めません。パッケージ名をすべて入力して Enter を押してください。';
 
   @override
   String get skydiveTest => '接続テスト';

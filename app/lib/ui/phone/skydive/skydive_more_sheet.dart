@@ -2,20 +2,17 @@ part of 'skydive_lab_page.dart';
 
 /// 高级选项: what is set once and forgotten, and what is only looked at when something is off.
 class _MoreSheet extends ConsumerWidget {
-  const _MoreSheet({required this.firstApp});
-
-  final TextEditingController firstApp;
+  const _MoreSheet();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(
       skydiveStateProvider.select(
-        (s) => (active: s.sessionActive, context: s.uiContext, mode: s.captureMode),
+        (s) => (active: s.sessionActive, context: s.uiContext),
       ),
     );
     final ctrl = ref.read(skydiveStateProvider.notifier);
     final l10n = context.l10n;
-    final text = Theme.of(context).textTheme;
     return SafeArea(
       top: false,
       child: ConstrainedBox(
@@ -40,28 +37,6 @@ class _MoreSheet extends ConsumerWidget {
                           value: s.context,
                           onChanged: s.active ? null : ctrl.setUiContext,
                         ),
-                        if (s.mode == SkydiveCaptureMode.backgroundVirtual)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Text(
-                                  l10n.skydiveInitialApp,
-                                  style: text.bodyLarge?.copyWith(fontSize: 15, height: 1.4),
-                                ),
-                                TextField(
-                                  controller: firstApp,
-                                  style: text.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurface),
-                                  decoration: _bareInput(
-                                    context,
-                                    l10n.skydiveInitialAppHint,
-                                    const EdgeInsets.symmetric(vertical: 4),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
                       ],
                     ),
                     const SheetGroup(children: [_ProbeRow()]),

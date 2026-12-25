@@ -31,6 +31,7 @@ import '../../theme/theme.dart';
 import '../dnd_mode_page.dart';
 import '../phone_widgets.dart';
 
+part 'skydive_background.dart';
 part 'skydive_feedback_card.dart';
 part 'skydive_more_sheet.dart';
 part 'skydive_screen_sketch.dart';
@@ -54,7 +55,7 @@ class SkydiveLabPage extends ConsumerStatefulWidget {
 class _SkydiveLabPageState extends ConsumerState<SkydiveLabPage> {
   final _task = TextEditingController();
   final _taskFocus = FocusNode();
-  final _firstApp = TextEditingController();
+  MapEntry<String, String>? _firstApp;
   final _followUp = TextEditingController();
   final _mainKey = GlobalKey();
   late final AppLifecycleListener _lifecycle;
@@ -78,7 +79,6 @@ class _SkydiveLabPageState extends ConsumerState<SkydiveLabPage> {
     _lifecycle.dispose();
     _task.dispose();
     _taskFocus.dispose();
-    _firstApp.dispose();
     _followUp.dispose();
     super.dispose();
   }
@@ -142,10 +142,23 @@ class _SkydiveLabPageState extends ConsumerState<SkydiveLabPage> {
     }
   }
 
+  Future<void> _pickFirstApp() async {
+    final selected = await showAppSheet<MapEntry<String, String>>(
+      context,
+      isScrollControlled: true,
+      builder: (_) => const _BackgroundAppSheet(),
+    );
+    if (mounted && selected != null) setState(() => _firstApp = selected);
+  }
+
   Future<void> _start() async {
     final s = ref.read(skydiveStateProvider);
     if (_task.text.trim().isEmpty && !s.voiceEnabled) return _taskFocus.requestFocus();
     _taskFocus.unfocus();
+    if (s.captureMode == SkydiveCaptureMode.backgroundVirtual && _firstApp == null) {
+      await _pickFirstApp();
+      if (!mounted || _firstApp == null) return;
+    }
     // Default voice is a preference, not permission to record when the page opens.
     if (s.voiceEnabled && !s.nativeStatus.micPermissionGranted) {
       await _toggleVoice(true);
@@ -155,7 +168,7 @@ class _SkydiveLabPageState extends ConsumerState<SkydiveLabPage> {
     await _ctrl.startSession(
       prompt: _task.text,
       initialPackage: ref.read(skydiveStateProvider).captureMode == SkydiveCaptureMode.backgroundVirtual
-          ? _firstApp.text
+          ? _firstApp?.key
           : null,
     );
   }
@@ -193,6 +206,7 @@ class _SkydiveLabPageState extends ConsumerState<SkydiveLabPage> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final active = ref.watch(skydiveStateProvider.select((s) => s.sessionActive));
+    if (!active) ref.watch(phoneSettingsObservingProvider);
     ref.listen(skydiveStateProvider.select((s) => s.loaded && s.credentials != null), (before, signedIn) {
       if (before == false && signedIn && ref.read(skydiveStateProvider).authNotice != null) {
         showBriefNotice(context, l10n.skydiveLoginOk);
@@ -209,6 +223,8 @@ class _SkydiveLabPageState extends ConsumerState<SkydiveLabPage> {
         onSignIn: _signIn,
         onPasteCallback: _pasteCallback,
         onPickMode: _pickMode,
+        firstApp: _firstApp?.value,
+        onPickFirstApp: _pickFirstApp,
         onVoice: _toggleVoice,
         onStart: _start,
         onStop: _stop,
@@ -218,7 +234,7 @@ class _SkydiveLabPageState extends ConsumerState<SkydiveLabPage> {
       _SettingsRows(
         onAccount: _manageAccount,
         onMore: () => unawaited(
-          showAppSheet<void>(context, isScrollControlled: true, builder: (_) => _MoreSheet(firstApp: _firstApp)),
+          showAppSheet<void>(context, isScrollControlled: true, builder: (_) => const _MoreSheet()),
         ),
       ),
     ];
@@ -264,8 +280,10 @@ class _SkydiveLabPageState extends ConsumerState<SkydiveLabPage> {
   }
 }
 
-String _sessionError(L10n l10n, String error) => switch (error) {
-  _ when error == 'forbidden' || error.startsWith('forbidden: ') => l10n.skydiveHintForbidden,
+String _sessionError(L10n l10n, String error) => switch (error.split(':').first) {
+  'appNotFound' => l10n.skydiveAppMissing,
+  'launchNotVisible' || 'launchDenied' || 'launchCancelled' => l10n.skydiveAppLaunchFailed,
+  'forbidden' => l10n.skydiveHintForbidden,
   'skydive_send_failed' => l10n.skydiveSendFailed,
   'skydive_stop_failed' => l10n.skydiveStopFailed,
   'skydive_handoff_failed' => l10n.skydiveHandoffFailed,
@@ -280,11 +298,10 @@ String _modeName(L10n l10n, SkydiveCaptureMode mode) => switch (mode) {
 };
 
 /// Whether the way in that [mode] needs is there.
-bool _modeReady(SkydiveCaptureMode mode, SkydiveNativeStatus native, PhoneBackgroundStatus background) =>
-    switch (mode) {
-      SkydiveCaptureMode.mainA11y => native.a11yConnected,
-      _ => native.ready ? native.privilegedReady : background.effectiveReady,
-    };
+bool _modeReady(SkydiveCaptureMode mode, SkydiveNativeStatus native, PhoneStatus phone) => switch (mode) {
+  SkydiveCaptureMode.mainA11y => phone.ready ? phone.a11y.serviceConnected : native.a11yConnected,
+  _ => phone.ready ? phone.background.effectiveReady : native.privilegedReady,
+};
 
 /// A few words giving way to others in the same place: the old are gone before the new are
 /// legible, so two sentences that share a beginning never blur into each other.
