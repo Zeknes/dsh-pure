@@ -236,4 +236,94 @@ void main() {
       expect(screen.verifyEvidence([quote]), ['  +⚠[2] 按钮 已发送']);
     }
   });
+
+  test('collected_summary persists across rounds and folds overflow into bounded archived_facts', () {
+    final screen = PhoneOperatorScreen('屏幕 s1 · App\n  [1] 列表');
+    final context = PhoneOperatorContext('汇总跨页数据', null, screen);
+
+    for (var i = 1; i <= 11; i++) {
+      context.record(
+        'collect → done',
+        PhoneOperatorScreen('屏幕 s${i + 1} · App\n  [1] 第 $i 页'),
+        data: '条目 $i：${'内容' * 45}',
+      );
+    }
+
+    final firstPayload = jsonDecode(context.takeModelInput()) as Map<String, Object?>;
+    expect((firstPayload['collected_data'] as List), hasLength(11));
+    final summary1 = (firstPayload['collected_summary'] as List).cast<String>();
+    expect(summary1.length, lessThanOrEqualTo(PhoneOperatorContext.maxCollectedSummaryEntries));
+    expect(summary1.fold<int>(0, (sum, item) => sum + item.length),
+        lessThanOrEqualTo(PhoneOperatorContext.maxCollectedSummaryTotalChars));
+    expect(summary1.last, contains('条目 11'));
+    final archived1 = firstPayload['archived_facts'] as String;
+    expect(archived1, isNotEmpty);
+    expect(archived1.length, lessThanOrEqualTo(PhoneOperatorContext.maxArchivedFactsChars));
+    expect(archived1, contains('条目 1'));
+
+    // Next round: raw collected_data is cleared, but collected_summary & archived_facts stay available.
+    final secondPayload = jsonDecode(context.takeModelInput()) as Map<String, Object?>;
+    expect(secondPayload.containsKey('collected_data'), isFalse);
+    expect(secondPayload['collected_summary'], summary1);
+    expect(secondPayload['archived_facts'], archived1);
+
+    // Withholding clears both raw collections and retained summaries.
+    context.withholdCollections();
+    final thirdPayload = jsonDecode(context.takeModelInput()) as Map<String, Object?>;
+    expect(thirdPayload.containsKey('collected_summary'), isFalse);
+    expect(thirdPayload.containsKey('archived_facts'), isFalse);
+  });
+
+  test('steps and warnings roll into bounded earlier_steps_summary while preserving prefix stability', () {
+    final initial = PhoneOperatorScreen('屏幕 s1 · App\n  [1] 首页');
+    final context = PhoneOperatorContext('完成长链路任务', '保持顺序', initial);
+    final first = context.takeModelInput();
+    final prefix = first.substring(0, first.indexOf('"steps"'));
+
+    for (var i = 1; i <= 24; i++) {
+      context.record('step-$i → done', PhoneOperatorScreen('屏幕 s${i + 1} · App\n  [1] 页面$i'));
+    }
+    for (var i = 1; i <= 10; i++) {
+      context.warnings.add('warn-$i');
+    }
+
+    final encoded = context.takeModelInput();
+    expect(encoded.substring(0, prefix.length), prefix);
+    final payload = jsonDecode(encoded) as Map<String, Object?>;
+    final steps = (payload['steps'] as List).cast<String>();
+    expect(steps, hasLength(PhoneOperatorContext.maxModelSteps));
+    expect(steps.first, 'step-9 → done');
+    expect(steps.last, 'step-24 → done');
+    final summary = payload['earlier_steps_summary'] as String;
+    expect(summary.length, lessThanOrEqualTo(PhoneOperatorContext.maxEarlierStepsSummaryChars));
+    expect(summary, contains('较早 8 步摘要'));
+    expect(summary, contains('step-1 → done'));
+    expect(summary, contains('step-8 → done'));
+    expect(summary, contains('2 条计划调整提示'));
+    final warnings = (payload['warnings'] as List).cast<String>();
+    expect(warnings, hasLength(PhoneOperatorContext.maxModelWarnings));
+    expect(warnings.first, 'warn-3');
+    expect(warnings.last, 'warn-10');
+  });
+
+  test('stall_warning and failed_attempts stay bounded and clear on reset or sourceReadDenied', () {
+    final screen = PhoneOperatorScreen('屏幕 s1 · App\n  [1] 首页');
+    final context = PhoneOperatorContext('提交表单', null, screen);
+    context.setStallWarning('当前路径已停滞，请换路');
+    for (var i = 1; i <= 8; i++) {
+      context.recordFailedAttempt('tap "按钮$i" → notFound');
+    }
+
+    final payload = jsonDecode(context.takeModelInput()) as Map<String, Object?>;
+    expect(payload['stall_warning'], '当前路径已停滞，请换路');
+    final attempts = (payload['failed_attempts'] as List).cast<String>();
+    expect(attempts, hasLength(PhoneOperatorContext.maxFailedAttempts));
+    expect(attempts.first, contains('按钮3'));
+    expect(attempts.last, contains('按钮8'));
+
+    context.replaceCurrent(PhoneOperatorScreen('屏幕 s2 · 受限'), sourceReadDenied: true);
+    final sanitized = jsonDecode(context.takeModelInput()) as Map<String, Object?>;
+    expect(sanitized.containsKey('stall_warning'), isFalse);
+    expect(sanitized.containsKey('failed_attempts'), isFalse);
+  });
 }

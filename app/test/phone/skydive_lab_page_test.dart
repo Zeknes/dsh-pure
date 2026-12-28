@@ -87,6 +87,10 @@ class _LabFakeChannel extends SkydiveChannel {
   int audioClearCalls = 0;
   int openOverlaySettingsCalls = 0;
   int stopCalls = 0;
+  int anchorCalls = 0;
+  final List<String?> refreshReasons = [];
+  final List<String> switchedGoals = [];
+  SkydiveTaskLedger? nextLedger;
   final instructions = <String>[];
   Completer<bool>? nextSend;
 
@@ -130,6 +134,7 @@ class _LabFakeChannel extends SkydiveChannel {
     bool once = false,
     int? maxDurationSec,
     String? initialPackage,
+    String? systemPrompt,
     bool uiContext = true,
     bool voiceEnabled = false,
     bool voicePlayback = true,
@@ -141,6 +146,7 @@ class _LabFakeChannel extends SkydiveChannel {
     starts.add({
       'prompt': prompt,
       'initialPackage': initialPackage,
+      'systemPrompt': systemPrompt,
       'captureMode': captureMode.wire,
       'speed': speed.wire,
       'reasoning': reasoning.wire,
@@ -215,6 +221,27 @@ class _LabFakeChannel extends SkydiveChannel {
     stopCalls++;
     return true;
   }
+
+  @override
+  Future<SkydiveAnchorResult> skydiveAnchorTask() async {
+    anchorCalls++;
+    return const SkydiveAnchorResult(sent: true, anchor: '已提醒目标');
+  }
+
+  @override
+  Future<SkydiveRefreshResult> skydiveRefreshSession({String? reason}) async {
+    refreshReasons.add(reason);
+    return const SkydiveRefreshResult(ok: true, handoff: '已刷新');
+  }
+
+  @override
+  Future<SkydiveSetGoalResult> skydiveSetTaskGoal(String goal) async {
+    switchedGoals.add(goal);
+    return SkydiveSetGoalResult(ok: true, goal: goal);
+  }
+
+  @override
+  Future<SkydiveTaskLedger?> skydiveGetTaskLedger() async => nextLedger;
 }
 
 Future<void> _pumpLab(
@@ -1123,5 +1150,76 @@ void main() {
     await pass();
     expect(find.text('连接正常'), findsOneWidget);
     expect(find.textContaining('sd_probe_1'), findsOneWidget);
+  });
+
+  testWidgets('more sheet edits custom system prompt and exposes live task ledger and quick controls', (tester) async {
+    final events = StreamController<SkydiveEvent>.broadcast();
+    addTearDown(events.close);
+    final channel = _LabFakeChannel(events.stream)
+      ..nextLedger = const SkydiveTaskLedger(
+        goal: '打开设置查看电池',
+        phase: 'inspect_battery',
+        constraints: ['只看不改'],
+        milestones: ['已进入设置'],
+        keyFacts: ['电量 90%'],
+        failedApproaches: ['搜索入口无效'],
+        archivedSummary: '已完成导航',
+        stepCount: 5,
+        stallCount: 0,
+        rolloverCount: 1,
+      );
+
+    await _pumpLab(
+      tester,
+      channel: channel,
+      voice: _LabFakeVoiceBridge(VoicePermission.granted),
+      creds: const SkydiveCredentials(accessToken: 'tok_lab', accountId: 'acct_lab', expiresAt: 9999999999),
+    );
+
+    // 1) Configure custom systemPrompt while idle.
+    await _openMore(tester);
+    await tester.tap(find.byKey(const ValueKey('skydive-system-prompt-row')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('skydive-system-prompt-input')), '每次点击前先核对标题');
+    await tester.tap(find.byKey(const ValueKey('skydive-system-prompt-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('每次点击前先核对标题'), findsOneWidget);
+
+    Navigator.of(tester.element(find.byKey(const ValueKey('skydive-system-prompt-row')))).pop();
+    await tester.pumpAndSettle();
+
+    // 2) Starting a session forwards the saved custom systemPrompt.
+    await tester.tap(find.text('打开设置查看电池'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('skydive-start-button')));
+    await settlePhone(tester);
+    expect(channel.starts.single['systemPrompt'], '每次点击前先核对标题');
+
+    // 3) Live session quick controls in _MoreSheet: ledger, anchor, refresh, switch goal.
+    await _openMore(tester);
+    await tester.tap(find.byKey(const ValueKey('skydive-ledger-row')));
+    await tester.pumpAndSettle();
+    expect(find.text('打开设置查看电池'), findsWidgets);
+    expect(find.text('inspect_battery'), findsOneWidget);
+    expect(find.textContaining('已进入设置'), findsOneWidget);
+    expect(find.textContaining('电量 90%'), findsOneWidget);
+    expect(find.textContaining('搜索入口无效'), findsOneWidget);
+    Navigator.of(tester.element(find.byKey(const ValueKey('skydive-ledger-refresh')))).pop();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('skydive-anchor-row')));
+    await tester.pumpAndSettle();
+    expect(channel.anchorCalls, 1);
+
+    await tester.tap(find.byKey(const ValueKey('skydive-refresh-context-row')));
+    await tester.pumpAndSettle();
+    expect(channel.refreshReasons, ['manual']);
+
+    await tester.tap(find.byKey(const ValueKey('skydive-switch-goal-row')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('skydive-switch-goal-input')), '改为检查系统更新');
+    await tester.tap(find.byKey(const ValueKey('skydive-switch-goal-apply')));
+    await tester.pumpAndSettle();
+    expect(channel.switchedGoals, ['改为检查系统更新']);
   });
 }

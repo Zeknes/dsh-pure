@@ -112,6 +112,7 @@ class SkydiveState {
     this.speed = SkydiveSpeed.standard,
     this.reasoning = SkydiveReasoning.low,
     this.uiContext = true,
+    this.systemPrompt,
     this.drawingEnabled = true,
     this.pointerEnabled = true,
     this.pointerGlides = true,
@@ -152,6 +153,7 @@ class SkydiveState {
   final SkydiveSpeed speed;
   final SkydiveReasoning reasoning;
   final bool uiContext;
+  final String? systemPrompt;
   final bool drawingEnabled;
   final bool pointerEnabled;
 
@@ -195,6 +197,7 @@ class SkydiveState {
     SkydiveSpeed? speed,
     SkydiveReasoning? reasoning,
     bool? uiContext,
+    Object? systemPrompt = _sentinel,
     bool? drawingEnabled,
     bool? pointerEnabled,
     bool? pointerGlides,
@@ -233,6 +236,7 @@ class SkydiveState {
     speed: speed ?? this.speed,
     reasoning: reasoning ?? this.reasoning,
     uiContext: uiContext ?? this.uiContext,
+    systemPrompt: identical(systemPrompt, _sentinel) ? this.systemPrompt : systemPrompt as String?,
     drawingEnabled: drawingEnabled ?? this.drawingEnabled,
     pointerEnabled: pointerEnabled ?? this.pointerEnabled,
     pointerGlides: pointerGlides ?? this.pointerGlides,
@@ -273,6 +277,7 @@ class SkydiveController extends Notifier<SkydiveState> {
   static const _prefSpeed = 'skydive_speed_v1';
   static const _prefReasoning = 'skydive_reasoning_v1';
   static const _prefUiContext = 'skydive_ui_context_v1';
+  static const _prefSystemPrompt = 'skydive_system_prompt_v1';
   static const _prefDrawingEnabled = 'skydive_drawing_enabled_v1';
   static const _prefPointerEnabled = 'skydive_pointer_enabled_v1';
   static const _prefPointerGlides = 'skydive_pointer_glides_v1';
@@ -315,6 +320,7 @@ class SkydiveController extends Notifier<SkydiveState> {
     var speed = SkydiveSpeed.standard;
     var reasoning = SkydiveReasoning.low;
     var uiContext = true;
+    String? systemPrompt;
     var drawingEnabled = true;
     var pointerEnabled = true;
     var pointerGlides = true;
@@ -330,6 +336,8 @@ class SkydiveController extends Notifier<SkydiveState> {
       speed = SkydiveSpeed.parse(prefs.getString(_prefSpeed));
       reasoning = SkydiveReasoning.parse(prefs.getString(_prefReasoning));
       uiContext = prefs.getBool(_prefUiContext) ?? true;
+      final savedPrompt = prefs.getString(_prefSystemPrompt)?.trim();
+      systemPrompt = (savedPrompt != null && savedPrompt.isNotEmpty) ? savedPrompt : null;
       drawingEnabled = prefs.getBool(_prefDrawingEnabled) ?? true;
       pointerEnabled = prefs.getBool(_prefPointerEnabled) ?? true;
       pointerGlides = prefs.getBool(_prefPointerGlides) ?? true;
@@ -356,6 +364,7 @@ class SkydiveController extends Notifier<SkydiveState> {
       speed: speed,
       reasoning: reasoning,
       uiContext: uiContext,
+      systemPrompt: systemPrompt,
       drawingEnabled: drawingEnabled,
       pointerEnabled: pointerEnabled,
       pointerGlides: pointerGlides,
@@ -680,6 +689,18 @@ class SkydiveController extends Notifier<SkydiveState> {
     await _savePref((prefs) => prefs.setBool(_prefUiContext, enabled));
   }
 
+  Future<void> setSystemPrompt(String? prompt) async {
+    if (state.sessionActive || _startingSession) return;
+    final trimmed = prompt?.trim();
+    final normalized = (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+    state = state.copyWith(systemPrompt: normalized);
+    await _savePref(
+      (prefs) => normalized == null
+          ? prefs.remove(_prefSystemPrompt)
+          : prefs.setString(_prefSystemPrompt, normalized),
+    );
+  }
+
   Future<void> setDrawingEnabled(bool enabled) async {
     if (state.sessionActive || _startingSession) return;
     state = state.copyWith(drawingEnabled: enabled);
@@ -945,6 +966,7 @@ class SkydiveController extends Notifier<SkydiveState> {
         once: once,
         maxDurationSec: maxDurationSec ?? 0,
         initialPackage: initialPackage,
+        systemPrompt: state.systemPrompt,
         uiContext: state.uiContext,
         voiceEnabled: voiceLive,
         voicePlayback: state.voicePlayback,
@@ -1053,6 +1075,19 @@ class SkydiveController extends Notifier<SkydiveState> {
     }
     return ok;
   }
+
+  Future<SkydiveAnchorResult> anchorTask() => _channel.skydiveAnchorTask();
+
+  Future<SkydiveRefreshResult> refreshSession({String? reason}) =>
+      _channel.skydiveRefreshSession(reason: reason);
+
+  Future<SkydiveSetGoalResult> setTaskGoal(String goal) async {
+    final trimmed = goal.trim();
+    if (trimmed.isEmpty) return const SkydiveSetGoalResult(ok: false);
+    return _channel.skydiveSetTaskGoal(trimmed);
+  }
+
+  Future<SkydiveTaskLedger?> getTaskLedger() => _channel.skydiveGetTaskLedger();
 
   void clearActionLog() {
     state = state.copyWith(

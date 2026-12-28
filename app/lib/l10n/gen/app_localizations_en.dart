@@ -30187,6 +30187,116 @@ class L10nEn extends L10n {
   String get skydiveClearActions => 'Clear';
 
   @override
+  String get skydiveSystemPrompt => 'Custom system prompt';
+
+  @override
+  String get skydiveSystemPromptHint => 'Leave blank to use the default prompt on new sessions';
+
+  @override
+  String get skydiveSystemPromptPlaceholder => 'Enter a custom system prompt for Skydive…';
+
+  @override
+  String get skydiveSystemPromptReset => 'Reset default';
+
+  @override
+  String get skydiveSystemPromptSaved => 'Custom system prompt saved';
+
+  @override
+  String get skydiveSystemPromptCleared => 'Reset to default system prompt';
+
+  @override
+  String get skydiveTaskControls => 'Task controls';
+
+  @override
+  String get skydiveActiveOnly => 'Available while a session is running';
+
+  @override
+  String get skydiveViewLedger => 'View task goal & ledger';
+
+  @override
+  String get skydiveViewLedgerHint => 'Inspect current goal, milestones, key facts and failed paths';
+
+  @override
+  String get skydiveAnchorTask => 'Remind task goal (anchor)';
+
+  @override
+  String get skydiveAnchorTaskHint => 'Re-inject the current goal and constraints into the live session';
+
+  @override
+  String get skydiveAnchorSent => 'Task goal reminder sent';
+
+  @override
+  String get skydiveAnchorFailed => 'Could not send task goal reminder';
+
+  @override
+  String get skydiveRefreshContext => 'Refresh context losslessly';
+
+  @override
+  String get skydiveRefreshContextHint => 'Rebuild the session with the task ledger to clear stale context';
+
+  @override
+  String get skydiveRefreshSent => 'Context refresh triggered';
+
+  @override
+  String get skydiveRefreshFailed => 'Could not refresh session context';
+
+  @override
+  String get skydiveSwitchGoal => 'Switch task goal';
+
+  @override
+  String get skydiveSwitchGoalHint => 'Update the active session to a new task goal';
+
+  @override
+  String get skydiveSwitchGoalPlaceholder => 'Enter the new task goal…';
+
+  @override
+  String get skydiveSwitchGoalEmpty => 'Enter a new task goal first.';
+
+  @override
+  String get skydiveSwitchGoalApply => 'Apply goal';
+
+  @override
+  String get skydiveSwitchGoalSaved => 'Task goal updated';
+
+  @override
+  String get skydiveSwitchGoalFailed => 'Could not update task goal. Check that the session is active.';
+
+  @override
+  String get skydiveLedgerTitle => 'Task goal & ledger';
+
+  @override
+  String get skydiveLedgerEmpty => 'No task ledger recorded yet';
+
+  @override
+  String get skydiveLedgerUnsupported => 'Not supported by the current native channel';
+
+  @override
+  String get skydiveLedgerGoal => 'Goal';
+
+  @override
+  String get skydiveLedgerPhase => 'Phase';
+
+  @override
+  String skydiveLedgerStats(int steps, int stalls, int rollovers) {
+    return 'Steps $steps · Stalls $stalls · Rollovers $rollovers';
+  }
+
+  @override
+  String get skydiveLedgerConstraints => 'Constraints';
+
+  @override
+  String get skydiveLedgerMilestones => 'Milestones';
+
+  @override
+  String get skydiveLedgerKeyFacts => 'Key facts';
+
+  @override
+  String get skydiveLedgerFailed => 'Failed approaches';
+
+  @override
+  String get skydiveLedgerArchived => 'Archived summary';
+
+  @override
   String get slimTitle => 'Simple mode';
 
   @override

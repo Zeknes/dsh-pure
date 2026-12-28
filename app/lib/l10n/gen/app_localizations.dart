@@ -52622,6 +52622,222 @@ abstract class L10n {
   /// **'清空'**
   String get skydiveClearActions;
 
+  /// No description provided for @skydiveSystemPrompt.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义系统提示词'**
+  String get skydiveSystemPrompt;
+
+  /// No description provided for @skydiveSystemPromptHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'留空使用默认提示词，新建会话时生效'**
+  String get skydiveSystemPromptHint;
+
+  /// No description provided for @skydiveSystemPromptPlaceholder.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入给 Skydive 的自定义系统提示词…'**
+  String get skydiveSystemPromptPlaceholder;
+
+  /// No description provided for @skydiveSystemPromptReset.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复默认'**
+  String get skydiveSystemPromptReset;
+
+  /// No description provided for @skydiveSystemPromptSaved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存自定义提示词'**
+  String get skydiveSystemPromptSaved;
+
+  /// No description provided for @skydiveSystemPromptCleared.
+  ///
+  /// In zh, this message translates to:
+  /// **'已恢复默认提示词'**
+  String get skydiveSystemPromptCleared;
+
+  /// No description provided for @skydiveTaskControls.
+  ///
+  /// In zh, this message translates to:
+  /// **'任务控制'**
+  String get skydiveTaskControls;
+
+  /// No description provided for @skydiveActiveOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'会话进行中可用'**
+  String get skydiveActiveOnly;
+
+  /// No description provided for @skydiveViewLedger.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看任务目标/账本'**
+  String get skydiveViewLedger;
+
+  /// No description provided for @skydiveViewLedgerHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看当前目标、里程碑、关键事实与避坑记录'**
+  String get skydiveViewLedgerHint;
+
+  /// No description provided for @skydiveAnchorTask.
+  ///
+  /// In zh, this message translates to:
+  /// **'立即提醒目标（锚定）'**
+  String get skydiveAnchorTask;
+
+  /// No description provided for @skydiveAnchorTaskHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'向当前会话重新注入任务目标与约束'**
+  String get skydiveAnchorTaskHint;
+
+  /// No description provided for @skydiveAnchorSent.
+  ///
+  /// In zh, this message translates to:
+  /// **'已发送目标锚定提醒'**
+  String get skydiveAnchorSent;
+
+  /// No description provided for @skydiveAnchorFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前无法发送目标提醒'**
+  String get skydiveAnchorFailed;
+
+  /// No description provided for @skydiveRefreshContext.
+  ///
+  /// In zh, this message translates to:
+  /// **'无损刷新上下文'**
+  String get skydiveRefreshContext;
+
+  /// No description provided for @skydiveRefreshContextHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'携带任务账本重建会话，清理冗长上下文'**
+  String get skydiveRefreshContextHint;
+
+  /// No description provided for @skydiveRefreshSent.
+  ///
+  /// In zh, this message translates to:
+  /// **'已触发无损刷新上下文'**
+  String get skydiveRefreshSent;
+
+  /// No description provided for @skydiveRefreshFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前无法刷新上下文'**
+  String get skydiveRefreshFailed;
+
+  /// No description provided for @skydiveSwitchGoal.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换新目标'**
+  String get skydiveSwitchGoal;
+
+  /// No description provided for @skydiveSwitchGoalHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'更新当前运行中会话的任务目标'**
+  String get skydiveSwitchGoalHint;
+
+  /// No description provided for @skydiveSwitchGoalPlaceholder.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入新的任务目标…'**
+  String get skydiveSwitchGoalPlaceholder;
+
+  /// No description provided for @skydiveSwitchGoalEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先输入新的任务目标'**
+  String get skydiveSwitchGoalEmpty;
+
+  /// No description provided for @skydiveSwitchGoalApply.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认切换'**
+  String get skydiveSwitchGoalApply;
+
+  /// No description provided for @skydiveSwitchGoalSaved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已切换新目标'**
+  String get skydiveSwitchGoalSaved;
+
+  /// No description provided for @skydiveSwitchGoalFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'未能切换目标，请确认会话仍在运行'**
+  String get skydiveSwitchGoalFailed;
+
+  /// No description provided for @skydiveLedgerTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'任务目标与账本'**
+  String get skydiveLedgerTitle;
+
+  /// No description provided for @skydiveLedgerEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前暂无任务账本记录'**
+  String get skydiveLedgerEmpty;
+
+  /// No description provided for @skydiveLedgerUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前设备原生通道暂不支持此能力'**
+  String get skydiveLedgerUnsupported;
+
+  /// No description provided for @skydiveLedgerGoal.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前目标'**
+  String get skydiveLedgerGoal;
+
+  /// No description provided for @skydiveLedgerPhase.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前阶段'**
+  String get skydiveLedgerPhase;
+
+  /// No description provided for @skydiveLedgerStats.
+  ///
+  /// In zh, this message translates to:
+  /// **'步数 {steps} · 停滞 {stalls} · 切换 {rollovers}'**
+  String skydiveLedgerStats(int steps, int stalls, int rollovers);
+
+  /// No description provided for @skydiveLedgerConstraints.
+  ///
+  /// In zh, this message translates to:
+  /// **'约束条件'**
+  String get skydiveLedgerConstraints;
+
+  /// No description provided for @skydiveLedgerMilestones.
+  ///
+  /// In zh, this message translates to:
+  /// **'阶段里程碑'**
+  String get skydiveLedgerMilestones;
+
+  /// No description provided for @skydiveLedgerKeyFacts.
+  ///
+  /// In zh, this message translates to:
+  /// **'关键事实'**
+  String get skydiveLedgerKeyFacts;
+
+  /// No description provided for @skydiveLedgerFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'已失败/避坑路径'**
+  String get skydiveLedgerFailed;
+
+  /// No description provided for @skydiveLedgerArchived.
+  ///
+  /// In zh, this message translates to:
+  /// **'归档摘要'**
+  String get skydiveLedgerArchived;
+
   /// No description provided for @slimTitle.
   ///
   /// In zh, this message translates to:

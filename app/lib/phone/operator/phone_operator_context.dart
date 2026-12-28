@@ -18,6 +18,8 @@ const phoneOperatorRules =
     '完成时单独一行 {"done":true,"evidence":["当前屏幕能证明目标达成的元素行原文片段"]}。'
     '预拟完整行仅首编号不确定时，可用 evidence_rows 代替 evidence；沿用首尾空白规则，只忽略行首方括号内数字，'
     '其余字符不变且须唯一匹配当前一整行。'
+    '跨页采集要点持续保留在 collected_summary（与 archived_facts），较早步骤见 earlier_steps_summary；'
+    '出现 stall_warning 时参考 failed_attempts 换路，禁止重复失效动作。'
     '无法继续时用 {"handoff":"原因"}。';
 
 /// Only the native screen body belongs here. Tool status and model text are separate.
@@ -196,6 +198,16 @@ class PhoneOperatorContext {
     this.previousStepsTruncated = false,
   }) : _screens = [initial];
 
+  static const maxModelSteps = 16;
+  static const maxEarlierStepsSummaryChars = 800;
+  static const maxModelWarnings = 8;
+  static const maxCollectedSummaryEntries = 8;
+  static const maxCollectedFactChars = 180;
+  static const maxCollectedSummaryTotalChars = 1200;
+  static const maxArchivedFactsChars = 600;
+  static const maxFailedAttempts = 6;
+  static const maxFailedAttemptChars = 160;
+
   final String goal;
   final String? hint;
   final List<String> previousCompletedSteps;
@@ -208,9 +220,17 @@ class PhoneOperatorContext {
   final List<String> _receipts = [];
   final List<String> collected = [];
   final List<String> _pendingData = [];
+  final List<String> _collectedSummary = [];
+  String _archivedFacts = '';
+  String? _stallWarning;
+  final List<String> _failedAttempts = [];
   final List<PhoneOperatorScreen> _screens;
 
   PhoneOperatorScreen get current => _screens.last;
+  List<String> get collectedSummary => List.unmodifiable(_collectedSummary);
+  String get archivedFacts => _archivedFacts;
+  String? get stallWarning => _stallWarning;
+  List<String> get failedAttempts => List.unmodifiable(_failedAttempts);
 
   void replaceCurrent(PhoneOperatorScreen screen, {bool sourceReadDenied = false, bool withholdCollected = false}) {
     if (sourceReadDenied) {
@@ -219,6 +239,7 @@ class PhoneOperatorContext {
       _screens
         ..clear()
         ..add(screen);
+      clearStallState();
     } else {
       _screens.last = screen;
     }
@@ -228,6 +249,28 @@ class PhoneOperatorContext {
   void withholdCollections() {
     collected.clear();
     _pendingData.clear();
+    _collectedSummary.clear();
+    _archivedFacts = '';
+  }
+
+  void setStallWarning(String? warning) {
+    final trimmed = warning?.trim();
+    _stallWarning = (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+  }
+
+  void recordFailedAttempt(String attempt) {
+    final compact = _clipText(_collapseSpaces(attempt), maxFailedAttemptChars);
+    if (compact.isEmpty) return;
+    if (_failedAttempts.isNotEmpty && _failedAttempts.last == compact) return;
+    _failedAttempts.add(compact);
+    if (_failedAttempts.length > maxFailedAttempts) {
+      _failedAttempts.removeAt(0);
+    }
+  }
+
+  void clearStallState() {
+    _stallWarning = null;
+    _failedAttempts.clear();
   }
 
   void record(
@@ -245,6 +288,7 @@ class PhoneOperatorContext {
     } else if (data != null && data.isNotEmpty) {
       collected.add(data);
       _pendingData.add(data);
+      _addCollectedSummary(data);
     }
     _receipts.add(receipt ?? summary);
     steps.add(summary.replaceAll(RegExp(r'[\r\n]+'), ' '));
@@ -253,19 +297,136 @@ class PhoneOperatorContext {
     _screens.add(screen);
   }
 
-  /// Send every collection from the preceding round once, outside the screen history.
+  void _addCollectedSummary(String raw) {
+    final lines = const LineSplitter()
+        .convert(raw)
+        .map(_collapseSpaces)
+        .where((line) => line.isNotEmpty)
+        .toList();
+    if (lines.isEmpty) return;
+    final fact = _clipText(lines.join(' | '), maxCollectedFactChars);
+    if (_collectedSummary.isEmpty || _collectedSummary.last != fact) {
+      _collectedSummary.add(fact);
+    }
+    while (_collectedSummary.length > maxCollectedSummaryEntries ||
+        (_collectedSummary.length > 1 && _totalLength(_collectedSummary) > maxCollectedSummaryTotalChars)) {
+      _archiveFact(_collectedSummary.removeAt(0));
+    }
+  }
+
+  void _archiveFact(String fact) {
+    if (fact.isEmpty) return;
+    _archivedFacts = _archivedFacts.isEmpty ? fact : '$_archivedFacts; $fact';
+    if (_archivedFacts.length > maxArchivedFactsChars) {
+      _archivedFacts = _clipHeadTail(_archivedFacts, maxArchivedFactsChars);
+    }
+  }
+
+  String? _buildEarlierStepsSummary(List<String> earlier, int foldedWarnings) {
+    if (earlier.isEmpty && foldedWarnings <= 0) return null;
+    final parts = <String>[];
+    if (earlier.isNotEmpty) {
+      // l10n:keep phone model protocol
+      final header = '较早 ${earlier.length} 步摘要：';
+      final bodyBudget = maxEarlierStepsSummaryChars - header.length - (foldedWarnings > 0 ? 28 : 0);
+      final body = _foldList(earlier, bodyBudget > 80 ? bodyBudget : 80);
+      parts.add('$header$body');
+    }
+    if (foldedWarnings > 0) {
+      // l10n:keep phone model protocol
+      parts.add('另折叠较早 $foldedWarnings 条计划调整提示');
+    }
+    return _clipHeadTail(parts.join('；'), maxEarlierStepsSummaryChars);
+  }
+
+  static String _foldList(List<String> items, int maxChars) {
+    final joined = items.join(' → ');
+    if (joined.length <= maxChars) return joined;
+    if (items.length <= 2) return _clipHeadTail(joined, maxChars);
+    final head = <String>[];
+    final tail = <String>[];
+    var left = 0;
+    var right = items.length - 1;
+    var used = 12; // Reserve space for middle ellipsis marker.
+    while (left <= right) {
+      final h = _clipText(items[left], 80);
+      if (head.isEmpty || used + h.length + 3 <= maxChars) {
+        head.add(h);
+        used += h.length + 3;
+        left++;
+      } else {
+        break;
+      }
+      if (left <= right) {
+        final t = _clipText(items[right], 80);
+        if (tail.isEmpty || used + t.length + 3 <= maxChars) {
+          tail.insert(0, t);
+          used += t.length + 3;
+          right--;
+        } else {
+          break;
+        }
+      }
+    }
+    final omitted = right - left + 1;
+    final mid = omitted > 0 ? ' …(略$omitted步)… ' : ' → ';
+    return _clipHeadTail('${head.join(' → ')}$mid${tail.join(' → ')}', maxChars);
+  }
+
+  static int _totalLength(List<String> items) {
+    var sum = 0;
+    for (final item in items) {
+      sum += item.length;
+    }
+    return sum;
+  }
+
+  static String _collapseSpaces(String input) => input.trim().replaceAll(RegExp(r'\s+'), ' ');
+
+  static String _clipText(String text, int maxChars) {
+    if (text.length <= maxChars) return text;
+    return '${text.substring(0, maxChars - 1)}…';
+  }
+
+  static String _clipHeadTail(String text, int maxChars) {
+    if (text.length <= maxChars) return text;
+    const sep = ' … ';
+    final keep = maxChars - sep.length;
+    if (keep <= 2) return _clipText(text, maxChars);
+    final headLen = keep ~/ 2;
+    final tailLen = keep - headLen;
+    return '${text.substring(0, headLen)}$sep${text.substring(text.length - tailLen)}';
+  }
+
+  /// Send every collection from the preceding round once, outside the screen history,
+  /// while retaining bounded cross-round summaries, folded older steps, and soft stall hints.
   String takeModelInput({String? openingApp}) {
     final data = List<String>.of(_pendingData);
     _pendingData.clear();
+
+    final foldedStepsCount = steps.length > maxModelSteps ? steps.length - maxModelSteps : 0;
+    final visibleSteps = foldedStepsCount > 0 ? steps.sublist(foldedStepsCount) : steps;
+    final foldedWarningsCount = warnings.length > maxModelWarnings ? warnings.length - maxModelWarnings : 0;
+    final visibleWarnings = foldedWarningsCount > 0 ? warnings.sublist(foldedWarningsCount) : warnings;
+    final earlierSummary = _buildEarlierStepsSummary(
+      foldedStepsCount > 0 ? steps.sublist(0, foldedStepsCount) : const [],
+      foldedWarningsCount,
+    );
+
     return jsonEncode({
       'goal': goal,
       if (hint != null && hint!.isNotEmpty) 'hint': hint,
       if (openingApp != null) 'opening_app': {'package': openingApp, 'screens_before_open': true},
       if (previousCompletedSteps.isNotEmpty) 'previous_completed_steps': previousCompletedSteps,
       if (previousStepsTruncated) 'previous_steps_truncated': true,
-      'steps': steps,
-      if (warnings.isNotEmpty) 'warnings': warnings,
+      'steps': visibleSteps,
+      'earlier_steps_summary': ?earlierSummary,
+      if (visibleWarnings.isNotEmpty) 'warnings': visibleWarnings,
+      'stall_warning': ?_stallWarning,
+      if (_failedAttempts.isNotEmpty) 'failed_attempts': List<String>.of(_failedAttempts),
       'screens': [for (final screen in _screens) screen.text],
+      if (_collectedSummary.isNotEmpty) 'collected_summary': List<String>.of(_collectedSummary),
+      if (_archivedFacts.isNotEmpty) 'archived_facts': _archivedFacts,
       if (data.isNotEmpty) 'collected_data': data,
     });
   }

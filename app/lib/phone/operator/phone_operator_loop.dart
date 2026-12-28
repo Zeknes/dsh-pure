@@ -189,11 +189,20 @@ Future<PhoneOperatorResult> runPhoneOperator({
   );
   final seen = {initialScreen.identity};
   var repeatedScreens = 0;
-  bool revisitedThreeTimes(PhoneOperatorScreen before, PhoneOperatorScreen observed) {
-    if (identical(before, observed)) return false;
-    final repeated = !seen.add(observed.identity);
-    repeatedScreens = repeated ? repeatedScreens + 1 : 0;
-    return false;
+  var consecutiveFailures = 0;
+  void syncStallWarning() {
+    if (repeatedScreens >= 3 || consecutiveFailures >= 2) {
+      final causes = <String>[
+        if (repeatedScreens >= 3) '画面已连续重复/停留 $repeatedScreens 次',
+        if (consecutiveFailures >= 2) '已连续失败 $consecutiveFailures 次',
+      ].join('，');
+      // l10n:keep model protocol
+      context.setStallWarning(
+        '当前路径已停滞/失败（$causes），禁止重复同一动作；请先核对当前画面与 failed_attempts，改用其他方式推进。',
+      );
+    } else {
+      context.setStallWarning(null);
+    }
   }
 
   var verificationPending = false;
@@ -201,8 +210,6 @@ Future<PhoneOperatorResult> runPhoneOperator({
   (String, String)? pendingApp;
   PhoneOperatorOpenRecovery? unverifiedOpen;
   var reusedOpen = false;
-  String? previousFailure;
-  var consecutiveFailures = 0;
   String? openStopNotice;
   PhoneOperatorResult handoff(String reason) => PhoneOperatorResult._(false, reason, const [], context);
   // l10n:keep-begin model handoff reasons
@@ -274,7 +281,14 @@ Future<PhoneOperatorResult> runPhoneOperator({
                   if (confirmed) {
                     context.confirmedActions.add('open');
                     // A canvas OPEN and its required image capture form one post-open observation.
-                    repeatedScreens = !seen.add(result.screen.identity) && !result.replanAfterOpen ? 1 : 0;
+                    final repeated = !seen.add(result.screen.identity) && !result.replanAfterOpen;
+                    repeatedScreens = repeated ? repeatedScreens + 1 : 0;
+                    if (!repeated) {
+                      consecutiveFailures = 0;
+                      context.clearStallState();
+                    } else {
+                      syncStallWarning();
+                    }
                   }
                 }, onUnverifiedOpen: (recovery) {
                   unverifiedOpen = recovery;
@@ -361,8 +375,13 @@ Future<PhoneOperatorResult> runPhoneOperator({
                   if (conditions.any((condition) =>
                       condition != null && jsonEncode(_ordered(condition, exactScreen: true)) == pendingCondition)) {
                     verificationPending = false;
-                    previousFailure = null;
                     consecutiveFailures = 0;
+                    if (!identical(before, result.screen) && seen.add(result.screen.identity)) {
+                      repeatedScreens = 0;
+                      context.clearStallState();
+                    } else {
+                      syncStallWarning();
+                    }
                   }
                 }
                 // The next decision must see this observation. Discard writes buffered before it.
@@ -373,21 +392,41 @@ Future<PhoneOperatorResult> runPhoneOperator({
                 case PhoneOperatorOutcome.notFound:
                 case PhoneOperatorOutcome.ambiguous:
                 case PhoneOperatorOutcome.timeout:
-                  final failure =
-                      result.expectationKey ??
-                      jsonEncode([
-                        if (!_hasLiteralReadCondition(step)) before.identity,
-                        _ordered({
-                          for (final entry in step.json.entries)
-                            if (entry.key != 'optional' && entry.key != 'timeout_ms') entry.key: entry.value,
-                        }),
-                      ]);
-                  consecutiveFailures = failure == previousFailure ? consecutiveFailures + 1 : 1;
-                  previousFailure = failure;
-                  // Two fresh plans may recover this same step on this same screen.
-                                  case PhoneOperatorOutcome.done:
-                  previousFailure = null;
+                  consecutiveFailures++;
+                  if (!result.sourceReadDenied) {
+                    context.recordFailedAttempt(summary);
+                  }
+                  if (step.action != 'read' && step.action != 'wait') {
+                    final progressed =
+                        !identical(before, result.screen) &&
+                        before.identity != result.screen.identity &&
+                        seen.add(result.screen.identity);
+                    repeatedScreens = progressed ? 0 : repeatedScreens + 1;
+                  }
+                  syncStallWarning();
+                  // A recoverable failure invalidates every later step from this request.
+                  break plan;
+                case PhoneOperatorOutcome.done:
                   consecutiveFailures = 0;
+                  if (step.action != 'read' && step.action != 'wait') {
+                    if (!identical(before, result.screen)) {
+                      final progressed = seen.add(result.screen.identity);
+                      if (progressed) {
+                        repeatedScreens = 0;
+                        context.clearStallState();
+                      } else {
+                        repeatedScreens++;
+                        syncStallWarning();
+                      }
+                    } else {
+                      syncStallWarning();
+                    }
+                  } else if (!identical(before, result.screen) && seen.add(result.screen.identity)) {
+                    repeatedScreens = 0;
+                    context.clearStallState();
+                  } else {
+                    syncStallWarning();
+                  }
                 case PhoneOperatorOutcome.skipped:
                   break;
                 default:
@@ -395,21 +434,6 @@ Future<PhoneOperatorResult> runPhoneOperator({
                     return handoff('${result.outcome.name} · $summary');
                   }
                   return handoff(summary);
-              }
-              // Read-only observations and non-progressing expectations do not consume or reset this guard.
-              if (step.action != 'read' &&
-                  step.action != 'wait' &&
-                  result.outcome != PhoneOperatorOutcome.skipped &&
-                  !(result.outcome == PhoneOperatorOutcome.expectFailed && before.identity == result.screen.identity) &&
-                  revisitedThreeTimes(before, result.screen)) {
-                return handoff('连续三次屏幕重复，已停止循环'); // l10n:keep
-              }
-              if (result.outcome == PhoneOperatorOutcome.expectFailed ||
-                  result.outcome == PhoneOperatorOutcome.notFound ||
-                  result.outcome == PhoneOperatorOutcome.ambiguous ||
-                  result.outcome == PhoneOperatorOutcome.timeout) {
-                // A recoverable failure invalidates every later step from this request.
-                break plan;
               }
           }
         }
@@ -447,22 +471,6 @@ String _summary(PhoneOperatorStep step, PhoneOperatorStepResult result, {bool re
       : (result.actionConfirmed ? PhoneOperatorOutcome.done : result.outcome).name;
   return '${step.action}${target == null ? '' : ' ${jsonEncode(target)}'} → $outcome'
       '${receiptOnly || result.detail.isEmpty ? '' : ' ${result.detail}'}';
-}
-
-bool _hasLiteralReadCondition(PhoneOperatorStep step) {
-  if (step.action != 'read' && step.action != 'wait') return false;
-  if (step.json['expect'] == null && step.json['until'] == null) return false;
-  return !_dependsOnFrame(step.json);
-}
-
-bool _dependsOnFrame(Object? value) {
-  if (value is List) return value.any(_dependsOnFrame);
-  if (value is! Map<String, Object?>) return false;
-  // Change compares frames. Numbered and positional targets can refer to different elements on another page.
-  return value.containsKey('changed') ||
-      value.containsKey('id') ||
-      value.containsKey('index') ||
-      value.values.any(_dependsOnFrame);
 }
 
 Object? _ordered(Object? value, {bool exactScreen = false}) {

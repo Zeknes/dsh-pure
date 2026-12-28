@@ -30560,6 +30560,116 @@ class L10nEs extends L10n {
   String get skydiveClearActions => 'Vaciar';
 
   @override
+  String get skydiveSystemPrompt => 'Prompt del sistema personalizado';
+
+  @override
+  String get skydiveSystemPromptHint => 'Déjalo vacío para usar el prompt predeterminado en nuevas sesiones';
+
+  @override
+  String get skydiveSystemPromptPlaceholder => 'Escribe un prompt del sistema para Skydive…';
+
+  @override
+  String get skydiveSystemPromptReset => 'Restablecer';
+
+  @override
+  String get skydiveSystemPromptSaved => 'Prompt del sistema guardado';
+
+  @override
+  String get skydiveSystemPromptCleared => 'Prompt predeterminado restablecido';
+
+  @override
+  String get skydiveTaskControls => 'Control de tarea';
+
+  @override
+  String get skydiveActiveOnly => 'Disponible durante una sesión activa';
+
+  @override
+  String get skydiveViewLedger => 'Ver objetivo y registro';
+
+  @override
+  String get skydiveViewLedgerHint => 'Consulta objetivo, hitos, datos clave y rutas fallidas';
+
+  @override
+  String get skydiveAnchorTask => 'Recordar objetivo ahora';
+
+  @override
+  String get skydiveAnchorTaskHint => 'Reinyecta el objetivo y las restricciones en la sesión activa';
+
+  @override
+  String get skydiveAnchorSent => 'Recordatorio de objetivo enviado';
+
+  @override
+  String get skydiveAnchorFailed => 'No se pudo enviar el recordatorio';
+
+  @override
+  String get skydiveRefreshContext => 'Renovar contexto sin pérdida';
+
+  @override
+  String get skydiveRefreshContextHint => 'Reconstruye la sesión conservando el registro de la tarea';
+
+  @override
+  String get skydiveRefreshSent => 'Renovación de contexto iniciada';
+
+  @override
+  String get skydiveRefreshFailed => 'No se pudo renovar el contexto';
+
+  @override
+  String get skydiveSwitchGoal => 'Cambiar a nuevo objetivo';
+
+  @override
+  String get skydiveSwitchGoalHint => 'Actualiza el objetivo de la sesión en curso';
+
+  @override
+  String get skydiveSwitchGoalPlaceholder => 'Escribe el nuevo objetivo…';
+
+  @override
+  String get skydiveSwitchGoalEmpty => 'Escribe primero un nuevo objetivo';
+
+  @override
+  String get skydiveSwitchGoalApply => 'Aplicar objetivo';
+
+  @override
+  String get skydiveSwitchGoalSaved => 'Objetivo actualizado';
+
+  @override
+  String get skydiveSwitchGoalFailed => 'No se pudo actualizar el objetivo. Comprueba que la sesión siga activa';
+
+  @override
+  String get skydiveLedgerTitle => 'Objetivo y registro de tarea';
+
+  @override
+  String get skydiveLedgerEmpty => 'Aún no hay registro de tarea';
+
+  @override
+  String get skydiveLedgerUnsupported => 'No compatible con el canal nativo actual';
+
+  @override
+  String get skydiveLedgerGoal => 'Objetivo';
+
+  @override
+  String get skydiveLedgerPhase => 'Fase';
+
+  @override
+  String skydiveLedgerStats(int steps, int stalls, int rollovers) {
+    return 'Pasos $steps · Bloqueos $stalls · Relevos $rollovers';
+  }
+
+  @override
+  String get skydiveLedgerConstraints => 'Restricciones';
+
+  @override
+  String get skydiveLedgerMilestones => 'Hitos';
+
+  @override
+  String get skydiveLedgerKeyFacts => 'Datos clave';
+
+  @override
+  String get skydiveLedgerFailed => 'Rutas fallidas';
+
+  @override
+  String get skydiveLedgerArchived => 'Resumen archivado';
+
+  @override
   String get slimTitle => 'Modo simple';
 
   @override

@@ -17668,6 +17668,55 @@
   },
   "skydiveActions": "最近操作",
   "skydiveClearActions": "清空",
+  "skydiveSystemPrompt": "自定义系统提示词",
+  "skydiveSystemPromptHint": "留空使用默认提示词，新建会话时生效",
+  "skydiveSystemPromptPlaceholder": "输入给 Skydive 的自定义系统提示词…",
+  "skydiveSystemPromptReset": "恢复默认",
+  "skydiveSystemPromptSaved": "已保存自定义提示词",
+  "skydiveSystemPromptCleared": "已恢复默认提示词",
+  "skydiveTaskControls": "任务控制",
+  "skydiveActiveOnly": "会话进行中可用",
+  "skydiveViewLedger": "查看任务目标/账本",
+  "skydiveViewLedgerHint": "查看当前目标、里程碑、关键事实与避坑记录",
+  "skydiveAnchorTask": "立即提醒目标（锚定）",
+  "skydiveAnchorTaskHint": "向当前会话重新注入任务目标与约束",
+  "skydiveAnchorSent": "已发送目标锚定提醒",
+  "skydiveAnchorFailed": "当前无法发送目标提醒",
+  "skydiveRefreshContext": "无损刷新上下文",
+  "skydiveRefreshContextHint": "携带任务账本重建会话，清理冗长上下文",
+  "skydiveRefreshSent": "已触发无损刷新上下文",
+  "skydiveRefreshFailed": "当前无法刷新上下文",
+  "skydiveSwitchGoal": "切换新目标",
+  "skydiveSwitchGoalHint": "更新当前运行中会话的任务目标",
+  "skydiveSwitchGoalPlaceholder": "输入新的任务目标…",
+  "skydiveSwitchGoalEmpty": "请先输入新的任务目标",
+  "skydiveSwitchGoalApply": "确认切换",
+  "skydiveSwitchGoalSaved": "已切换新目标",
+  "skydiveSwitchGoalFailed": "未能切换目标，请确认会话仍在运行",
+  "skydiveLedgerTitle": "任务目标与账本",
+  "skydiveLedgerEmpty": "当前暂无任务账本记录",
+  "skydiveLedgerUnsupported": "当前设备原生通道暂不支持此能力",
+  "skydiveLedgerGoal": "当前目标",
+  "skydiveLedgerPhase": "当前阶段",
+  "skydiveLedgerStats": "步数 {steps} · 停滞 {stalls} · 切换 {rollovers}",
+  "@skydiveLedgerStats": {
+    "placeholders": {
+      "steps": {
+        "type": "int"
+      },
+      "stalls": {
+        "type": "int"
+      },
+      "rollovers": {
+        "type": "int"
+      }
+    }
+  },
+  "skydiveLedgerConstraints": "约束条件",
+  "skydiveLedgerMilestones": "阶段里程碑",
+  "skydiveLedgerKeyFacts": "关键事实",
+  "skydiveLedgerFailed": "已失败/避坑路径",
+  "skydiveLedgerArchived": "归档摘要",
   "slimTitle": "精简模式",
   "slimFooter": "开着的才会出现；关掉的会从侧栏、设置和小技巧里收起。数据都留着，再打开就回来。收起伙伴小屋时，「她一直在」会一起关掉。",
   "slimInterfaceValue": "{mode} · 精简",

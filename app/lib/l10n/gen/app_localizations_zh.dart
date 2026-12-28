@@ -28770,6 +28770,116 @@ class L10nZh extends L10n {
   String get skydiveClearActions => '清空';
 
   @override
+  String get skydiveSystemPrompt => '自定义系统提示词';
+
+  @override
+  String get skydiveSystemPromptHint => '留空使用默认提示词，新建会话时生效';
+
+  @override
+  String get skydiveSystemPromptPlaceholder => '输入给 Skydive 的自定义系统提示词…';
+
+  @override
+  String get skydiveSystemPromptReset => '恢复默认';
+
+  @override
+  String get skydiveSystemPromptSaved => '已保存自定义提示词';
+
+  @override
+  String get skydiveSystemPromptCleared => '已恢复默认提示词';
+
+  @override
+  String get skydiveTaskControls => '任务控制';
+
+  @override
+  String get skydiveActiveOnly => '会话进行中可用';
+
+  @override
+  String get skydiveViewLedger => '查看任务目标/账本';
+
+  @override
+  String get skydiveViewLedgerHint => '查看当前目标、里程碑、关键事实与避坑记录';
+
+  @override
+  String get skydiveAnchorTask => '立即提醒目标（锚定）';
+
+  @override
+  String get skydiveAnchorTaskHint => '向当前会话重新注入任务目标与约束';
+
+  @override
+  String get skydiveAnchorSent => '已发送目标锚定提醒';
+
+  @override
+  String get skydiveAnchorFailed => '当前无法发送目标提醒';
+
+  @override
+  String get skydiveRefreshContext => '无损刷新上下文';
+
+  @override
+  String get skydiveRefreshContextHint => '携带任务账本重建会话，清理冗长上下文';
+
+  @override
+  String get skydiveRefreshSent => '已触发无损刷新上下文';
+
+  @override
+  String get skydiveRefreshFailed => '当前无法刷新上下文';
+
+  @override
+  String get skydiveSwitchGoal => '切换新目标';
+
+  @override
+  String get skydiveSwitchGoalHint => '更新当前运行中会话的任务目标';
+
+  @override
+  String get skydiveSwitchGoalPlaceholder => '输入新的任务目标…';
+
+  @override
+  String get skydiveSwitchGoalEmpty => '请先输入新的任务目标';
+
+  @override
+  String get skydiveSwitchGoalApply => '确认切换';
+
+  @override
+  String get skydiveSwitchGoalSaved => '已切换新目标';
+
+  @override
+  String get skydiveSwitchGoalFailed => '未能切换目标，请确认会话仍在运行';
+
+  @override
+  String get skydiveLedgerTitle => '任务目标与账本';
+
+  @override
+  String get skydiveLedgerEmpty => '当前暂无任务账本记录';
+
+  @override
+  String get skydiveLedgerUnsupported => '当前设备原生通道暂不支持此能力';
+
+  @override
+  String get skydiveLedgerGoal => '当前目标';
+
+  @override
+  String get skydiveLedgerPhase => '当前阶段';
+
+  @override
+  String skydiveLedgerStats(int steps, int stalls, int rollovers) {
+    return '步数 $steps · 停滞 $stalls · 切换 $rollovers';
+  }
+
+  @override
+  String get skydiveLedgerConstraints => '约束条件';
+
+  @override
+  String get skydiveLedgerMilestones => '阶段里程碑';
+
+  @override
+  String get skydiveLedgerKeyFacts => '关键事实';
+
+  @override
+  String get skydiveLedgerFailed => '已失败/避坑路径';
+
+  @override
+  String get skydiveLedgerArchived => '归档摘要';
+
+  @override
   String get slimTitle => '精简模式';
 
   @override

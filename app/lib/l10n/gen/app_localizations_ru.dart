@@ -31431,6 +31431,116 @@ class L10nRu extends L10n {
   String get skydiveClearActions => 'Очистить';
 
   @override
+  String get skydiveSystemPrompt => 'Свой системный промпт';
+
+  @override
+  String get skydiveSystemPromptHint => 'Оставьте пустым для стандартного промпта в новых сеансах';
+
+  @override
+  String get skydiveSystemPromptPlaceholder => 'Введите системный промпт для Skydive…';
+
+  @override
+  String get skydiveSystemPromptReset => 'Сбросить';
+
+  @override
+  String get skydiveSystemPromptSaved => 'Системный промпт сохранён';
+
+  @override
+  String get skydiveSystemPromptCleared => 'Восстановлен стандартный промпт';
+
+  @override
+  String get skydiveTaskControls => 'Управление задачей';
+
+  @override
+  String get skydiveActiveOnly => 'Доступно во время активного сеанса';
+
+  @override
+  String get skydiveViewLedger => 'Цель и журнал задачи';
+
+  @override
+  String get skydiveViewLedgerHint => 'Текущая цель, этапы, факты и неудачные попытки';
+
+  @override
+  String get skydiveAnchorTask => 'Напомнить цель сейчас';
+
+  @override
+  String get skydiveAnchorTaskHint => 'Повторно отправить текущую цель и ограничения в сеанс';
+
+  @override
+  String get skydiveAnchorSent => 'Напоминание о цели отправлено';
+
+  @override
+  String get skydiveAnchorFailed => 'Не удалось отправить напоминание о цели';
+
+  @override
+  String get skydiveRefreshContext => 'Обновить контекст без потерь';
+
+  @override
+  String get skydiveRefreshContextHint => 'Пересоздать сеанс с сохранением журнала задачи';
+
+  @override
+  String get skydiveRefreshSent => 'Обновление контекста запущено';
+
+  @override
+  String get skydiveRefreshFailed => 'Не удалось обновить контекст';
+
+  @override
+  String get skydiveSwitchGoal => 'Переключить цель';
+
+  @override
+  String get skydiveSwitchGoalHint => 'Задать новую цель для текущего сеанса';
+
+  @override
+  String get skydiveSwitchGoalPlaceholder => 'Введите новую цель задачи…';
+
+  @override
+  String get skydiveSwitchGoalEmpty => 'Сначала введите новую цель';
+
+  @override
+  String get skydiveSwitchGoalApply => 'Применить цель';
+
+  @override
+  String get skydiveSwitchGoalSaved => 'Цель задачи обновлена';
+
+  @override
+  String get skydiveSwitchGoalFailed => 'Не удалось обновить цель. Проверьте, что сеанс активен';
+
+  @override
+  String get skydiveLedgerTitle => 'Цель и журнал задачи';
+
+  @override
+  String get skydiveLedgerEmpty => 'Журнал задачи пока пуст';
+
+  @override
+  String get skydiveLedgerUnsupported => 'Не поддерживается текущим нативным каналом';
+
+  @override
+  String get skydiveLedgerGoal => 'Цель';
+
+  @override
+  String get skydiveLedgerPhase => 'Этап';
+
+  @override
+  String skydiveLedgerStats(int steps, int stalls, int rollovers) {
+    return 'Шаги $steps · Паузы $stalls · Смены $rollovers';
+  }
+
+  @override
+  String get skydiveLedgerConstraints => 'Ограничения';
+
+  @override
+  String get skydiveLedgerMilestones => 'Этапы';
+
+  @override
+  String get skydiveLedgerKeyFacts => 'Ключевые факты';
+
+  @override
+  String get skydiveLedgerFailed => 'Неудачные подходы';
+
+  @override
+  String get skydiveLedgerArchived => 'Архивная сводка';
+
+  @override
   String get slimTitle => 'Упрощённый режим';
 
   @override

@@ -4,11 +4,69 @@ part of 'skydive_lab_page.dart';
 class _MoreSheet extends ConsumerWidget {
   const _MoreSheet();
 
+  Future<void> _editSystemPrompt(BuildContext context, WidgetRef ref, String? current) async {
+    final next = await showAppSheet<String>(
+      context,
+      isScrollControlled: true,
+      builder: (_) => _SystemPromptSheet(initialValue: current ?? ''),
+    );
+    if (next == null || !context.mounted) return;
+    await ref.read(skydiveStateProvider.notifier).setSystemPrompt(next);
+    if (!context.mounted) return;
+    final l10n = context.l10n;
+    showBriefNotice(context, next.trim().isEmpty ? l10n.skydiveSystemPromptCleared : l10n.skydiveSystemPromptSaved);
+  }
+
+  Future<void> _openLedger(BuildContext context) => showAppSheet<void>(
+    context,
+    isScrollControlled: true,
+    builder: (_) => const _TaskLedgerSheet(),
+  );
+
+  Future<void> _anchorTask(BuildContext context, WidgetRef ref) async {
+    final result = await ref.read(skydiveStateProvider.notifier).anchorTask();
+    if (!context.mounted) return;
+    final l10n = context.l10n;
+    if (!result.supported) {
+      showBriefNotice(context, l10n.skydiveLedgerUnsupported);
+      return;
+    }
+    showBriefNotice(context, result.sent ? l10n.skydiveAnchorSent : l10n.skydiveAnchorFailed);
+  }
+
+  Future<void> _refreshContext(BuildContext context, WidgetRef ref) async {
+    final result = await ref.read(skydiveStateProvider.notifier).refreshSession(reason: 'manual');
+    if (!context.mounted) return;
+    final l10n = context.l10n;
+    if (!result.supported) {
+      showBriefNotice(context, l10n.skydiveLedgerUnsupported);
+      return;
+    }
+    showBriefNotice(context, result.ok ? l10n.skydiveRefreshSent : l10n.skydiveRefreshFailed);
+  }
+
+  Future<void> _switchGoal(BuildContext context, WidgetRef ref) async {
+    final goal = await showAppSheet<String>(
+      context,
+      isScrollControlled: true,
+      builder: (_) => const _SwitchGoalSheet(),
+    );
+    if (goal == null || !context.mounted) return;
+    final result = await ref.read(skydiveStateProvider.notifier).setTaskGoal(goal);
+    if (!context.mounted) return;
+    final l10n = context.l10n;
+    if (!result.supported) {
+      showBriefNotice(context, l10n.skydiveLedgerUnsupported);
+      return;
+    }
+    showBriefNotice(context, result.ok ? l10n.skydiveSwitchGoalSaved : l10n.skydiveSwitchGoalFailed);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(
       skydiveStateProvider.select(
-        (s) => (active: s.sessionActive, context: s.uiContext),
+        (s) => (active: s.sessionActive, context: s.uiContext, systemPrompt: s.systemPrompt),
       ),
     );
     final ctrl = ref.read(skydiveStateProvider.notifier);
@@ -36,6 +94,53 @@ class _MoreSheet extends ConsumerWidget {
                           subtitle: s.active ? l10n.skydiveLocked : l10n.skydiveContextHint,
                           value: s.context,
                           onChanged: s.active ? null : ctrl.setUiContext,
+                        ),
+                        ListPageRow(
+                          key: const ValueKey('skydive-system-prompt-row'),
+                          icon: AppIcons.instructions,
+                          title: l10n.skydiveSystemPrompt,
+                          subtitle: s.active ? l10n.skydiveLocked : (s.systemPrompt ?? l10n.skydiveSystemPromptHint),
+                          subtitleMaxLines: 2,
+                          onTap: s.active ? null : () => unawaited(_editSystemPrompt(context, ref, s.systemPrompt)),
+                        ),
+                      ],
+                    ),
+                    SheetGroup(
+                      title: l10n.skydiveTaskControls,
+                      children: [
+                        ListPageRow(
+                          key: const ValueKey('skydive-ledger-row'),
+                          icon: AppIcons.goal,
+                          title: l10n.skydiveViewLedger,
+                          subtitle: l10n.skydiveViewLedgerHint,
+                          subtitleMaxLines: 2,
+                          onTap: () => unawaited(_openLedger(context)),
+                        ),
+                        ListPageRow(
+                          key: const ValueKey('skydive-anchor-row'),
+                          icon: AppIcons.pin,
+                          title: l10n.skydiveAnchorTask,
+                          subtitle: s.active ? l10n.skydiveAnchorTaskHint : l10n.skydiveActiveOnly,
+                          subtitleMaxLines: 2,
+                          chevron: false,
+                          onTap: s.active ? () => unawaited(_anchorTask(context, ref)) : null,
+                        ),
+                        ListPageRow(
+                          key: const ValueKey('skydive-refresh-context-row'),
+                          icon: AppIcons.refresh,
+                          title: l10n.skydiveRefreshContext,
+                          subtitle: s.active ? l10n.skydiveRefreshContextHint : l10n.skydiveActiveOnly,
+                          subtitleMaxLines: 2,
+                          chevron: false,
+                          onTap: s.active ? () => unawaited(_refreshContext(context, ref)) : null,
+                        ),
+                        ListPageRow(
+                          key: const ValueKey('skydive-switch-goal-row'),
+                          icon: AppIcons.edit,
+                          title: l10n.skydiveSwitchGoal,
+                          subtitle: s.active ? l10n.skydiveSwitchGoalHint : l10n.skydiveActiveOnly,
+                          subtitleMaxLines: 2,
+                          onTap: s.active ? () => unawaited(_switchGoal(context, ref)) : null,
                         ),
                       ],
                     ),

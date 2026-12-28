@@ -28872,6 +28872,116 @@ class L10nJa extends L10n {
   String get skydiveClearActions => '消去';
 
   @override
+  String get skydiveSystemPrompt => 'カスタムシステムプロンプト';
+
+  @override
+  String get skydiveSystemPromptHint => '空欄の場合は既定のプロンプトを次のセッションで使用します';
+
+  @override
+  String get skydiveSystemPromptPlaceholder => 'Skydive 用のシステムプロンプトを入力…';
+
+  @override
+  String get skydiveSystemPromptReset => '既定に戻す';
+
+  @override
+  String get skydiveSystemPromptSaved => 'カスタムプロンプトを保存しました';
+
+  @override
+  String get skydiveSystemPromptCleared => '既定のプロンプトに戻しました';
+
+  @override
+  String get skydiveTaskControls => 'タスク制御';
+
+  @override
+  String get skydiveActiveOnly => 'セッション実行中に利用できます';
+
+  @override
+  String get skydiveViewLedger => 'タスク目標・台帳を表示';
+
+  @override
+  String get skydiveViewLedgerHint => '現在の目標、マイルストーン、重要事実、失敗経路を確認します';
+
+  @override
+  String get skydiveAnchorTask => '目標を今すぐ再通知（アンカー）';
+
+  @override
+  String get skydiveAnchorTaskHint => '進行中のセッションに現在の目標と制約を再注入します';
+
+  @override
+  String get skydiveAnchorSent => '目標リマインダーを送信しました';
+
+  @override
+  String get skydiveAnchorFailed => '目標リマインダーを送信できませんでした';
+
+  @override
+  String get skydiveRefreshContext => 'コンテキストを無損失リフレッシュ';
+
+  @override
+  String get skydiveRefreshContextHint => 'タスク台帳を引き継いでセッションを再構築します';
+
+  @override
+  String get skydiveRefreshSent => 'コンテキストの無損失リフレッシュを開始しました';
+
+  @override
+  String get skydiveRefreshFailed => 'コンテキストをリフレッシュできませんでした';
+
+  @override
+  String get skydiveSwitchGoal => '新しい目標に切り替え';
+
+  @override
+  String get skydiveSwitchGoalHint => '実行中セッションのタスク目標を更新します';
+
+  @override
+  String get skydiveSwitchGoalPlaceholder => '新しいタスク目標を入力…';
+
+  @override
+  String get skydiveSwitchGoalEmpty => '新しいタスク目標を入力してください';
+
+  @override
+  String get skydiveSwitchGoalApply => '目標を適用';
+
+  @override
+  String get skydiveSwitchGoalSaved => '新しい目標に切り替えました';
+
+  @override
+  String get skydiveSwitchGoalFailed => '目標を更新できませんでした。セッション実行中か確認してください';
+
+  @override
+  String get skydiveLedgerTitle => 'タスク目標と台帳';
+
+  @override
+  String get skydiveLedgerEmpty => 'タスク台帳の記録はまだありません';
+
+  @override
+  String get skydiveLedgerUnsupported => '現在のネイティブチャネルでは未対応です';
+
+  @override
+  String get skydiveLedgerGoal => '現在の目標';
+
+  @override
+  String get skydiveLedgerPhase => '現在のフェーズ';
+
+  @override
+  String skydiveLedgerStats(int steps, int stalls, int rollovers) {
+    return 'ステップ $steps · 停滞 $stalls · 切替 $rollovers';
+  }
+
+  @override
+  String get skydiveLedgerConstraints => '制約条件';
+
+  @override
+  String get skydiveLedgerMilestones => 'マイルストーン';
+
+  @override
+  String get skydiveLedgerKeyFacts => '重要事実';
+
+  @override
+  String get skydiveLedgerFailed => '失敗したアプローチ';
+
+  @override
+  String get skydiveLedgerArchived => 'アーカイブ要約';
+
+  @override
   String get slimTitle => 'シンプルモード';
 
   @override

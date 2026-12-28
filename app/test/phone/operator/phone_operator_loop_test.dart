@@ -198,7 +198,8 @@ void main() {
     expect(reads, 32);
     expect(result.reason, contains('步数预算'));
     expect(result.confirmedActions, List.filled(32, 'read'));
-    expect(calls.map((c) => (c['steps'] as List).length), [0, 30]);
+    expect(calls.map((c) => (c['steps'] as List).length), [0, PhoneOperatorContext.maxModelSteps]);
+    expect(calls[1]['earlier_steps_summary'], contains('较早 14 步摘要'));
     expect(calls.every((c) => (c['previous_completed_steps'] as List).length == 32), true);
   });
 
@@ -462,7 +463,11 @@ void main() {
       expect(next['collected_data'], ['[7] 仅采集到的数据', '第二批数据']);
       expect(next['steps'].join(' '), isNot(contains('数据')));
       expect(next['screens'].join(' '), isNot(contains('数据')));
-      expect(run.requests.last, isNot(contains('数据')));
+      final last = jsonDecode(run.requests.last) as Map;
+      expect(last.containsKey('collected_data'), isFalse);
+      expect((last['collected_summary'] as List).join(' '), contains('仅采集到的数据'));
+      expect(last['steps'].join(' '), isNot(contains('数据')));
+      expect(last['screens'].join(' '), isNot(contains('数据')));
       expect(end.completed, finish);
       expect(end.collected, ['[7] 仅采集到的数据', '第二批数据']);
       expect(end.evidence, finish ? ['  [1] 页面3'] : isEmpty);
@@ -481,4 +486,56 @@ void main() {
       expect(end.reason, contains('缺少完成证据'));
     });
   }
+
+  test('repeated screen stays inject soft stall_warning without killing the task and reset on progress', () async {
+    final run = _Run();
+    final end = await run.run(
+      (round) {
+        if (round <= 3) return Stream.value('{"do":"tap","on":{"text":"无响应按钮"}}\n');
+        if (round == 4) return Stream.value('{"do":"tap","on":{"text":"换入口"}}\n');
+        return Stream.value('{"done":true,"evidence":["[1] 目标页"]}\n');
+      },
+      (_, n) => n <= 3
+          ? PhoneOperatorStepResult(PhoneOperatorOutcome.done, _screen(n + 1, '首页'))
+          : PhoneOperatorStepResult(PhoneOperatorOutcome.done, _screen(n + 1, '目标页')),
+      maxSteps: 10,
+    );
+    expect(end.completed, isTrue);
+    expect(end.evidence, ['  [1] 目标页']);
+    expect(run.requests, hasLength(5));
+
+    // Rounds 1..3 have <3 repeated stays -> no stall_warning yet.
+    expect((jsonDecode(run.requests[2]) as Map).containsKey('stall_warning'), isFalse);
+    // Round 4 sees 3 repeated stays -> soft stall_warning injected, task keeps running!
+    final round4 = jsonDecode(run.requests[3]) as Map;
+    expect(round4['stall_warning'], contains('禁止重复同一动作'));
+    // Round 5 after advancing to new screen -> stall_warning automatically cleared.
+    final round5 = jsonDecode(run.requests[4]) as Map;
+    expect(round5.containsKey('stall_warning'), isFalse);
+  });
+
+  test('consecutive recoverable failures inject stall_warning and failed_attempts and clear after recovery', () async {
+    final run = _Run();
+    final end = await run.run(
+      (round) {
+        if (round <= 2) return Stream.value('{"do":"tap","on":{"text":"旧按钮"}}\n');
+        if (round == 3) return Stream.value('{"do":"tap","on":{"text":"新入口"}}\n');
+        return Stream.value('{"done":true,"evidence":["[1] 已完成"]}\n');
+      },
+      (_, n) => n <= 2
+          ? PhoneOperatorStepResult(PhoneOperatorOutcome.notFound, _screen(n + 1, '首页'), detail: '未找到旧按钮')
+          : PhoneOperatorStepResult(PhoneOperatorOutcome.done, _screen(n + 1, '已完成')),
+      maxSteps: 10,
+    );
+    expect(end.completed, isTrue);
+    expect(run.requests, hasLength(4));
+
+    final round3 = jsonDecode(run.requests[2]) as Map;
+    expect(round3['stall_warning'], contains('连续失败 2 次'));
+    expect((round3['failed_attempts'] as List).join(' '), contains('未找到旧按钮'));
+
+    final round4 = jsonDecode(run.requests[3]) as Map;
+    expect(round4.containsKey('stall_warning'), isFalse);
+    expect(round4.containsKey('failed_attempts'), isFalse);
+  });
 }

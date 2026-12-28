@@ -28922,6 +28922,116 @@ class L10nKo extends L10n {
   String get skydiveClearActions => '비우기';
 
   @override
+  String get skydiveSystemPrompt => '사용자 지정 시스템 프롬프트';
+
+  @override
+  String get skydiveSystemPromptHint => '비워 두면 새 세션에서 기본 프롬프트를 사용해요';
+
+  @override
+  String get skydiveSystemPromptPlaceholder => 'Skydive용 사용자 지정 시스템 프롬프트를 입력하세요…';
+
+  @override
+  String get skydiveSystemPromptReset => '기본값 복원';
+
+  @override
+  String get skydiveSystemPromptSaved => '사용자 지정 프롬프트를 저장했어요';
+
+  @override
+  String get skydiveSystemPromptCleared => '기본 프롬프트로 복원했어요';
+
+  @override
+  String get skydiveTaskControls => '작업 제어';
+
+  @override
+  String get skydiveActiveOnly => '세션 실행 중에 사용할 수 있어요';
+
+  @override
+  String get skydiveViewLedger => '작업 목표/원장 보기';
+
+  @override
+  String get skydiveViewLedgerHint => '현재 목표, 마일스톤, 핵심 사실, 실패 경로를 확인해요';
+
+  @override
+  String get skydiveAnchorTask => '목표 즉시 다시 알림(앵커)';
+
+  @override
+  String get skydiveAnchorTaskHint => '진행 중인 세션에 현재 목표와 제약을 다시 주입해요';
+
+  @override
+  String get skydiveAnchorSent => '목표 알림을 보냈어요';
+
+  @override
+  String get skydiveAnchorFailed => '목표 알림을 보내지 못했어요';
+
+  @override
+  String get skydiveRefreshContext => '무손실 컨텍스트 새로고침';
+
+  @override
+  String get skydiveRefreshContextHint => '작업 원장을 유지한 채 세션을 다시 연결해요';
+
+  @override
+  String get skydiveRefreshSent => '컨텍스트 새로고침을 요청했어요';
+
+  @override
+  String get skydiveRefreshFailed => '컨텍스트를 새로고침하지 못했어요';
+
+  @override
+  String get skydiveSwitchGoal => '새 목표로 전환';
+
+  @override
+  String get skydiveSwitchGoalHint => '실행 중인 세션의 작업 목표를 변경해요';
+
+  @override
+  String get skydiveSwitchGoalPlaceholder => '새 작업 목표를 입력하세요…';
+
+  @override
+  String get skydiveSwitchGoalEmpty => '먼저 새 작업 목표를 입력하세요';
+
+  @override
+  String get skydiveSwitchGoalApply => '전환 적용';
+
+  @override
+  String get skydiveSwitchGoalSaved => '새 목표로 전환했어요';
+
+  @override
+  String get skydiveSwitchGoalFailed => '목표를 변경하지 못했어요. 세션이 실행 중인지 확인하세요';
+
+  @override
+  String get skydiveLedgerTitle => '작업 목표 및 원장';
+
+  @override
+  String get skydiveLedgerEmpty => '기록된 작업 원장이 아직 없어요';
+
+  @override
+  String get skydiveLedgerUnsupported => '현재 네이티브 채널에서 지원하지 않아요';
+
+  @override
+  String get skydiveLedgerGoal => '현재 목표';
+
+  @override
+  String get skydiveLedgerPhase => '현재 단계';
+
+  @override
+  String skydiveLedgerStats(int steps, int stalls, int rollovers) {
+    return '단계 $steps · 정체 $stalls · 전환 $rollovers';
+  }
+
+  @override
+  String get skydiveLedgerConstraints => '제약 조건';
+
+  @override
+  String get skydiveLedgerMilestones => '마일스톤';
+
+  @override
+  String get skydiveLedgerKeyFacts => '핵심 사실';
+
+  @override
+  String get skydiveLedgerFailed => '실패한 경로';
+
+  @override
+  String get skydiveLedgerArchived => '보관 요약';
+
+  @override
   String get slimTitle => '간편 모드';
 
   @override
