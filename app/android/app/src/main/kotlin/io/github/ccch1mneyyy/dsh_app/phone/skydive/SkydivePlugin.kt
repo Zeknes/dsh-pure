@@ -184,6 +184,24 @@ class SkydivePlugin :
                     controller.sendInstruction(text)
                 }
             }
+            "skydiveAnchorTask" -> runAsync(shortControl = true, result = result) {
+                controller.anchorTask()
+            }
+            "skydiveRefreshSession" -> {
+                val reason = call.argument<String>("reason")
+                runAsync(shortControl = true, result = result) {
+                    controller.refreshSession(reason)
+                }
+            }
+            "skydiveSetTaskGoal" -> {
+                val goal = call.argument<String>("goal").orEmpty()
+                runAsync(shortControl = true, result = result) {
+                    controller.setTaskGoal(goal)
+                }
+            }
+            "skydiveGetTaskLedger" -> runAsync(shortControl = true, result = result) {
+                controller.getTaskLedger()
+            }
             "handoffToMain" -> runAsync(shortControl = true, result = result) {
                 controller.handoffToMain()
             }
@@ -260,5 +278,6 @@ internal fun MethodCall.skydiveStartParams(forceOnce: Boolean): SkydiveControlle
         pointerGlides = argument<Boolean>("pointerGlides") != false,
         drawingEnabled = argument<Boolean>("drawingEnabled") != false,
         overlayEnabled = argument<Boolean>("overlayEnabled") != false,
+        systemPrompt = argument<String>("systemPrompt"),
     )
 }

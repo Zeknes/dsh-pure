@@ -3,7 +3,6 @@ package io.github.ccch1mneyyy.dsh_app.phone
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.PhonePlanResult
 import io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome
 import java.lang.ref.WeakReference
-import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 
@@ -25,8 +24,15 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
         }
     }
 
-    private data class Continuation(val task: WeakReference<PhoneTasks>, val owner: PhoneTasks.Owner, val goalKey: ByteArray,
-                                    val actions: List<String>, val truncated: Boolean)
+    private data class Continuation(
+        val task: WeakReference<PhoneTasks>,
+        val owner: PhoneTasks.Owner,
+        val goal: String,
+        val actions: List<String>,
+        val summaries: List<String>,
+        val failures: List<String>,
+        val truncated: Boolean,
+    )
     // Each admission gets a fresh slot. An end, detach or successor removes the old
     // slot, so a late callback on its Run can never publish into another invocation.
     private class Slot(@Volatile var history: Continuation? = null)
@@ -366,8 +372,7 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
                     activeName = null
                     if (!restricted) rememberOutput(PhoneToolCatalog.SCREEN, initial)
                     owner = initialOwner
-                    val resumed = previous?.takeIf { !hint.isNullOrBlank() && it.task.get() === task && task.isCurrent(it.owner) &&
-                        it.goalKey.contentEquals(goalKey(goal)) }
+                    val resumed = previous?.takeIf { it.task.get() === task && task.isCurrent(it.owner) }
                     if (initial.isError) {
                         // A retryable initial read ran no new action. Carry only the already eligible history.
                         if (!restricted && initial.nativeInterjections.isEmpty() && owner != null && task.isCurrent(owner) &&
@@ -389,6 +394,9 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
                     if (resumed != null) {
                         request["previousCompletedSteps"] = resumed.actions
                         if (resumed.truncated) request["previousStepsTruncated"] = true
+                        if (resumed.summaries.isNotEmpty()) request["previousStepSummaries"] = resumed.summaries
+                        if (resumed.failures.isNotEmpty()) request["previousFailedAttempts"] = resumed.failures
+                        if (resumed.goal.isNotBlank() && resumed.goal != goal) request["previousGoal"] = resumed.goal
                     }
                     if (hint != null) request["hint"] = hint
                     started = true
@@ -411,7 +419,17 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
                                 if (beforeDeadline && taskFailure != null) stopBeforeDeadline = taskFailure
                                 if (failure == null) {
                                     if (!result.isError) {
-                                        slot.history = continuation(task, owner, goal, resumed, (value as Map<*, *>)["continuationSteps"])
+                                        val payload = value as Map<*, *>
+                                        slot.history = continuation(
+                                            task = task,
+                                            owner = owner,
+                                            goal = goal,
+                                            previous = resumed,
+                                            steps = payload["continuationSteps"],
+                                            nativeReceipts = receipts.toList(),
+                                            extraSummaries = payload["continuationSummaries"],
+                                            extraFailures = payload["continuationFailures"],
+                                        )
                                     } else if (!restricted && initial.nativeInterjections.isEmpty() && !busy && receipts.isEmpty()) {
                                         // Startup failed before any child step. Retain only the previously confirmed actions.
                                         slot.history = resumed
@@ -477,19 +495,59 @@ internal class PhoneOperatorBridge(private val clock: () -> Long, private val tr
             else -> name
         }
         private const val maxRemembered = 32
-        private fun continuation(task: PhoneTasks, owner: PhoneTasks.Owner, goal: String,
-                                 previous: Continuation?, steps: Any?): Continuation? {
+        private const val maxSummaries = 16
+        private const val maxFailures = 8
+        private const val maxSummaryItemChars = 160
+        private val failureOutcomes = listOf("not_found", "ambiguous", "expect_failed", "timeout", "denied", "error", "unknown")
+
+        private fun sanitizeContinuationNotes(raw: Any?, limit: Int): List<String> {
+            if (raw !is List<*>) return emptyList()
+            val out = ArrayList<String>()
+            for (item in raw) {
+                val text = (item as? String)?.trim()?.replace(Regex("\\s+"), " ")?.take(maxSummaryItemChars) ?: continue
+                if (text.isEmpty() || text.contains("text=", ignoreCase = true)) continue
+                if (out.none { it.equals(text, ignoreCase = true) }) {
+                    out.add(text)
+                }
+            }
+            return out.takeLast(limit)
+        }
+
+        private fun extractFailures(receipts: List<String>): List<String> =
+            receipts.filter { line -> failureOutcomes.any { outcome -> line.contains("→ $outcome") } }
+
+        private fun continuation(
+            task: PhoneTasks,
+            owner: PhoneTasks.Owner,
+            goal: String,
+            previous: Continuation?,
+            steps: Any?,
+            nativeReceipts: List<String>,
+            extraSummaries: Any?,
+            extraFailures: Any?,
+        ): Continuation? {
             if (steps !is List<*> || steps.size > maxRemembered || steps.any { it !in runActions }) return null
             val actions = previous?.actions.orEmpty() + steps.filterIsInstance<String>()
             if (actions.isEmpty()) return null
-            return Continuation(WeakReference(task), owner, goalKey(goal), actions.takeLast(maxRemembered),
-                previous?.truncated == true || actions.size > maxRemembered)
-        }
-
-        // Hash every UTF-16 code unit. A goal may contain private input or an unpaired surrogate.
-        private fun goalKey(goal: String): ByteArray = MessageDigest.getInstance("SHA-256").run {
-            for (c in goal) { update((c.code ushr 8).toByte()); update(c.code.toByte()) }
-            digest()
+            val mergedSummaries = buildList {
+                addAll(previous?.summaries.orEmpty())
+                addAll(nativeReceipts.map { it.trim().replace(Regex("\\s+"), " ").take(maxSummaryItemChars) }.filter { it.isNotEmpty() })
+                addAll(sanitizeContinuationNotes(extraSummaries, maxSummaries))
+            }.distinct().takeLast(maxSummaries)
+            val mergedFailures = buildList {
+                addAll(previous?.failures.orEmpty())
+                addAll(extractFailures(nativeReceipts).map { it.trim().replace(Regex("\\s+"), " ").take(maxSummaryItemChars) })
+                addAll(sanitizeContinuationNotes(extraFailures, maxFailures))
+            }.distinct().takeLast(maxFailures)
+            return Continuation(
+                task = WeakReference(task),
+                owner = owner,
+                goal = goal.trim().take(240),
+                actions = actions.takeLast(maxRemembered),
+                summaries = mergedSummaries,
+                failures = mergedFailures,
+                truncated = previous?.truncated == true || actions.size > maxRemembered,
+            )
         }
         private val screenHeader = Regex("""(?:\A|\n\n)(屏幕 (?:[sb]\d+ · |s\d+·))""") // l10n:keep native screen heading
         private val deltaMarker = Regex("""(?m)^（(?:与 |(?:只列变化|变化摘要)：其余 \d+ 项与 )[sb]\d+ 相同，编号不变）$""") // l10n:keep native digest

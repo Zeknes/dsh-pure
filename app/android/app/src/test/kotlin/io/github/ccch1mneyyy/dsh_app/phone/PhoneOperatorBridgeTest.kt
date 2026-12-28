@@ -329,11 +329,15 @@ class PhoneOperatorBridgeTest {
         try {
             assertNull(invoke("original"))
             assertEquals(expected, invoke("original", "continue"))
-            assertNull(invoke("different", "continue"))
-            assertNull(invoke("different", "  "))
+            // Same task & owner continues across rephrased goal and blank/omitted hint, recording previousGoal.
+            assertEquals(expected + expected, invoke("rephrased goal", "continue"))
+            assertEquals("original", received["previousGoal"])
+            assertEquals(expected + expected + expected, invoke("rephrased goal", "  "))
+            assertNull(received["previousGoal"])
             result = mapOf("text" to "done", "isError" to false)
-            assertEquals(expected, invoke("different", "continue"))
-            assertNull(invoke("different", "continue"))
+            assertEquals(expected + expected + expected + expected, invoke("rephrased goal"))
+            // Completion without continuationSteps clears stored continuation.
+            assertNull(invoke("rephrased goal", "continue"))
             result = mapOf("text" to "handoff", "isError" to false, "continuationSteps" to List(32) { "tap" })
             assertNull(invoke("bounded"))
             result = mapOf("text" to "handoff", "isError" to false, "continuationSteps" to listOf("wait"))
@@ -356,6 +360,56 @@ class PhoneOperatorBridgeTest {
             assertEquals(originalId, received["taskId"])
             assertEquals(count, reads.get())
         } finally { bridge.detach(client) }
+    }
+
+    @Test fun continuationPreservesStructuredSummariesFailuresAndFiltersTypedText() {
+        var result: Map<String, Any?> = mapOf(
+            "text" to "handoff",
+            "isError" to false,
+            "continuationSteps" to listOf("open", "tap"),
+            "continuationSummaries" to listOf(
+                "open com.android.settings → done",
+                "type text=secret123 → done",
+                "tap Battery → not_found",
+            ),
+            "continuationFailures" to listOf("tap Battery → not_found"),
+        )
+        lateinit var received: Map<String, Any?>
+        val client = object : PhoneOperatorBridge.Client {
+            override fun start(arguments: Map<String, Any?>, complete: (Any?) -> Unit) {
+                received = arguments
+                complete(result)
+            }
+            override fun cancel(invocation: String) {}
+        }
+        bridge.attach(client)
+        try {
+            val first = bridge.admit(
+                McpServer.Dispatch.Call(1, "task", mapOf("goal" to "查看电池健康度"), PhoneCaller("session", "run-S", "call-1", 1), server),
+                sessions,
+            )
+            assertFalse(toolResult(first.run()).isError)
+
+            result = mapOf("text" to "done", "isError" to false)
+            val second = bridge.admit(
+                McpServer.Dispatch.Call(2, "task", mapOf("goal" to "继续查电池状态"), PhoneCaller("session", "run-S", "call-2", 1), server),
+                sessions,
+            )
+            assertFalse(toolResult(second.run()).isError)
+
+            assertEquals(listOf("open", "tap"), received["previousCompletedSteps"])
+            assertEquals("查看电池健康度", received["previousGoal"])
+            assertEquals(
+                listOf("open com.android.settings → done", "tap Battery → not_found"),
+                received["previousStepSummaries"],
+            )
+            assertEquals(
+                listOf("tap Battery → not_found"),
+                received["previousFailedAttempts"],
+            )
+        } finally {
+            bridge.detach(client)
+        }
     }
 
     @Test fun aStartupErrorPreservesExistingHistoryOnlyBeforeAnyStepOrInterjection() {

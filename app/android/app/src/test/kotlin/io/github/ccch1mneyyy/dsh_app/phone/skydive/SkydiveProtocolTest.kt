@@ -118,6 +118,36 @@ class SkydiveProtocolTest {
         assertEquals(mapOf("supported" to emptyList<Any>()), c2["drawing"])
         assertEquals(emptyList<Any>(), c2["previews"])
         assertFalse(c2.containsKey("command_extensions"))
+        assertFalse(s2.containsKey("context"))
+
+        // Context & systemPrompt populate session["context"] while keeping computer.platform compatible.
+        val ctxBody = SkydiveHandshakeClient.buildHandshakeBody(
+            offerSdp = "v=0\r\n",
+            config = SkydiveSessionConfig(
+                platform = "android",
+                systemPrompt = "Fallback prompt",
+                context = "Android phone context with [Task Anchor] support",
+            ),
+        )
+        @Suppress("UNCHECKED_CAST")
+        val s3 = (Json.parse(ctxBody) as Map<String, Any?>)["session"] as Map<String, Any?>
+        @Suppress("UNCHECKED_CAST")
+        val c3 = s3["computer"] as Map<String, Any?>
+        assertEquals("macos", c3["platform"])
+        assertEquals("Android phone context with [Task Anchor] support", s3["context"])
+
+        // When only systemPrompt is provided, it populates session["context"].
+        val sysOnlyBody = SkydiveHandshakeClient.buildHandshakeBody(
+            offerSdp = "v=0\r\n",
+            config = SkydiveSessionConfig(systemPrompt = "  Custom standing instructions  "),
+        )
+        @Suppress("UNCHECKED_CAST")
+        val s4 = (Json.parse(sysOnlyBody) as Map<String, Any?>)["session"] as Map<String, Any?>
+        assertEquals("Custom standing instructions", s4["context"])
+
+        val startWithPrompt = MethodCall("startSession", mapOf("systemPrompt" to "Stay focused"))
+            .skydiveStartParams(forceOnce = false)
+        assertEquals("Stay focused", startWithPrompt.systemPrompt)
     }
 
     @Test fun createSessionVerifiesExactHeadersAndStatusSemantics() {

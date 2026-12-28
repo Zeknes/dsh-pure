@@ -29,6 +29,8 @@ data class SkydiveSessionConfig(
     val enableDrawing: Boolean = true,
     val enablePreviews: Boolean = true,
     val enableExtensions: Boolean = true,
+    val systemPrompt: String? = null,
+    val context: String? = null,
 )
 
 data class SkydiveHandshakeResponse(
@@ -123,6 +125,11 @@ object SkydiveHandshakeClient {
         if (!model.isNullOrEmpty()) {
             require(isValidModelSlug(model)) { "Invalid Skydive model slug: $model" }
             session["model"] = model
+        }
+        val effectiveContext = config.context?.trim()?.takeIf { it.isNotEmpty() }
+            ?: config.systemPrompt?.trim()?.takeIf { it.isNotEmpty() }
+        if (effectiveContext != null) {
+            session["context"] = SkydivePrompts.boundUtf8(effectiveContext, SkydivePrompts.MAX_CONTEXT_BYTES)
         }
         session["computer"] = computer
 
