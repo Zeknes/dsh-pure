@@ -129,29 +129,33 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('regaining a lease never replaces either pending or ready primary follow', (tester) async {
-    final client = _Client();
-    final container = _container(client);
-    final sub = container.listen(chatProvider('a'), (_, _) {});
-    final chat = container.read(chatProvider('a').notifier);
-    for (final ready in [false, true]) {
-      if (ready) {
-        client.watches.single.add(_snapshot('内容'));
-        await tester.pump();
+  testWidgets(
+    'regaining a lease never replaces either pending or ready primary follow',
+    (tester) async {
+      final client = _Client();
+      final container = _container(client);
+      final sub = container.listen(chatProvider('a'), (_, _) {});
+      final chat = container.read(chatProvider('a').notifier);
+      for (final ready in [false, true]) {
+        if (ready) {
+          client.watches.single.add(_snapshot('内容'));
+          await tester.pump();
+        }
+        for (var i = 0; i < 3; i++) {
+          final leave = chat.beginInteraction(() => true);
+          // The route lease waits for the primary snapshot before activating.
+          expect(client.optionsSeen.single.activationAllowed!(), ready);
+          leave();
+          expect(client.optionsSeen.single.activationAllowed!(), isFalse);
+        }
+        expect(client.optionsSeen.length, 1);
+        expect(client.cancellations, 0);
       }
-      for (var i = 0; i < 3; i++) {
-        final leave = chat.beginInteraction(() => true);
-        expect(client.optionsSeen.single.activationAllowed!(), isTrue);
-        leave();
-        expect(client.optionsSeen.single.activationAllowed!(), isFalse);
-      }
-      expect(client.optionsSeen.length, 1);
-      expect(client.cancellations, 0);
-    }
-    sub.close();
-    container.dispose();
-    await tester.pump();
-  });
+      sub.close();
+      container.dispose();
+      await tester.pump();
+    },
+  );
 
   testWidgets('sharing an unopened conversation retains it while the panel is up', (tester) async {
     var disposed = 0;

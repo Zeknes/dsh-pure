@@ -31,7 +31,7 @@ void main() {
     // The every-time risk notice: no 「不再提示」, the action named on its key.
     expect(find.byType(RiskNoticeSheet), findsOneWidget);
     expect(find.text('始终免确认？'), findsOneWidget);
-    expect(find.text('打开 App、点按、发送、删除都直接做，不再问你。'), findsOneWidget);
+    expect(find.textContaining('读不到页面内容时，每次坐标手势仍需确认。'), findsOneWidget);
     expect(find.byType(Checkbox), findsNothing);
     expect(find.text('不确定？问 AI'), findsOneWidget);
     await tester.tap(find.descendant(of: find.byType(SheetHeader), matching: find.byType(SheetIconButton)));
@@ -45,7 +45,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(sentMode(h.native!), 'always');
     expect(find.text('始终免确认'), findsOneWidget);
-    expect(find.text('从不询问，直接操作'), findsNothing);
+    expect(find.text('普通操作不再问，读不到页面内容时仍逐次确认坐标手势'), findsNothing);
   });
 
   testWidgets('本任务免确认 needs no warning (each task still asks once)', (tester) async {

@@ -146,6 +146,7 @@ class SkydivePlugin :
             "probe" -> {
                 val accessToken = call.argument<String>("accessToken").orEmpty()
                 val accountId = call.argument<String>("accountId").orEmpty()
+                val gateway = parseGateway(call)
                 val speed = call.argument<String>("speed") ?: "default"
                 val model = call.argument<String>("model")
                 val reasoning = call.argument<String>("reasoning") ?: "low"
@@ -153,6 +154,7 @@ class SkydivePlugin :
                     controller.probe(
                         accessToken = accessToken,
                         accountId = accountId,
+                        gateway = gateway,
                         speed = speed,
                         model = model,
                         reasoning = reasoning,
@@ -207,15 +209,11 @@ class SkydivePlugin :
             }
             "setMicMuted" -> {
                 val muted = call.argument<Boolean>("muted") == true
-                runAsync(shortControl = true, result = result) {
-                    controller.setMicMuted(muted)
-                }
+                controller.setMicMuted(muted) { reply(result, it) }
             }
             "setSpeakerMuted" -> {
                 val muted = call.argument<Boolean>("muted") == true
-                runAsync(shortControl = true, result = result) {
-                    controller.setSpeakerMuted(muted)
-                }
+                controller.setSpeakerMuted(muted) { reply(result, it) }
             }
             "setPointerEnabled" -> runAsync(shortControl = true, result = result) {
                 controller.setPointerEnabled(call.argument<Boolean>("enabled") == true)
@@ -233,9 +231,7 @@ class SkydivePlugin :
                     controller.resolveConfirm(commandId, approved)
                 }
             }
-            "sendAudioClear" -> runAsync(shortControl = true, result = result) {
-                controller.sendAudioClear()
-            }
+            "sendAudioClear" -> controller.sendAudioClear { reply(result, it) }
             "openOverlaySettings" -> runAsync(shortControl = true, result = result) {
                 controller.openOverlaySettings()
             }
@@ -252,6 +248,12 @@ class SkydivePlugin :
         }
     }
 
+    private fun parseGateway(call: MethodCall): SkydiveGateway? {
+        val url = call.argument<String>("gatewayUrl")
+        val key = call.argument<String>("gatewayKey")
+        if (url == null && key == null) return null
+        return SkydiveGateway(url.orEmpty(), key.orEmpty())
+    }
     companion object {
         const val METHOD_CHANNEL = "dsh/phone/skydive"
         const val EVENT_CHANNEL = "dsh/phone/skydive/events"
@@ -260,9 +262,13 @@ class SkydivePlugin :
 
 internal fun MethodCall.skydiveStartParams(forceOnce: Boolean): SkydiveController.StartParams {
     val once = forceOnce || argument<Boolean>("once") == true
+    val gwUrl = argument<String>("gatewayUrl")
+    val gwKey = argument<String>("gatewayKey")
+    val gateway = if (gwUrl == null && gwKey == null) null else SkydiveGateway(gwUrl.orEmpty(), gwKey.orEmpty())
     return SkydiveController.StartParams(
         accessToken = argument<String>("accessToken").orEmpty(),
         accountId = argument<String>("accountId").orEmpty(),
+        gateway = gateway,
         prompt = argument<String>("prompt").orEmpty(),
         captureMode = argument<String>("captureMode") ?: SkydiveController.MODE_BACKGROUND_VIRTUAL,
         speed = argument<String>("speed") ?: "default",

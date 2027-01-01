@@ -53,6 +53,8 @@ object GuestSetup {
         """        |- 当前会话使用完全权限时，直接运行 bash，不要指定 `sandbox_permissions` 申请提权：`never` 策略会拒绝需要审批的请求。权限由用户在 App 中选择，较受限会话仍按实际策略执行。
         |- 默认工作目录是 `/root/workspace`。{STORAGE_LINE}
         |- 已授权范围内的普通可逆读写、配置、构建和测试直接完成；遇错先诊断并在授权内恢复，不逐步征询。不可逆或对外操作、秘密与凭据、系统授权和验证码仍遵守实际授权及上层规则。
+        |- 清理空间时不要删除、移动或改名 `/root/.l2s`（PRoot 硬链接实际文件）、`/root/.dsh/sessions`（对话记录）及其中的文件。请用户在 App 对话列表里管理旧对话。
+        |- 已预装 node / npm / pnpm、python3 / pip、git；npm 和 pnpm 默认用国内镜像 registry.npmmirror.com。缺别的工具可以 `apt-get update && apt-get install -y <包名>`（需要联网）。
         |- 手机屏幕小：回复尽量简洁，代码块不要太宽；用用户使用的语言回答。
         |
         |## 界面与技能
@@ -69,6 +71,7 @@ object GuestSetup {
         |- You are running in {ENVIRONMENT}. Check `/etc/os-release`, `node --version` and actual tool output for the current environment. Android permissions remain under system and user control.
         |- In a full-access session, run bash directly without requesting elevation via `sandbox_permissions`. Respect the selected policy in restricted sessions.
         |- The default working directory is `/root/workspace`. {STORAGE_LINE}
+        |- Never delete, move or rename `/root/.l2s` (files backing PRoot hard links), `/root/.dsh/sessions` (chat history) or their contents to free up space. Direct the user to the app’s chat list to manage old chats.
         |- node / npm / pnpm, python3 / pip, and git are preinstalled; npm and pnpm use the Chinese mirror registry.npmmirror.com by default. If other tools are missing, you can use `apt-get update && apt-get install -y <package-name>` (requires network access).
         |- Phone screens are small: keep replies as concise as possible and avoid overly wide code blocks; reply in the language the user uses.
         |
@@ -288,18 +291,31 @@ object GuestSetup {
         throw IOException("Too many instructions links")
     }
 
-    /** glibc in the guest reads /etc/resolv.conf; Android has none, so mirror the active network's DNS. */
-    fun writeResolvConf(context: Context, rootfs: File): DnsConfigReport =
+    /** The channel carries raw addresses. Never resolve an input host name or copy free text into resolv.conf. */
+    internal fun decodeDnsServers(servers: List<*>): List<String>? {
+        if (servers.size > 3) return null
+        return servers.map { value ->
+            if (value !is ByteArray || (value.size != 4 && value.size != 16)) return null
+            InetAddress.getByAddress(value).hostAddress ?: return null
+        }.distinct()
+    }
+
+    /** The guest uses Android's default network unless the user pinned its own DNS list. */
+    fun writeResolvConf(context: Context, rootfs: File, custom: List<String> = emptyList()): DnsConfigReport =
         writeResolvConfFromNetwork(rootfs, {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             cm.getLinkProperties(cm.activeNetwork)?.dnsServers.orEmpty()
-        }, Os::rename)
+        }, Os::rename, custom)
 
     internal fun writeResolvConfFromNetwork(
         rootfs: File,
         readNetwork: () -> List<InetAddress>,
         replace: (String, String) -> Unit,
+        custom: List<String> = emptyList(),
     ): DnsConfigReport {
+        if (custom.isNotEmpty()) {
+            return writeResolvConf(rootfs, custom, replace, manual = true).copy(networkRead = DnsNetworkRead.CUSTOM)
+        }
         var networkRead = DnsNetworkRead.READ
         val addresses = try {
             readNetwork().also { if (it.isEmpty()) networkRead = DnsNetworkRead.EMPTY }
@@ -325,10 +341,17 @@ object GuestSetup {
         rootfs: File,
         servers: List<String>,
         replace: (String, String) -> Unit,
+    ): DnsConfigReport = writeResolvConf(rootfs, servers, replace, manual = false)
+
+    private fun writeResolvConf(
+        rootfs: File,
+        servers: List<String>,
+        replace: (String, String) -> Unit,
+        manual: Boolean,
     ): DnsConfigReport {
         val requested = servers.take(3).toList()
         val text = buildString {
-            appendLine("# written by dsh-app from the device's active network")
+            appendLine(if (manual) "# written by dsh-app from engine settings" else "# written by dsh-app from the device's active network")
             servers.forEach { appendLine("nameserver $it") }
             appendLine("options ${DnsConfigReport.OPTIONS}")
         }

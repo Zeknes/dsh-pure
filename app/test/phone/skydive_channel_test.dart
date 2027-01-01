@@ -12,6 +12,7 @@ import 'package:dsh_app/voice/voice_bridge.dart';
 import 'package:dsh_client/dsh_client.dart' show ProviderApi;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -78,6 +79,7 @@ http.Response _sseResponse(String text) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   group('SkydiveChannel serialization & SkydiveEvent parsing', () {
     const methods = MethodChannel('test/skydive');
@@ -1410,9 +1412,10 @@ class _CountingStartSkydiveChannel extends SkydiveChannel {
   @override
   Future<SkydiveStartResult> startSession({
     required String accessToken,
-    String? accountId,
+    required String accountId,
     required String prompt,
-    SkydiveCaptureMode captureMode = SkydiveCaptureMode.backgroundVirtual,
+    required SkydiveCaptureMode captureMode,
+    SkydiveGateway? gateway,
     SkydiveSpeed speed = SkydiveSpeed.standard,
     SkydiveReasoning reasoning = SkydiveReasoning.low,
     String? model,

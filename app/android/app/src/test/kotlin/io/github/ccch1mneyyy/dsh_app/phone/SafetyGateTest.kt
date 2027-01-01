@@ -130,7 +130,7 @@ class SafetyGateTest {
                     if (mode == ConfirmMode.ASK) {
                         val question = verdict as SafetyGate.Verdict.Confirm
                         assertFalse(question.request.firstInApp)
-                        assertTrue(question.request.allowRound)
+                        assertFalse(question.request.allowRound)
                     } else assertSame(SafetyGate.Verdict.Allow, verdict)
                 }
             }

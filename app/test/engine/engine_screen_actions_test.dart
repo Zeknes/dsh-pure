@@ -1,20 +1,37 @@
 import 'package:dsh_app/runtime/runtime_bridge.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
+import 'package:dsh_app/state/android_features.dart';
+import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
+import 'package:dsh_app/state/terminal_state.dart';
+import 'package:dsh_app/ui/common/page_hero.dart';
+import 'package:dsh_app/ui/engine/engine_proxy.dart';
 import 'package:dsh_app/ui/engine/engine_screen.dart';
 import 'package:dsh_app/ui/engine/log_view.dart';
+import 'package:dsh_app/ui/onboarding/runtime_setup_page.dart';
 import 'package:dsh_app/ui/shell/page_frame.dart';
+import 'package:dsh_app/ui/terminal/terminal_page.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../phone/support.dart' show FixedActiveHost;
 import '../safe_mode/support.dart';
 import '../shell/golden_harness.dart';
+import '../terminal/support.dart';
 
 class _Runtime extends RecordingRuntime {
   _Runtime(super.initial);
   final resets = <ResetKeep>[];
   @override
   Future<void> resetKeeping(ResetKeep keep) async => resets.add(keep);
+}
+
+class _TawcBridge extends FakeBridge {
+  final selections = <bool>[];
+  @override
+  Future<void> setTawcEngine(bool enabled) async => selections.add(enabled);
 }
 
 class _Logs extends LocalRuntimeLogsController {
@@ -25,8 +42,9 @@ class _Logs extends LocalRuntimeLogsController {
 }
 
 void main() {
-  Future<_Runtime> pump(WidgetTester tester, RuntimePhase phase, {_Logs? logs}) async {
-    final runtime = _Runtime(LocalRuntimeState(loaded: true, status: RuntimeStatus(phase: phase)));
+  Future<_Runtime> pump(WidgetTester tester, RuntimePhase phase, {_Logs? logs, Map<String, int>? restart}) async {
+    final status = RuntimeStatus(phase: phase, lastAutoRestart: restart);
+    final runtime = _Runtime(LocalRuntimeState(loaded: true, status: status));
     usePhoneSurface(tester);
     await tester.pumpWidget(
       goldenApp(
@@ -44,11 +62,308 @@ void main() {
     return runtime;
   }
 
+  testWidgets('#3184 a compatibility fallback can retry tawcroot only after a deliberate stop', (tester) async {
+    LocalRuntimeState fallback(RuntimePhase phase, {bool maintenance = false, bool direct = false}) =>
+        LocalRuntimeState(
+          loaded: true,
+          status: RuntimeStatus(
+            phase: phase,
+            directEngineFallbackReason: 'tawcrootFailed',
+            tawcFallbackExitCode: 159,
+            tawcEngineAvailable: true,
+            rootMaintenanceEnabled: maintenance,
+            directEngineEnabled: direct,
+          ),
+        );
+
+    final bridge = _TawcBridge();
+    final runtime = _Runtime(fallback(RuntimePhase.running));
+    usePhoneSurface(tester);
+    await tester.pumpWidget(
+      goldenApp(
+        home: const EngineScreen(),
+        brightness: Brightness.light,
+        overrides: [
+          operatingSystemProvider.overrideWithValue('android'),
+          localRuntimeProvider.overrideWith(() => runtime),
+          runtimeBridgeProvider.overrideWithValue(bridge),
+          settingsProvider.overrideWith(() => FakeSettings(const AppSettings(loaded: true))),
+        ],
+      ),
+    );
+    await tester.pump();
+    final retry = find.text('用 tawcroot 启动');
+    expect(find.textContaining('tawcroot 启动失败'), findsOneWidget);
+    expect(find.textContaining('退出码 159'), findsOneWidget);
+    expect(retry, findsNothing);
+    for (final state in [
+      fallback(RuntimePhase.stopping),
+      fallback(RuntimePhase.installed, maintenance: true),
+      fallback(RuntimePhase.installed, direct: true),
+    ]) {
+      runtime.emit(state);
+      await tester.pump();
+      expect(retry, findsNothing);
+    }
+    expect(runtime.starts, isEmpty);
+    expect(runtime.stops, 0);
+    expect(bridge.selections, isEmpty);
+    runtime.emit(fallback(RuntimePhase.installed));
+    await tester.pump();
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pump();
+    expect(bridge.selections, [true]);
+    expect(runtime.starts, ['start']);
+    expect(runtime.stops, 0);
+  });
+
+  test('#1740 a proxy can be local, IPv6 or HTTPS, but cannot carry credentials or a URL path', () {
+    for (final url in ['', 'http://127.0.0.1:7890', 'http://[::1]:8080/', 'https://proxy.test', 'HTTPS://代理.测试:443']) {
+      expect(validEngineProxy(url), isTrue, reason: url);
+    }
+    for (final url in [
+      'https://user:pass@proxy.test',
+      'http://user@host',
+      'http://host/path',
+      'http://host/path/..',
+      'http://user%40host',
+      'http://host\x00',
+      'https://host:${'9' * 60}',
+      'https://host?token=value',
+      'https://host#frag',
+      'http://localhost:65536',
+      'http://localhost:0',
+      'http://bad host',
+      'http://a\\b',
+      'socks://localhost',
+    ]) {
+      expect(validEngineProxy(url), isFalse, reason: url);
+    }
+  });
+
+  testWidgets('#1740 saving, reopening and clearing a proxy only changes the next local launch', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    const key = 'engine.network_proxy';
+    const proxy = 'http://127.0.0.1:7890';
+    final runtime = _Runtime(const LocalRuntimeState(loaded: true, status: runningStatus));
+    usePhoneSurface(tester);
+    tester.view.physicalSize = const Size(360 * 2, 640 * 2);
+    await tester.pumpWidget(
+      goldenApp(
+        home: const EngineScreen(),
+        brightness: Brightness.light,
+        overrides: [
+          operatingSystemProvider.overrideWithValue('android'),
+          localRuntimeProvider.overrideWith(() => runtime),
+          localRuntimeLogsProvider.overrideWith(() => _Logs()),
+          activeHostProvider.overrideWith(() => FixedActiveHost(HostRef.local)),
+          hostTerminalsProvider.overrideWith((_) async => false),
+          runtimeBridgeProvider.overrideWithValue(FakeBridge()),
+          settingsProvider.overrideWith(() => FakeSettings(const AppSettings(loaded: true))),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    final tile = find.byType(EngineProxyTile);
+    Future<void> edit() async {
+      await tester.scrollUntilVisible(tile, 300, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      await Scrollable.ensureVisible(tester.element(tile), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> submit(String value) async {
+      await tester.enterText(find.byType(TextField), value);
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+    }
+
+    await edit();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 316 * 2);
+    await tester.pumpAndSettle();
+    await submit('http://user@host');
+    expect(tester.takeException(), isNull);
+    expect(tester.getBottomRight(find.text('保存')).dy, lessThanOrEqualTo(640 - 316));
+    expect(find.byType(TextField), findsOneWidget);
+    expect(prefs.containsKey(key), isFalse);
+    await submit('  $proxy  ');
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    await prefs.reload();
+    expect(prefs.getString(key), proxy);
+    expect(find.text(proxy), findsNothing);
+    await edit();
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, proxy);
+    await submit('');
+    await prefs.reload();
+    expect(prefs.containsKey(key), isFalse);
+    expect(runtime.starts, isEmpty);
+    expect(runtime.stops, 0);
+  });
+
+  for (final os in ['android', 'ios']) {
+    testWidgets('stop on task removal is Android only ($os)', (tester) async {
+      usePhoneSurface(tester);
+      await tester.pumpWidget(
+        goldenApp(
+          home: const EngineScreen(),
+          brightness: Brightness.light,
+          overrides: [
+            operatingSystemProvider.overrideWithValue(os),
+            localRuntimeProvider.overrideWith(
+              () =>
+                  _Runtime(const LocalRuntimeState(loaded: true, status: RuntimeStatus(phase: RuntimePhase.installed))),
+            ),
+            runtimeBridgeProvider.overrideWithValue(FakeBridge()),
+            settingsProvider.overrideWith(() => FakeSettings(const AppSettings(loaded: true, stopOnTaskRemoval: true))),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final row = find.text('划掉任务时停止本机引擎');
+      expect(row, os == 'android' ? findsOneWidget : findsNothing);
+      await tester.scrollUntilVisible(find.text('诊断'), 300, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      expect(find.byType(EngineProxyTile), os == 'android' ? findsOneWidget : findsNothing);
+    });
+  }
+
+  testWidgets('copy notice in the runtime log sheet disappears together with the sheet', (tester) async {
+    usePhoneSurface(tester);
+    final logs = _Logs();
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = call.arguments['text'] as String;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await tester.pumpWidget(
+      goldenApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showRuntimeLogSheet(context, title: 'Install log'),
+              child: const Text('Open logs'),
+            ),
+          ),
+        ),
+        brightness: Brightness.light,
+        overrides: [localRuntimeLogsProvider.overrideWith(() => logs)],
+      ),
+    );
+    await tester.tap(find.text('Open logs'));
+    await tester.pumpAndSettle();
+    logs.show('runtime ready');
+    await tester.pump();
+    await tester.tap(find.byTooltip('复制'));
+    await tester.pumpAndSettle();
+    expect(copied, 'runtime ready');
+    final notice = find.text('已复制 1 行');
+    expect(find.descendant(of: find.byType(BottomSheet), matching: notice), findsOneWidget);
+    expect(notice.hitTestable(), findsOneWidget);
+    Navigator.of(tester.element(find.byType(LogView))).pop();
+    await tester.pumpAndSettle();
+    expect(notice, findsNothing);
+  });
+
+  testWidgets('only a missing PRoot scratch directory gets a quieter label and copy retains stderr', (tester) async {
+    const dir = 'proot-23884-RkCbPK';
+    const cleanup = "proot error: can't chmod '/data/user/0/demo/cache/proot-tmp/$dir': No such file or directory";
+    final denied = cleanup.replaceFirst('No such file or directory', 'Permission denied');
+    final unrelated = cleanup.replaceFirst('cache/proot-tmp', 'files/home');
+    final ignored = cleanup.replaceFirst(dir, 'proot-other');
+    final logs = [cleanup, denied, unrelated, ignored];
+    usePhoneSurface(tester);
+    await tester.pumpWidget(
+      goldenApp(
+        home: Scaffold(body: LogView(lines: logs)),
+        brightness: Brightness.light,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('PRoot 临时目录已不存在 · $dir'), findsOneWidget);
+    expect(find.byTooltip(cleanup), findsOneWidget);
+    for (final line in logs.skip(1)) {
+      expect(find.text(line), findsOneWidget);
+    }
+    expect(LogActions.joined(logs), logs.join('\n'));
+  });
+
+  for (final host in [HostRef.local, const HostRef.ssh('other')]) {
+    testWidgets('Ubuntu tools prefill a fresh local terminal only (${host.kind})', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final backend = FakeTerminalBackend(terminals: [infoJson('busy')]);
+      final runtime = _Runtime(
+        const LocalRuntimeState(loaded: true, status: RuntimeStatus(phase: RuntimePhase.running)),
+      );
+      usePhoneSurface(tester);
+      await tester.pumpWidget(
+        goldenApp(
+          home: const EngineScreen(),
+          brightness: Brightness.light,
+          overrides: [
+            operatingSystemProvider.overrideWithValue('android'),
+            activeHostProvider.overrideWith(() => FixedActiveHost(host)),
+            hostTerminalsProvider.overrideWith((_) async => true),
+            ...terminalOverrides(backend),
+            localRuntimeProvider.overrideWith(() => runtime),
+            localRuntimeLogsProvider.overrideWith(_Logs.new),
+            runtimeBridgeProvider.overrideWithValue(FakeBridge()),
+            settingsProvider.overrideWith(() => FakeSettings(const AppSettings(loaded: true))),
+          ],
+        ),
+      );
+      await tester.pump();
+      final tools = find.text('安装常用 Ubuntu 工具');
+      await tester.scrollUntilVisible(find.text('诊断'), 300, scrollable: find.byType(Scrollable).first);
+      if (!host.isLocal) {
+        expect(tools, findsNothing);
+        return;
+      }
+      await tester.ensureVisible(tools);
+      await tester.pumpAndSettle();
+      await tester.tap(tools);
+      await settleTerminal(tester);
+      expect(find.byType(TerminalPage), findsOneWidget);
+      await settleTerminal(tester);
+      expect(backend.created, hasLength(1), reason: backend.calls.join(', '));
+      final id = backend.created.single['id']! as String;
+      expect(backend.attachOf(id).written, 'apt-get update && apt-get install curl unzip zstd jq less file');
+      expect(backend.attaches.where((a) => a.id == 'busy').every((a) => a.written.isEmpty), isTrue);
+    });
+  }
+
+  testWidgets('the latest automatic restart plan stays visible beside a recovered engine log', (tester) async {
+    final runtime = await pump(
+      tester,
+      RuntimePhase.running,
+      logs: _Logs(),
+      restart: {
+        'at': DateTime(2026, 12, 27, 14, 35, 16).millisecondsSinceEpoch,
+        'exitCode': 137,
+        'attempt': 2,
+        'delaySeconds': 15,
+      },
+    );
+    await tester.scrollUntilVisible(find.textContaining('上次安排自动重启'), 300, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('14:35:16'), findsOneWidget);
+    expect(find.textContaining('退出码 137，10 分钟内第 2 次，计划等待 15 秒'), findsOneWidget);
+    expect(runtime.starts, isEmpty);
+    expect(runtime.stops, 0);
+  });
+
   testWidgets('log batches update the terminal without rebuilding the engine page', (tester) async {
     final logs = _Logs();
     await pump(tester, RuntimePhase.installed, logs: logs);
     await tester.scrollUntilVisible(find.byType(TerminalCard), 300, scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
+    expect(find.textContaining('上次安排自动重启'), findsNothing);
     final page = tester.widget<AppPage>(find.byType(AppPage));
     for (var i = 0; i < 4; i++) {
       logs.show('line $i');

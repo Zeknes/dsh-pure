@@ -23,6 +23,7 @@ import '../common/scroll_edge_fade.dart';
 import '../common/segmented_pill.dart';
 import '../common/status_chip.dart';
 import '../plugins/plugin_widgets.dart' show PluginAvatar;
+import '../remote/managed_ssh_restart.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'plugin_share_sheet.dart' show pluginSourceText;
@@ -69,6 +70,7 @@ enum _Phase { planning, ready, running, done }
 class _ShareImportSheetState extends ConsumerState<ShareImportSheet> {
   ImportTarget? _target;
   ImportPlan? _plan;
+  GuestFs? _plannedFs;
   Object? _planError;
   int _planSeq = 0;
   Set<String> _selected = {};
@@ -76,6 +78,7 @@ class _ShareImportSheetState extends ConsumerState<ShareImportSheet> {
   final _steps = <String, StepStatus>{};
   ImportResult? _result;
   bool _restarting = false;
+  RemoteDshRestart? _remoteRestart;
 
   bool get _isProfile => widget.payload is ProfileShare;
 
@@ -92,6 +95,7 @@ class _ShareImportSheetState extends ConsumerState<ShareImportSheet> {
       final plan = await planImport(widget.payload, target, net: ref.read(shareNetProvider), fs: fs);
       if (!mounted || seq != _planSeq) return;
       setState(() {
+        _plannedFs = fs;
         _plan = plan;
         _selected = plan.defaultSelection;
         _phase = _Phase.ready;
@@ -105,13 +109,26 @@ class _ShareImportSheetState extends ConsumerState<ShareImportSheet> {
     }
   }
 
+  // Keep the selected host when the active host changes. Its install policy
+  // can change even while the connection stays up.
+  ImportTarget? _selectedTarget(List<ImportTarget> targets) =>
+      targets.where((t) => identical(t.connection, _target?.connection)).firstOrNull ?? targets.firstOrNull;
+
+  bool _needsPlan(ImportTarget? target) {
+    if (_phase == _Phase.running || _phase == _Phase.done) return false;
+    if (target == null) return false;
+    return !identical(target.connection, _target?.connection) || target.safeMode != _target?.safeMode;
+  }
+
   Future<void> _run() async {
     final plan = _plan;
-    final target = _target;
-    if (plan == null || target == null || _phase != _Phase.ready) return;
+    final target = _selectedTarget(_targets);
+    if (plan == null || target == null || _phase != _Phase.ready || _needsPlan(target)) return;
+    final fs = target.isLocal ? ref.read(guestFsProvider).asData?.value : null;
+    if (!identical(fs, _plannedFs)) return _planFor(target);
     final container = ProviderScope.containerOf(context, listen: false);
+    _remoteRestart = target.isLocal ? null : RemoteDshRestart.capture(context, target.client);
     final runner = container.read(pluginRunnerFactoryProvider)(container, target);
-    final fs = target.isLocal ? await container.read(guestFsProvider.future) : null;
     setState(() {
       _phase = _Phase.running;
       _steps.clear();
@@ -137,6 +154,11 @@ class _ShareImportSheetState extends ConsumerState<ShareImportSheet> {
     setState(() => _restarting = true);
     final container = ProviderScope.containerOf(context, listen: false);
     final navigator = Navigator.of(context);
+    if (_remoteRestart case final remote?) {
+      navigator.pop();
+      await remote.run();
+      return;
+    }
     unawaited(EngineControl.restart(container));
     navigator.pop();
   }
@@ -148,15 +170,12 @@ class _ShareImportSheetState extends ConsumerState<ShareImportSheet> {
     final l10n = context.l10n;
     final targets = ref.watch(importTargetsProvider);
     final current = _target;
-    if (_phase != _Phase.running && _phase != _Phase.done) {
-      final stillThere = current != null && targets.any((t) => identical(t.connection, current.connection));
-      if (!stillThere && targets.isNotEmpty) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && (_target == null || !targets.any((t) => identical(t.connection, _target!.connection)))) {
-            unawaited(_planFor(targets.first));
-          }
-        });
-      }
+    if (_needsPlan(_selectedTarget(targets))) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final target = _selectedTarget(_targets);
+        if (target != null && _needsPlan(target)) unawaited(_planFor(target));
+      });
     }
     final title = switch (widget.payload) {
       PluginShare() => l10n.pluginsInstallPlugin,
@@ -490,7 +509,7 @@ class _ShareImportSheetState extends ConsumerState<ShareImportSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             note(message, danger: failed > 0),
-            if (result.needsRestart && local)
+            if (result.needsRestart)
               Row(
                 children: [
                   Expanded(child: done),
@@ -500,7 +519,7 @@ class _ShareImportSheetState extends ConsumerState<ShareImportSheet> {
                       key: const ValueKey('share-import-restart'),
                       style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                       onPressed: _restarting ? null : _restart,
-                      child: Text(appL10n.pluginsRestartEngine),
+                      child: Text(_remoteRestart?.label ?? appL10n.pluginsRestartEngine),
                     ),
                   ),
                 ],

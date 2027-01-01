@@ -46,4 +46,11 @@ Future<void> shareConversation(BuildContext context, String sessionId) =>
     showSharePanel(context, ConversationSubject(sessionId: sessionId), scope: ShareScope.whole);
 
 Future<void> shareArtifact(BuildContext context, {required String sessionId, required Artifact artifact}) =>
-    showSharePanel(context, ArtifactSubject(sessionId: sessionId, artifact: artifact));
+    showSharePanel(
+      context,
+      ArtifactSubject(
+        sessionId: sessionId,
+        artifact: artifact,
+        container: ProviderScope.containerOf(context, listen: false),
+      ),
+    );

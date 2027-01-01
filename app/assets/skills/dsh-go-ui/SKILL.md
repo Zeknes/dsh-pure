@@ -1,13 +1,13 @@
 ---
 # dsh-go:managed — the dsh-go app keeps this skill up to date; delete this line to keep your own edits.
 name: dsh-go-ui
-description: DSH Pure 手机 App 原生界面的配置（$DSH_HOME/dsh-go/ui.json）：顶栏按钮、输入框上方的快捷胶囊、抽屉分组与排序、密度、隐藏元素、主题和强调色、平板快捷键、插件座位。只改 **DSH Pure 手机原生界面**；用户要改 Harness 网页版 / 桌面端、做 Cordis 插件或网页插件时，用官方技能，不要用本技能。用户要改 App 本身的样子时先加载它，比如「把顶栏的 XX 换成 YY」「输入框上面加个总结按钮」「抽屉按创建时间排」「把回合脚注藏掉」「换成暗色 / 黛青」「加个 ctrl+k 打开搜索」。Change how the DSH Pure phone app's native screens look and behave by editing ui.json; the Harness Web UI / Cordis plugins are the official skills' business.
-whenToUse: The user asks to change the DSH Pure app (手机 App / 原生界面) itself. Not for the Harness Web UI, Cordis plugins or DSH settings; anything that needs logic or data is a plugin (dsh-go-plugin).
+description: dsh-go 手机 App 原生界面的配置（$DSH_HOME/dsh-go/ui.json）：顶栏按钮、输入框上方的快捷胶囊、新对话建议卡、抽屉分组与排序、密度、隐藏元素、主题和强调色、平板快捷键、插件座位。只改 **dsh-go 手机原生界面**；用户要改 Harness 网页版 / 桌面端、做 Cordis 插件或网页插件时，用官方技能，不要用本技能。用户要改 App 本身的样子时先加载它，比如「把顶栏的 XX 换成 YY」「输入框上面加个总结按钮」「新对话页放几个常用问题」「抽屉按创建时间排」「把回合脚注藏掉」「换成暗色 / 黛青」「加个 ctrl+k 打开搜索」。Change how the dsh-go phone app's native screens look and behave by editing ui.json; the Harness Web UI / Cordis plugins are the official skills' business.
+whenToUse: The user asks to change the dsh-go app (手机 App / 原生界面) itself. Not for the Harness Web UI, Cordis plugins or DSH settings; anything that needs logic or data is a plugin (dsh-go-plugin).
 ---
 
-# DSH Pure 界面配置（ui.json）
+# dsh-go 界面配置（ui.json）
 
-DSH Pure 会读 `$DSH_HOME/dsh-go/ui.json`（`DSH_HOME` 默认 `~/.dsh`），按里面的声明改自己的原生界面。改完保存，已接线的键一两秒内自动生效，不用重启。
+dsh-go App 会读 `$DSH_HOME/dsh-go/ui.json`（`DSH_HOME` 默认 `~/.dsh`），按里面的声明改自己的原生界面。改完保存，已接线的键一两秒内自动生效，不用重启。
 
 **当前只有部分键真正接线，见下面的「生效状态」表。**没接线的键 App 仍会解析和校验，但界面不会变——不要向用户保证写了就生效。
 
@@ -15,10 +15,10 @@ DSH Pure 会读 `$DSH_HOME/dsh-go/ui.json`（`DSH_HOME` 默认 `~/.dsh`），按
 
 ## 和官方技能的分工
 
-- **本技能**：改 DSH Pure 手机 App 的原生界面（ui.json）。
+- **本技能**：改 dsh-go 手机 App 的原生界面（ui.json）。
 - **dsh-go-plugin**：给手机 App 加胶囊、菜单、状态条、原生面板、工具卡；要逻辑或数据时用它，不用 ui.json。
 - **官方 `cordis-plugin-development` 等**：Harness Web UI / 桌面端的插件、装饰、槽位、页面和 MCP；目录在工作区，安装走 `plugin_manager → install_bundle`。
-- 用户没点名界面载体时，手机上默认是 DSH Pure 原生界面；先确定载体再选技能，不看加载顺序。两套配置（ui.json / Cordis bundle）不要混写，也不要拿官方网页插件的做法套到 App 上。
+- 用户没点名界面载体时，手机上默认是 dsh-go 原生界面；先确定载体再选技能，不看加载顺序。两套配置（ui.json / Cordis bundle）不要混写，也不要拿官方网页插件的做法套到 App 上。
 
 ## 怎么改
 
@@ -43,12 +43,14 @@ DSH Pure 会读 `$DSH_HOME/dsh-go/ui.json`（`DSH_HOME` 默认 `~/.dsh`），按
 | `theme.mode` | 已接线：明暗切换生效 |
 | `composer.quickActions` | 已接线：输入框上方胶囊生效 |
 | `hide.pluginCapsule` | 已接线：隐藏 App 的插件聚合入口 |
+| `hide.companionRow` | 已接线：隐藏会话侧栏的「伙伴小屋」入口，角色、提醒和其他入口照常保留 |
 | `plugins.seats` | 已接线：插件座位生效 |
 | `header.actions` | 只校验，尚未接线 |
+| `emptyState.suggestions` | 只校验，尚未接线 |
 | `drawer.groups` / `drawer.sort` / `drawer.filter` | 只校验，尚未接线 |
-| `density` | 只校验，尚未接线 |
+| `density` | 已接线，`compact` 缩小原生 DSH 对话的消息间距，`comfortable` 使用主题间距。伙伴与外部 Agent 不受影响 |
 | `theme.accent` / `theme.accentPreset` | 只校验，尚未接线 |
-| `pet` | 只校验，尚未接线 |
+| `pet.id` | 仅当用户开启「跟随主机选择宠物」且本机已安装该宠物时生效 |
 | `shortcuts` | 只校验，尚未接线 |
 | `hide` 的其余项 | 只校验，尚未接线 |
 
@@ -64,6 +66,8 @@ DSH Pure 会读 `$DSH_HOME/dsh-go/ui.json`（`DSH_HOME` 默认 `~/.dsh`），按
   "composer": { "quickActions": [
     { "label": "总结", "action": { "type": "send", "text": "总结上面的对话，列三条要点" } },
     { "label": "压缩", "action": { "type": "command", "name": "compact" } } ] },
+  "emptyState": { "suggestions": [
+    { "title": "看看今天的待办", "subtitle": "读工作区里的 TODO.md", "action": { "type": "send", "text": "读一下 TODO.md，告诉我今天先做什么" } } ] },
   "drawer": { "groups": ["pinned", "folders", "today", "yesterday", "thisWeek", "earlier"], "sort": "activity", "filter": "all" },
   "density": "compact",
   "hide": ["turnFooter", "tokenCount"],
@@ -78,15 +82,16 @@ DSH Pure 会读 `$DSH_HOME/dsh-go/ui.json`（`DSH_HOME` 默认 `~/.dsh`），按
 | `version` | 必填，`1` |
 | `header.actions` | 聊天顶栏右侧按钮，按顺序显示。内置：`newChat`（新对话）、`detail`（对话详情）、`schedule`（定时任务时钟）、`agents`（子代理胶囊）、`model`（模型胶囊）。没列出的内置按钮会隐藏，`[]` 全部隐藏。自定义按钮最多 3 个：`id`（小写字母开头，字母数字和 -）、`icon`（见下）、`label`（≤ 8 字）、`action` |
 | `composer.quickActions` | 输入框上方的胶囊，≤ 8 个；`label` ≤ 10 字 + `action`。生成回复时自动收起 |
+| `emptyState.suggestions` | 新对话页的建议卡，≤ 6 张；`title` ≤ 20 字，`subtitle`（可选）≤ 40 字，`action` |
 | `drawer.groups` | 对话列表分组的顺序和可见性：`pinned` 置顶、`folders` 文件夹、`today`、`yesterday`、`thisWeek`、`earlier`；没列出的分组隐藏 |
 | `drawer.sort` | `activity`（最近活动）或 `created`（创建时间） |
 | `drawer.filter` | 打开抽屉时的筛选：`all`、`running`、`pending`、`unread` |
 | `density` | `compact` 或 `comfortable` |
-| `hide` | 要藏起来的元素：`turnFooter`（回合脚注）、`tokenCount`（token 数）、`reasoningDetails`（思考过程）、`activityStrip`（生成中的活动条）、`whaleTail`（鲸尾动画）、`todoPill`（待办条）、`goalBar`（目标条）、`pluginCapsule`（聊天输入框上方由 App 绘制的「插件」入口） |
+| `hide` | 要藏起来的元素：`turnFooter`（回合脚注）、`tokenCount`（token 数）、`reasoningDetails`（思考过程）、`activityStrip`（生成中的活动条）、`whaleTail`（鲸尾动画）、`todoPill`（待办条）、`goalBar`（目标条）、`pluginCapsule`（聊天输入框上方由 App 绘制的「插件」入口）、`companionRow`（会话侧栏的「伙伴小屋」入口） |
 | `theme.mode` | `system`、`light`、`dark` |
 | `theme.accentPreset` | `mist` 雾蓝、`daiqing` 黛青、`dusk` 暮紫、`turquoise` 松石、`amber` 琥珀、`graphite` 石墨 |
 | `theme.accent` | 自定义强调色 `#RRGGBB`（App 会自动调到对比度达标）；和 `accentPreset` 二选一 |
-| `pet` | `id`、`position`（`top-left` / `top-right` / `bottom-left` / `bottom-right`）、`quiet`（布尔）。当前只校验，不改变界面 |
+| `pet` | `id`、`position`（`top-left` / `top-right` / `bottom-left` / `bottom-right`）、`quiet`（布尔）。只用 `id` 选择本机已有的宠物，不接收文件路径或网址。例如 `{"pet":{"id":"pink-fish"}}`。`position` 和 `quiet` 只校验 |
 | `shortcuts` | 平板外接键盘快捷键，≤ 20 条：`keys` 如 `ctrl+k`、`ctrl+shift+n`、`alt+1`、`f5`（必须带 ctrl 或 alt，F 键除外；不能用 meta/cmd/win；`ctrl+a/c/v/x/y/z`、`ctrl+shift+v/z`、`alt+f4` 被占用）+ `action` |
 | `plugins.seats` | 插件在原生界面里怎么出现：`{ "<slot>": { "<npm 包名>": "native" \| "island" \| "web" \| "hidden" } }`（原生画 / 内嵌网页 / 在网页版打开 / 隐藏）。slot 名见 `schema.json` 的 `x-dsh-go.slots.known`；`unseatable` 里的是 App 自己的界面，不放插件 |
 

@@ -21,6 +21,7 @@ import '../../common/list_page_row.dart';
 import '../../plugins/view/plugin_view.dart' show PluginMark;
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
+import 'theme_studio_controls.dart' show AssistantAvatarSizePicker;
 import 'theme_studio_sheet.dart';
 
 export 'theme_studio_sheet.dart' show ThemeStudioSheet;
@@ -256,6 +257,8 @@ class _ThemePacksSectionState extends ConsumerState<ThemePacksSection> {
             onExport: () => unawaited(_exportZip(pack)),
             onDelete: () => unawaited(_removePack(pack)),
           ),
+          if (activeId == pack.id && previewId == null && pack.components.assistantAvatar != null)
+            const Padding(padding: EdgeInsets.fromLTRB(16, 0, 16, 12), child: AssistantAvatarSizePicker()),
         ],
         if (pluginThemes.isNotEmpty || fallbackReason != PluginThemeFallbackReason.none) ...[
           const SizedBox(height: 8),

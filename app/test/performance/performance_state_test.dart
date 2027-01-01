@@ -35,7 +35,7 @@ void main() {
         expect(policy.petEnabled, full);
         expect(policy.autoStartLocal, full);
         expect(policy.recommendRemote, !full);
-        expect(policy.keepEngineInBackground, isFalse);
+        expect(policy.toMap(), isNot(contains('keepEngineInBackgroundDefault')));
       });
     }
 
@@ -118,6 +118,16 @@ void main() {
       container.invalidate(settingsProvider);
       await loaded(container);
       expect(container.read(settingsProvider).hardwareEnterSends, isTrue);
+    });
+
+    test('holding the empty composer to talk defaults on and can be disabled across launches', () async {
+      start();
+      await loaded(container);
+      expect(container.read(settingsProvider).holdEmptyFieldToTalk, isTrue);
+      await container.read(settingsProvider.notifier).setHoldEmptyFieldToTalk(false);
+      container.invalidate(settingsProvider);
+      await loaded(container);
+      expect(container.read(settingsProvider).holdEmptyFieldToTalk, isFalse);
     });
 
     test('low device defaults do not create user preference keys', () async {

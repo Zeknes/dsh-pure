@@ -5,6 +5,7 @@
 import 'dart:io';
 import 'dart:math';
 
+import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/share_code/conversation_share.dart';
 import 'package:dsh_app/state/artifacts.dart' show FilesChannel;

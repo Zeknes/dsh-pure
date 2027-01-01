@@ -479,6 +479,56 @@ void main() {
         expect(find.descendant(of: tile('dsh-approval-gate'), matching: find.text('有更新')), findsNothing);
       });
 
+      testWidgets('installed update filter composes with search and keeps withdrawal warnings', (tester) async {
+        await pumpScreen(tester, tab: PluginsTab.installed);
+        final filter = find.text('有更新 · 2');
+        expect(filter, findsOneWidget);
+        await tester.tap(filter);
+        await tester.pumpAndSettle();
+        expect(tile('天气'), findsOneWidget);
+        expect(find.textContaining('1.1.0 → 1.2.0'), findsOneWidget);
+        expect(tile('dsh-approval-gate'), findsOneWidget);
+        expect(find.text('此版本已下架，建议卸载'), findsOneWidget);
+        expect(find.text('会话搜索'), findsNothing);
+        await tester.enterText(find.byType(TextField).first, '天气');
+        await tester.pumpAndSettle();
+        expect(tile('天气'), findsOneWidget);
+        expect(tile('dsh-approval-gate'), findsNothing);
+        await tester.enterText(find.byType(TextField).first, '');
+        await tester.tap(filter);
+        await tester.pumpAndSettle();
+        expect(find.text('会话搜索'), findsOneWidget);
+        expect(npmAsked, isEmpty);
+      });
+
+      testWidgets('a host update removes current versions from the filter and restores the list', (tester) async {
+        await client.mux.ready(timeout: const Duration(seconds: 2));
+        await pumpScreen(tester, tab: PluginsTab.installed);
+        await tester.tap(find.text('有更新 · 2'));
+        await tester.pumpAndSettle();
+
+        Future<void> publish(List<Object?> rows) async {
+          carrier.handlers['pluginManager/listBundles'] = (_) => rows;
+          carrier.emit('plugin-manager/changed', {'reason': 'install'});
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.pumpAndSettle();
+        }
+
+        final current = bundleJson('@someone/dsh-weather', version: '1.2.0', title: {'zh': '天气', 'en': 'Weather'});
+        await publish([...sampleBundles, current]);
+        expect(find.text('有更新 · 1'), findsOneWidget);
+        expect(tile('天气'), findsNothing);
+        expect(tile('dsh-approval-gate'), findsOneWidget);
+        await publish([current, sampleBundles.last]);
+        expect(find.text('有更新 · 1'), findsNothing);
+        expect(tile('天气'), findsOneWidget);
+        expect(find.text('会话搜索'), findsOneWidget);
+        expect(carrier.argsOf('pluginManager/removeBundle'), isEmpty);
+        expect(carrier.argsOf('pluginManager/installBundle'), isEmpty);
+        expect(npmAsked, isEmpty);
+      });
+
       testWidgets('the installed detail: the warning, 卸载, and 有更新 to the market', (tester) async {
         await pumpScreen(tester, tab: PluginsTab.installed);
         await tester.tap(tile('dsh-approval-gate'));

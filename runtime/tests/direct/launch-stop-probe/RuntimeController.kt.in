@@ -21,6 +21,7 @@ class RuntimeController {
     private val initialProbe = java.util.concurrent.CountDownLatch(0) // Already installed and probed.
     private val safeState = SafeState.OFF
     private val safShare = Share()
+    val initialProbe = Probe()
     private val serviceRecovery = RuntimeServiceRecovery(null) { true }
     val worker = QueuedWorker()
     var starts = 0
@@ -37,7 +38,19 @@ class RuntimeController {
     }
     private fun autoSafe(): Boolean = true
     private fun setPhase(next: Phase) { phase = next }
-    companion object { fun get(context: Context): RuntimeController = context.controller }
+    companion object {
+        var acquiredOn: Thread? = null
+        fun get(context: Context): RuntimeController {
+            acquiredOn = Thread.currentThread()
+            return context.controller
+        }
+    }
+}
+
+class Probe {
+    var waitedOn: Thread? = null
+    val isReady get() = waitedOn != null
+    fun await() { waitedOn = Thread.currentThread() }
 }
 
 enum class SafeState(val wire: String) { OFF("off") }

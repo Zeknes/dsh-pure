@@ -47,6 +47,9 @@ class PhoneRuntimeCoreTest {
         val ledger = PhoneTaskObservations(tasks)
         val actions = mutableListOf<PhoneAction>()
         val prompts = mutableListOf<ConfirmRequest>()
+        val statuses = mutableListOf<String>()
+        var accessibility = A11yState.CONNECTED
+        val notices = mutableListOf<String>()
         var locked = false
         var enabled = true
         var policies = PhonePolicies()
@@ -431,11 +434,11 @@ class PhoneRuntimeCoreTest {
             override fun gate() = object : UserGate {
                 override fun confirm(request: ConfirmRequest): Decision { prompts += request; return answer(request) }
                 override fun handoff(reason: String, timeoutMs: Long) = HandoffResult.STOP
-                override fun status(text: String?) {}
+                override fun status(text: String?) { if (text != null) statuses += text }
             }
-            override fun a11yState() = A11yState.CONNECTED
+            override fun a11yState() = accessibility
             override fun backgroundUnavailable() = "background unavailable"
-            override fun notifyFix(kind: String) {}
+            override fun notifyFix(kind: String) { notices += kind }
             override fun zone() = ZoneId.of("UTC")
             override fun system() = object : SystemApi {
                 override fun apps() = installedApps
@@ -465,6 +468,24 @@ class PhoneRuntimeCoreTest {
 
     private fun tap(text: String, vararg extra: Pair<String, Any?>) = mapOf("do" to "tap", "on" to mapOf("text" to text)) + extra
     private fun steps(result: Map<*, *>) = (result["steps"] as List<*>).map { it as Map<*, *> }
+
+    @Test fun unavailableScreenRequestsAccessibilityOnlyForADisconnectedMainDriver() {
+        Fixture().use { f ->
+            f.main.available = false
+            f.background.available = false
+            fun read(background: Boolean = false) {
+                val result = f.core.call(PhoneToolCatalog.SCREEN, mapOf("background" to background))
+                assertTrue(result.isError)
+                assertTrue(result.text.contains("driver unavailable"))
+            }
+            read()
+            f.accessibility = A11yState.DISABLED
+            read(background = true)
+            assertTrue(f.notices.isEmpty())
+            read()
+            assertEquals(listOf("a11y"), f.notices)
+        }
+    }
 
     @Test fun refusedOrClosedProbeDoesNotReserveAnUnusedRunSlot() {
         for (stage in listOf("reserved", "beforeAdmission", "afterAdmission")) Fixture().use { legacy ->
@@ -1261,6 +1282,48 @@ class PhoneRuntimeCoreTest {
         }
     }
 
+    @Test fun overlayShowsTheCurrentPlanStepWithoutCarryingItIntoTheNextCall() {
+        Fixture().use { f ->
+            assertEquals("done", f.run(tap("继续"), tap("继续"))["outcome"])
+            assertTrue(f.statuses.toString(), f.statuses.any { it.contains("1/2") })
+            assertTrue(f.statuses.toString(), f.statuses.any { it.contains("2/2") })
+            f.statuses.clear()
+            assertEquals("done", f.run(tap("继续"))["outcome"])
+            assertTrue(f.statuses.isNotEmpty())
+            assertTrue(f.statuses.none { it.contains("/2") || it.contains("1/1") })
+        }
+    }
+
+    @Test fun appApprovalIsReusedByLaterRunsWithoutSensitiveWordGate() {
+        Fixture().use { f ->
+            val open = mapOf("do" to "open", "app" to "sample.app")
+            assertEquals("done", f.run(open, tap("继续"))["outcome"])
+            assertEquals("done", f.run(open, tap("继续"))["outcome"])
+            assertEquals(1, f.prompts.size)
+            f.main.nodes = listOf(button("发送"))
+            assertEquals("done", f.run(tap("发送"), tap("发送"))["outcome"])
+            assertEquals(1, f.prompts.size)
+        }
+    }
+
+    @Test fun taskModePlanAppApprovalDoesNotWaiveLaterUnlistedApps() {
+        Fixture().use { f ->
+            f.policies = f.policies.copy(confirmMode = ConfirmMode.TASK)
+            assertEquals("done", f.run(mapOf("do" to "open", "app" to "sample.app"))["outcome"])
+            f.main.nodes = listOf(button("发送"))
+            assertEquals("done", f.run(tap("发送"), tap("发送"))["outcome"])
+            f.main.packageName = "other.app"
+            f.main.nodes = listOf(button("继续"))
+            assertEquals("done", f.run(tap("继续"))["outcome"])
+            assertEquals(2, f.prompts.size)
+            assertEquals(setOf("sample.app"), f.prompts.first().appPackages)
+            assertEquals("other.app", f.prompts.last().packageName)
+            assertFalse(f.tasks.isWaived)
+            assertEquals(1, f.launchCount)
+            assertEquals(3, f.actions.size)
+        }
+    }
+
     @Test fun declinedOrStoppedAppApprovalNeverStartsThePlan() {
         for (decision in listOf(Decision.DENY, Decision.STOP, Decision.UNAVAILABLE)) Fixture().use { f ->
             f.answer = { decision }
@@ -1710,6 +1773,17 @@ class PhoneRuntimeCoreTest {
             f.run(mapOf("do" to "type", "text" to "new private content"))
             assertNull(f.lastOutput!!.nativePlanResult!!.steps.single().inputLabel)
             assertEquals(false, f.lastOutput!!.nativePlanResult!!.steps.single().targetSensitive)
+        }
+    }
+
+    @Test fun mainScreenLongPassageIsDispatchedOnceAndDoesNotImplicitlySubmit() {
+        Fixture().use { f ->
+            f.main.nodes = listOf(input(hint = "正文", viewId = "sample.app:id/body"))
+            val text = "章节。\n".repeat(2_048)
+            assertEquals("done", f.run(mapOf("do" to "type", "text" to text))["outcome"])
+            val write = f.actions.single() as PhoneAction.Type
+            assertEquals(text, write.text)
+            assertFalse(write.submit)
         }
     }
 

@@ -309,29 +309,20 @@ class InstalledPluginsController extends AsyncNotifier<List<PluginBundle>?> {
       _buildRead = null;
       return null;
     }
+    // Manual inventory refreshes advance _loadSeq without changing the
+    // client. Keep observing this connection until the provider rebuilds.
     final ownerChanges = host.client.mux.states.listen((_) {
-      if (seq != _loadSeq) return;
       for (final name in _removals.keys.toList()) {
         cancelRemoval(name);
       }
     });
     Timer? debounce;
-    Future<void> refreshChanged() async {
-      final before = _loadSeq;
-      if (state.isLoading) {
-        try {
-          await future;
-        } on Object {
-          // The failed initial read is already in state. This later Host event
-          // still requires a fresh read, just as it does after an old success.
-        }
-      }
-      if (r.mounted && before == _loadSeq) await refresh();
-    }
-
     void scheduleRefresh() {
       debounce?.cancel();
-      debounce = Timer(const Duration(milliseconds: 300), () => unawaited(refreshChanged().catchError((Object _) {})));
+      debounce = Timer(
+        const Duration(milliseconds: 300),
+        () => unawaited(_refreshAfterChange().catchError((Object _) {})),
+      );
     }
 
     final sub = host.client.pluginManagerEvents.listen((event) {
@@ -361,6 +352,20 @@ class InstalledPluginsController extends AsyncNotifier<List<PluginBundle>?> {
     return _visible(bundles);
   }
 
+  /// A Host event or completed install can postdate the first request.
+  /// Let the build settle, then read again unless another refresh took over.
+  Future<void> _refreshAfterChange() async {
+    final r = ref;
+    final before = _loadSeq;
+    if (state.isLoading) {
+      try {
+        await future;
+      } on Object {
+        // A failed initial read still needs the post-change snapshot.
+      }
+    }
+    if (r.mounted && before == _loadSeq) await refresh();
+  }
   /// Re-reads the list; keeps the old one (and rethrows) on failure.
   Future<void> refresh() async {
     final r = ref;

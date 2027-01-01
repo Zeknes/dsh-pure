@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../share_code/conversation_export.dart';
 import '../../share_code/conversation_html.dart';
@@ -27,6 +28,7 @@ import '../export/conversation_markdown.dart' show conversationMarkdown;
 import '../export/conversation_out.dart';
 import 'share_selection.dart';
 import 'share_panel_pages.dart';
+import 'share_recap.dart';
 
 /// How much of a conversation goes out.
 enum ShareScope {
@@ -91,21 +93,32 @@ final class ConversationSubject extends ShareSubject {
 
 /// A file delivered by the host.
 final class ArtifactSubject extends ShareSubject {
-  const ArtifactSubject({required this.sessionId, required this.artifact});
+  const ArtifactSubject({required this.sessionId, required this.artifact, this.container});
 
   final String sessionId;
   final Artifact artifact;
+
+  /// The providers of the page it is shared from: they may read the file from elsewhere
+  /// than the current conversation's Host.
+  final ProviderContainer? container;
 }
 
 /// Opens the share panel for [subject], at [scope] (default: the reply when
 /// there is one, otherwise the whole conversation).
 Future<void> showSharePanel(BuildContext context, ShareSubject subject, {ShareScope? scope}) {
-  HapticFeedback.selectionClick();
+  Feel.tick();
+  final container = switch (subject) {
+    ArtifactSubject(:final container) => container,
+    _ => null,
+  };
   return showAppSheet<void>(
     context,
     dismissal: SheetDismissal.drag,
     heightFactor: 0.92,
-    builder: (_) => SharePanel(subject: subject, scope: scope),
+    builder: (_) {
+      final panel = SharePanel(subject: subject, scope: scope);
+      return container == null ? panel : UncontrolledProviderScope(container: container, child: panel);
+    },
   );
 }
 
@@ -336,7 +349,7 @@ class SharePanelModel extends ChangeNotifier {
     _built = null;
     _building = null;
     _error = null;
-    _fileSaved = false;
+    _savedFor = null;
     _notify();
   }
 
@@ -535,7 +548,7 @@ class SharePanelModel extends ChangeNotifier {
   // ── 文件 ─────────────────────────────────────────────────────────────────
 
   ConversationFormat _format = ConversationFormat.file;
-  bool _fileSaved = false;
+  Object? _savedFor;
   Timer? _doneTimer;
 
   ConversationFormat get format => _format;
@@ -544,31 +557,46 @@ class SharePanelModel extends ChangeNotifier {
     if (value == _format) return;
     _format = value;
     _error = null;
-    _fileSaved = false;
+    _savedFor = null;
     _notify();
   }
 
   /// Just saved: 「已保存」 for a moment.
-  bool get fileSaved => _fileSaved;
+  bool get fileSaved => _savedFor == _format;
+  bool recapSaved(ShareRecap recap) => identical(_savedFor, recap);
 
   /// The chosen form can't go out: over the size a file can carry.
   bool get fileTooLarge => _format.carriesFile && (_built?.tooLarge ?? false);
 
-  Future<void> saveFile() => _busy(ShareWork.saving, () async {
+  Future<({String name, String text, ConversationFormat format})?> _fileContent(ShareRecap? recap) async {
+    if (recap != null) {
+      // Only what the person reviewed, even if more history arrived since.
+      const format = ConversationFormat.markdown;
+      final name = ConversationOut.fileName('${recap.title}-${DateTime.now().millisecondsSinceEpoch}', format);
+      return (name: name, text: recap.markdown, format: format);
+    }
+    final built = await prepare();
+    if (_format.carriesFile && built.tooLarge) return null;
+    return (name: ConversationOut.fileName(built.share.title, _format), text: built.of(_format).text, format: _format);
+  }
+
+  Future<void> saveFile({ShareRecap? recap}) => _busy(ShareWork.saving, () async {
     try {
       if (artifact case final a?) {
-        await _ref.read(artifactFilesProvider).saveToDownloads(a.sessionId, a.artifact, onProgress: _onProgress);
+        await _ref
+            .read(artifactFilesFor(a.sessionId))
+            .saveToDownloads(a.sessionId, a.artifact, onProgress: _onProgress);
       } else {
         final out = _ref.read(conversationOutProvider);
-        final built = await prepare();
-        final content = built.of(_format).text;
-        await out.save(ConversationOut.fileName(built.share.title, _format), content, _format);
+        final content = await _fileContent(recap);
+        if (content == null) return;
+        await out.save(content.name, content.text, content.format);
       }
-      HapticFeedback.lightImpact();
-      _fileSaved = true;
+      Feel.finished();
+      _savedFor = recap ?? _format;
       _doneTimer?.cancel();
       _doneTimer = Timer(const Duration(milliseconds: 2400), () {
-        _fileSaved = false;
+        _savedFor = null;
         _notify();
       });
     } on PlatformException catch (e) {
@@ -578,16 +606,16 @@ class SharePanelModel extends ChangeNotifier {
     }
   });
 
-  Future<void> shareFile() => _busy(ShareWork.sharing, () async {
+  Future<void> shareFile({ShareRecap? recap}) => _busy(ShareWork.sharing, () async {
     try {
       if (artifact case final a?) {
-        await _ref.read(artifactFilesProvider).share(a.sessionId, a.artifact, onProgress: _onProgress);
+        await _ref.read(artifactFilesFor(a.sessionId)).share(a.sessionId, a.artifact, onProgress: _onProgress);
       } else {
         final out = _ref.read(conversationOutProvider);
-        final built = await prepare();
-        final content = built.of(_format).text;
-        final file = await out.write(ConversationOut.fileName(built.share.title, _format), content);
-        await out.shareFile(file, _format);
+        final content = await _fileContent(recap);
+        if (content == null) return;
+        final file = await out.write(content.name, content.text);
+        await out.shareFile(file, content.format);
       }
     } catch (e) {
       _error = artifact != null && e is! PlatformException ? artifactErrorText(e) : appL10n.viewShareOpenFailed;

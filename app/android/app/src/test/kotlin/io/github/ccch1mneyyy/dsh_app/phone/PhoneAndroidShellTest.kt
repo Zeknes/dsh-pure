@@ -64,7 +64,7 @@ class PhoneAndroidShellTest {
     }
 
     private fun parse(command: Any?, extra: Map<String, Any?> = emptyMap()) =
-        PhoneAndroidShell.parse(Args(mapOf("command" to command) + extra))
+        (PhoneAndroidShell.parse(Args(mapOf("command" to command) + extra)) as? Either.Right)?.value
 
     @Test fun parserPreservesTheEntireCommandAndUsesBoundedDefaultTimeout() {
         val command = " \tprintf '%s\n' 'a;b'\r\nprintf done\n "
@@ -78,7 +78,7 @@ class PhoneAndroidShellTest {
     @Test fun commandRequiresARealNonblankStringAndOnlyDocumentedKeys() {
         for (command in listOf(null, true, 1, 1L, listOf("id"), "", " \t\r\n"))
             assertNull("must reject command=$command", parse(command))
-        assertNull(PhoneAndroidShell.parse(Args(emptyMap())))
+        assertTrue(PhoneAndroidShell.parse(Args(emptyMap())) is Either.Left)
         for (key in listOf("backend", "uid", "background", "screen", "max_output_bytes", "confirm"))
             assertNull("must reject extra key $key", parse("id", mapOf(key to null)))
     }

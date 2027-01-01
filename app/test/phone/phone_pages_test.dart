@@ -11,6 +11,7 @@ import 'package:dsh_app/ui/phone/dnd_mode_page.dart';
 import 'package:dsh_app/ui/phone/phone_widgets.dart';
 import 'package:dsh_app/ui/phone/restricted_settings_guide.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -38,6 +39,17 @@ void main() {
       await tester.tap(find.text('小米 / Redmi'));
       await tester.pumpAndSettle();
       expect(selected('小米 / Redmi'), isTrue);
+      expect(find.textContaining('辅助功能 → 已下载的应用'), findsOneWidget);
+      expect(find.textContaining('点右上角三个点，选「允许受限制的设置」'), findsOneWidget);
+      expect(tester.widget<GuideDiagram>(find.byType(GuideDiagram)).advanced, isFalse);
+
+      await tester.tap(find.text('HyperOS 3'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('允许应用获取权限'), findsOneWidget);
+      expect(find.byType(GuideDiagram), findsNothing);
+
+      await tester.tap(find.text('MIUI'));
+      await tester.pumpAndSettle();
       expect(find.text('在「高级设置」里找到「允许受限制的设置」，打开它。'), findsOneWidget);
       expect(tester.widget<GuideDiagram>(find.byType(GuideDiagram)).advanced, isTrue);
 
@@ -142,13 +154,13 @@ void main() {
       await tester.tap(find.text('用 Shizuku 开启'));
       await tester.pumpAndSettle();
       expect(h.native!.callsOf('setBackgroundMode').single.arguments, {'mode': 'shizuku'});
-      expect(find.text('正在使用：Shizuku'), findsOneWidget);
+      expect(find.text('已连接 Shizuku'), findsOneWidget);
       expect(find.text('用 Shizuku 开启'), findsNothing);
 
       await tester.tap(find.widgetWithText(TextButton, '关闭'));
       await tester.pumpAndSettle();
       expect(h.native!.callsOf('setBackgroundMode').last.arguments, {'mode': 'off'});
-      expect(find.text('正在使用：Shizuku'), findsNothing);
+      expect(find.text('已连接 Shizuku'), findsNothing);
     });
 
     testWidgets('Sui can grant and enable without the Shizuku manager', (tester) async {
@@ -212,6 +224,8 @@ void main() {
       expect(find.textContaining('连点「版本号」7 次'), findsNothing);
       await openPhoneFold(tester, 'phone-adb-pairing-help');
       expect(find.textContaining('使用配对码配对设备'), findsWidgets);
+      final missingCode = find.textContaining('系统未提供配对码');
+      expect(missingCode, findsOneWidget);
       expect(find.textContaining('连点「版本号」7 次'), findsOneWidget);
       // Unknown wireless-debugging state is not presented as a failed check.
       expect(find.text('不确定'), findsNothing);
@@ -229,6 +243,18 @@ void main() {
       await tester.pump();
       expect(button(tester, '配对').onPressed, isNull);
       await tester.enterText(fields.at(0), '482913');
+      await tester.pump();
+      expect(button(tester, '配对').onPressed, isNotNull, reason: 'pairing port discovery remains optional');
+      for (final port in ['0', '65536']) {
+        await tester.enterText(fields.at(1), port);
+        await tester.pump();
+        expect(button(tester, '配对').onPressed, isNull);
+        expect(h.native!.callsOf('adbPair'), isEmpty);
+      }
+      final code = tester.widget<TextField>(fields.at(0));
+      expect(code.obscureText, isTrue);
+      expect(code.enableIMEPersonalizedLearning, isFalse);
+      expect(find.descendant(of: find.byType(AlertDialog), matching: missingCode), findsOneWidget);
       await tester.enterText(fields.at(1), '37123');
       await tester.pump();
       await tester.tap(find.text('配对'));
@@ -280,7 +306,7 @@ void main() {
       expect(dndSummary(const PhoneBackgroundStatus()), '需要 Android 14 及以上');
       expect(
         dndSummary(const PhoneBackgroundStatus(androidOk: true, mode: PhoneBackgroundMode.adb, ready: true)),
-        '自连 ADB · 可以用了',
+        '自连 ADB · 后台通道已连接',
       );
       expect(
         dndSummary(const PhoneBackgroundStatus(androidOk: true, mode: PhoneBackgroundMode.shizuku)),

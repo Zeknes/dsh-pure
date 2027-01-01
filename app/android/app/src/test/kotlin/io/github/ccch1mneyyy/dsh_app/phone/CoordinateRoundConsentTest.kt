@@ -47,6 +47,7 @@ class CoordinateRoundConsentTest {
         for (gesture in listOf(PhoneAction.CoordinateGesture.LONG, PhoneAction.CoordinateGesture.SWIPE)) {
             val f = Fixture()
             f.approveApp()
+            f.decision = Decision.ALLOW_ONCE
             repeat(2) { assertTrue(f.resolve(f.tap(gesture = gesture)) is SafetyGate.Result.Go) }
             assertEquals(3, f.asks)
         }

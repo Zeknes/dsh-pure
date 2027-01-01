@@ -24,7 +24,7 @@ class _ModeSheet extends ConsumerWidget {
                   title: _modeName(l10n, mode),
                   subtitle: switch (mode) {
                     SkydiveCaptureMode.mainA11y when !_modeReady(mode, s.native, phone) =>
-                      phone.a11y.enabled ? l10n.skydiveAccessDisconnected : l10n.skydiveNeedsAccess,
+                      _accessHint(l10n, phone),
                     _ when !_modeReady(mode, s.native, phone) => l10n.skydiveNeedsChannel,
                     SkydiveCaptureMode.backgroundVirtual => l10n.skydiveBackgroundHint,
                     SkydiveCaptureMode.mainPrivileged => l10n.skydiveMainHint,

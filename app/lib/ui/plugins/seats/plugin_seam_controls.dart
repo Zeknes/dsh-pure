@@ -30,7 +30,7 @@ class _PluginSeamControlsState extends ConsumerState<PluginSeamControls> {
   Future<void> _setOverlay(HostRef host, bool enabled) async {
     setState(() => _saving = true);
     try {
-      await ref.read(seatPreferencesProvider.notifier).setOverlay(host, widget.package, enabled);
+      await ref.read(seatPreferencesProvider.notifier).setVisible(host, widget.package, enabled);
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(context.l10n.commonSaveFailedRetry)));

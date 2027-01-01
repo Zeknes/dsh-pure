@@ -1,6 +1,7 @@
 // What a call shows behind its light (CallBackdrop): deep water (always drawn,
 // the others sit on it), the person's own picture softened and darkened so the
-// words stay readable. Chosen from the call page's 背景 key or 设置 › 语音.
+// words stay readable, or her — 伙伴小屋's character, alone on the water,
+// mouthing the call's voice. Chosen from the call page's 背景 key or 设置 › 语音.
 
 import 'dart:async';
 import 'dart:io';
@@ -8,13 +9,14 @@ import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../speech/speech_audio.dart';
 import '../../../speech/speech_settings.dart';
+import '../../../state/android_features.dart' show operatingSystemProvider;
 import '../../../state/voice_settings.dart';
 import '../../common/app_sheet.dart';
 import '../../companion/companion_voice_page.dart';
@@ -52,6 +54,10 @@ final callBackdropPickerProvider = Provider<Future<String?> Function()>(
     return file.path;
   },
 );
+
+/// Her pack is there to be shown (null: yes; otherwise why not).
+bool companionReady(AsyncValue<String?> availability) =>
+    availability is AsyncData<String?> && availability.value == null;
 
 // ── Layers ─────────────────────────────────────────────────────────────────
 
@@ -218,6 +224,46 @@ class _BackdropChooserState extends ConsumerState<_BackdropChooser> {
           ),
           if (widget.inCall) ...[
             const SizedBox(height: 20),
+            Text(l10n.speechCallPause, style: theme.textTheme.titleSmall),
+            const SizedBox(height: 10),
+            SegmentedPill<CallPause>(
+              key: const ValueKey('call-pause'),
+              segments: callPauseSegments(l10n),
+              selected: settings.pause,
+              onChanged: (pause) =>
+                  unawaited(ref.read(callSettingsProvider.notifier).edit((saved) => saved.copyWith(pause: pause))),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              l10n.speechCallPauseHint,
+              style: theme.textTheme.bodySmall?.copyWith(color: DshColors.of(context).textTertiary),
+            ),
+            const SizedBox(height: 16),
+            SheetGroup(
+              margin: EdgeInsets.zero,
+              children: [
+                SettingsSwitchTile(
+                  key: const ValueKey('call-barge-in'),
+                  title: l10n.speechCallBargeIn,
+                  subtitle: l10n.speechCallBargeInHint,
+                  value: settings.bargeIn,
+                  onChanged: (on) =>
+                      unawaited(ref.read(callSettingsProvider.notifier).edit((saved) => saved.copyWith(bargeIn: on))),
+                ),
+                SettingsSwitchTile(
+                  key: const ValueKey('call-background'),
+                  title: l10n.speechCallBackground,
+                  subtitle: l10n.speechCallBackgroundHint,
+                  value: settings.background,
+                  onChanged: (on) => unawaited(
+                    ref.read(callSettingsProvider.notifier).edit((saved) => saved.copyWith(background: on)),
+                  ),
+                ),
+                const CallIdleTile(),
+                if (ref.watch(operatingSystemProvider) == 'android') const CallVolumeGateTile(),
+              ],
+            ),
+            const SizedBox(height: 20),
             Text(l10n.speechCallSpeechSection, style: theme.textTheme.titleSmall),
             const SizedBox(height: 6),
             SheetGroup(
@@ -287,7 +333,7 @@ class _Card extends StatelessWidget {
         onTap: onTap == null
             ? null
             : () {
-                HapticFeedback.selectionClick();
+                Feel.tick();
                 onTap!();
               },
         child: AnimatedOpacity(
@@ -388,6 +434,41 @@ class _Placeholder extends StatelessWidget {
   );
 }
 
+class CallVolumeGateTile extends ConsumerWidget {
+  const CallVolumeGateTile({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => SettingsSwitchTile(
+    key: const ValueKey('speech-call-volume-gate'),
+    title: context.l10n.speechCallVolumeGate,
+    subtitle: context.l10n.speechCallVolumeGateHint,
+    value: ref.watch(callSettingsProvider.select((s) => s.volumeGate)),
+    onChanged: (on) => unawaited(ref.read(callSettingsProvider.notifier).edit((s) => s.copyWith(volumeGate: on))),
+  );
+}
+
+class CallIdleTile extends ConsumerWidget {
+  const CallIdleTile({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    return SettingsSegmentTile<int>(
+      key: const ValueKey('speech-call-idle'),
+      title: l10n.speechCallIdle,
+      subtitle: l10n.speechCallIdleHint,
+      segments: [
+        for (final minutes in CallSettings.idleChoices)
+          PillSegment(minutes, minutes == 0 ? l10n.engineFieldOff : '$minutes'),
+      ],
+      selected: ref.watch(callSettingsProvider.select((s) => s.idleMinutes)),
+      onChanged: (minutes) =>
+          unawaited(ref.read(callSettingsProvider.notifier).edit((saved) => saved.copyWith(idleMinutes: minutes))),
+    );
+  }
+}
+
+/// 快 / 适中 / 耐心, for 停顿多久算说完 here and in the settings.
 List<PillSegment<CallPause>> callPauseSegments(L10n l10n) => [
   PillSegment(CallPause.quick, l10n.speechCallPauseQuick),
   PillSegment(CallPause.normal, l10n.speechCallPauseNormal),

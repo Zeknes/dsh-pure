@@ -26,6 +26,7 @@ class _Diagnostics extends DiagnosticsChannel {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
   test('diagnostics retains independent in-memory fallback and explicit report count', () async {
     SharedPreferences.setMockInitialValues({});
     const logs = ['first', 'same', 'same'];

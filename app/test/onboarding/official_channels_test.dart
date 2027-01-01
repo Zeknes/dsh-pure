@@ -312,6 +312,7 @@ void main() {
           tester,
         ) async {
           await pumpPage(tester, locale: locale, brightness: brightness, size: const Size(320, 568), scale: 1.5);
+          expect(find.textContaining('AGPL-3.0'), findsOneWidget);
           expect(tester.takeException(), isNull);
           final button = find.byKey(const ValueKey('official-channels-continue'));
           await tester.ensureVisible(button);

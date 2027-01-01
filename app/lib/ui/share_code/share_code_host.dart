@@ -6,7 +6,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data' show BytesBuilder;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,8 +16,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../../links/app_links.dart';
 import '../../share_code/conversation_share.dart';
+import '../../share_code/guest_fs.dart' show GuestFs;
+import '../../share_code/share_code_state.dart';
 import '../../share_code/share_codec.dart';
+import '../../share_code/share_link.dart';
 import '../../share_code/share_models.dart';
+import '../../share_code/share_net.dart';
 import 'import_sheet.dart';
 
 /// Short copy for a share code that can't be opened.
@@ -23,9 +29,81 @@ String shareOpenError(Object error) => switch (error) {
   ShareFormatException(reason: 'newer format') => appL10n.pluginsShareNeedsUpdate,
   ShareFormatException() => appL10n.pluginsShareUnusable,
   ShareDecodeException() => appL10n.pluginsShareDamaged,
+  GistException(:final message) => message,
   FileSystemException() => appL10n.pluginsShareFileReadFailed,
   _ => appL10n.pluginsShareOpenFailed,
 };
+
+/// Opens [link]'s confirm sheet (fetching a Gist first). Errors become a
+/// toast on [context]. Always true: the link was ours.
+Future<bool> openShareLink(BuildContext context, ShareLink link) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  try {
+    final text = await fetchShareLinkText(link, container.read(shareNetProvider));
+    if (!context.mounted) return true;
+    // A short inline code is already on the device. Starting an isolate for a
+    // few hundred bytes delays the share sheet (and can outlive a quick route
+    // change); keep Gists and larger imports off the UI isolate.
+    final input = (text, context.l10n.pluginsChat);
+    final decoded = !link.isGist && text.length <= 512 ? _decodeText(input) : await compute(_decodeText, input);
+    if (!context.mounted) return true;
+    await _open(context, decoded, origin: link.isGist ? ShareOrigin.gist : ShareOrigin.link);
+  } catch (e) {
+    if (context.mounted) messenger?.showSnackBar(SnackBar(content: Text(shareOpenError(e))));
+  }
+  return true;
+}
+
+Future<Stream<List<int>>?> _pickShareFile() async {
+  // Android providers may give .dshgo a generic MIME type or a content URI.
+  final picked = await FilePicker.pickFile();
+  return picked?.readAsByteStream();
+}
+
+/// Settings accepts a whole profile. Skills accepts a standalone SKILL.md
+/// or just the skills in a profile, leaving all other sections out.
+/// The existing confirmation sheet selects the target and reviews each change.
+Future<void> pickProfileShare(
+  BuildContext context, {
+  bool skillsOnly = false,
+  Future<Stream<List<int>>?> Function() pick = _pickShareFile,
+}) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  try {
+    final input = await pick();
+    if (input == null || !context.mounted) return;
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in input) {
+      if (bytes.length + chunk.length > maxConversationFileBytes * 2) {
+        throw const ShareDecodeException('file too large');
+      }
+      bytes.add(chunk);
+    }
+    if (!context.mounted) return;
+    final profile = await compute(_decodeProfile, (bytes.takeBytes(), skillsOnly));
+    if (context.mounted) await showShareImportSheet(context, profile, origin: ShareOrigin.file);
+  } catch (error) {
+    if (!context.mounted) return;
+    final message = skillsOnly && (error is ShareFormatException || error is FormatException)
+        ? context.l10n.featuresSkillImportHint
+        : shareOpenError(error);
+    messenger?.showSnackBar(SnackBar(content: Text(message)));
+  }
+}
+
+ProfileShare _decodeProfile((Uint8List, bool) input) {
+  final (bytes, skillsOnly) = input;
+  final text = utf8.decode(bytes);
+  if (skillsOnly && text.startsWith('---')) {
+    return ProfileShare(skills: [GuestFs.skillFromMarkdown(text)]);
+  }
+  final payload = decodeShareFile(text);
+  if (payload is! ProfileShare) throw const ShareFormatException('not a profile');
+  if (!skillsOnly) return payload;
+  if (payload.skills.isEmpty) throw const ShareFormatException('no skills');
+  return ProfileShare(skills: payload.skills);
+}
 
 /// Opens a `.dshgo` file's confirm sheet.
 Future<bool> openShareFile(BuildContext context, File file) async {
@@ -90,13 +168,22 @@ class _ShareCodeHostState extends ConsumerState<ShareCodeHost> {
   void initState() {
     super.initState();
     final router = ref.read(linkRouterProvider);
-    _off.add(router.registerFileHandler(shareFileExtension, _file));
+    _off
+      ..add(router.registerLinkHandler(shareLinkHost, _link))
+      ..add(router.registerFileHandler(shareFileExtension, _file));
   }
 
   BuildContext? get _ui {
     final routed = ref.read(linkRouterProvider).context;
     if (routed != null) return routed;
     return mounted ? context : null;
+  }
+
+  Future<bool> _link(Uri uri) async {
+    final link = ShareLink.parse(uri);
+    final ui = _ui;
+    if (link == null || ui == null) return false;
+    return openShareLink(ui, link);
   }
 
   Future<bool> _file(Uri uri) async {

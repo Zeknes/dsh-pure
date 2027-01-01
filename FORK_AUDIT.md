@@ -1,6 +1,6 @@
-# DSH Pure 2.3.2 fork audit
+# DSH Pure 2.4.0 fork audit
 
-Source baseline: upstream `ccch1mneyyy/dsh-Go` 2.3.2 (`af72dd41c`). The fork history shares ancestor `dd130b310` with upstream; `git diff dd130b310 073b18ab2` is the personal delta before this sync, `git diff af72dd41c` is the maintained delta against current upstream, and `git log 073b18ab2..` lists the sync and autonomy commits. The application ID identifies the install, not a deployment.
+Source baseline: upstream `ccch1mneyyy/dsh-Go` `24a6c8cad` (`v2.4.0-run.1` `#4644` + `#4709` + `#4714`). The fork history shares ancestor `dd130b310` with upstream; `git diff dd130b310 073b18ab2` is the personal delta before the 2.3.2 sync, `git diff 24a6c8cad` is the maintained delta against current upstream, and `git log 073b18ab2..` lists the sync and autonomy commits. The application ID identifies the install, not a deployment.
 
 ## Identity and distribution
 
@@ -27,7 +27,7 @@ Engine patches strip session telemetry, desktop product telemetry and client ana
 
 | Area | Effective behavior | Evidence in the tree |
 | --- | --- | --- |
-| Base system | Ubuntu 26.04.1, Termux PRoot 5.1.107.102, Node 24.22.3, DSH 0.3.0-rc.2, Python 3.12.15, libtalloc 2.5.0. ARM64 and x86_64 builds use `runtime/locks/ubuntu-resolute-*.json`. An existing 26.04 user rootfs is never rebuilt from the 24.04 recipe; `RuntimeUpgradeCompatibility.kt` checks ABI, system identity, baseId and Python before an in-place upgrade. | `runtime/build-runtime.sh`, `runtime/locks/`, `app/android/.../runtime/RuntimeUpgradeCompatibility.kt`, `runtime/GOAL-UNLIMITED.md` |
+| Base system | Ubuntu 26.04.1, Termux PRoot 5.1.107.106, Node 24.22.3, DSH 0.3.0-rc.2, Python 3.12.15, libtalloc 2.6.0. ARM64 and x86_64 builds use `runtime/locks/ubuntu-resolute-*.json`. An existing 26.04 user rootfs is never rebuilt from the 24.04 recipe; `RuntimeUpgradeCompatibility.kt` checks ABI, system identity, baseId and Python before an in-place upgrade. | `runtime/build-runtime.sh`, `runtime/locks/`, `app/android/.../runtime/RuntimeUpgradeCompatibility.kt`, `runtime/GOAL-UNLIMITED.md` |
 | Managed instructions | The host AGENTS file takes its system name from the real rootfs `os-release` and is edited only between BEGIN/END markers; unmarked user files are left alone and known old templates migrate. | `app/android/.../runtime/GuestSetup.kt` |
 | Goal rounds | Persisted goal rounds are unlimited; checkpoints cross the 256-round boundary. | `runtime/patches/goal-unlimited.diff`, `runtime/tests/goal-unlimited.test.mjs` |
 

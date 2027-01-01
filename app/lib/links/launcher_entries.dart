@@ -21,6 +21,8 @@ import 'native_inbox.dart';
 sealed class LauncherEntry {
   const LauncherEntry();
 
+  bool get phoneReturn => false;
+
   /// One `entry` call's arguments; null for anything malformed.
   static LauncherEntry? parse(Object? raw) {
     if (raw is! Map) return null;
@@ -29,6 +31,7 @@ sealed class LauncherEntry {
     final text = raw['text'] is String ? raw['text'] as String : '';
     final path = raw['path'];
     final draftId = raw['draftId'];
+    final phoneReturn = raw['phoneReturn'] == true;
     return switch (raw['kind']) {
       'new' => NewChatEntry(text: text),
       'voice' => NewChatEntry(voice: true, text: text),
@@ -39,6 +42,7 @@ sealed class LauncherEntry {
         HostRef.decode(host is String ? host : null),
         sessionId,
         draftId: draftId as String?,
+        phoneReturn: phoneReturn,
       ),
       _ => null,
     };
@@ -67,11 +71,13 @@ class ScreenshotEntry extends LauncherEntry {
 
 /// One of the recent conversations.
 class OpenChatEntry extends LauncherEntry {
-  const OpenChatEntry(this.host, this.sessionId, {this.draftId});
+  const OpenChatEntry(this.host, this.sessionId, {this.draftId, this.phoneReturn = false});
 
   final HostRef host;
   final String sessionId;
   final String? draftId;
+  @override
+  final bool phoneReturn;
 }
 
 /// A conversation as a launcher shortcut.

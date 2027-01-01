@@ -33,6 +33,7 @@ import '../phone_widgets.dart';
 
 part 'skydive_background.dart';
 part 'skydive_feedback_card.dart';
+part 'skydive_gateway_sheet.dart';
 part 'skydive_more_sheet.dart';
 part 'skydive_screen_sketch.dart';
 part 'skydive_session_card.dart';
@@ -91,6 +92,10 @@ class _SkydiveLabPageState extends ConsumerState<SkydiveLabPage> {
   // ── Account ──
 
   Future<void> _signIn() async {
+    if (ref.read(skydiveStateProvider).gatewayUnreadable) {
+      _pickService(context);
+      return;
+    }
     final login = await _ctrl.startBrowserLogin();
     // Nothing opened: hand over the link to open by hand.
     if (mounted && !login.browserLaunched) await _pasteCallback();
@@ -283,6 +288,8 @@ class _SkydiveLabPageState extends ConsumerState<SkydiveLabPage> {
 String _sessionError(L10n l10n, String error) => switch (error.split(':').first) {
   'appNotFound' => l10n.skydiveAppMissing,
   'launchNotVisible' || 'launchDenied' || 'launchCancelled' => l10n.skydiveAppLaunchFailed,
+  'gateway_incompatible' => l10n.skydiveGatewayProtocol,
+  'gateway_unauthorized' => l10n.skydiveGatewayAuth,
   'forbidden' => l10n.skydiveHintForbidden,
   'skydive_send_failed' => l10n.skydiveSendFailed,
   'skydive_stop_failed' => l10n.skydiveStopFailed,
@@ -299,9 +306,14 @@ String _modeName(L10n l10n, SkydiveCaptureMode mode) => switch (mode) {
 
 /// Whether the way in that [mode] needs is there.
 bool _modeReady(SkydiveCaptureMode mode, SkydiveNativeStatus native, PhoneStatus phone) => switch (mode) {
-  SkydiveCaptureMode.mainA11y => phone.ready ? phone.a11y.serviceConnected : native.a11yConnected,
+  SkydiveCaptureMode.mainA11y => phone.ready && phone.a11y.ok,
   _ => phone.ready ? phone.background.effectiveReady : native.privilegedReady,
 };
+
+String _accessHint(L10n l10n, PhoneStatus phone) {
+  if (!phone.ready) return l10n.phoneControlAccessUnknown;
+  return phone.a11y.enabled ? l10n.skydiveAccessDisconnected : l10n.skydiveNeedsAccess;
+}
 
 /// A few words giving way to others in the same place: the old are gone before the new are
 /// legible, so two sentences that share a beginning never blur into each other.

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../desktop/platform.dart';
 import '../performance/performance_state.dart';
 import '../secrets/secure_storage.dart';
+import '../themes/theme_pack.dart' show ThemeAssistantStyle;
 import 'provider_keys.dart';
 import 'read_list_epoch.dart';
 
@@ -18,12 +19,32 @@ class AppSettings {
     this.themeMode = ThemeMode.system,
     this.autoStartLocal = true,
     this.autoStartLocalExplicit = true,
+    this.stopOnTaskRemoval = false,
     this.autoApproveCommands = false,
     this.automaticDiagnostics = false,
     this.phoneStorage = false,
+    this.chooseShareChat = false,
+    this.showMessageTimes = false,
     this.hardwareEnterSends = false,
+    this.hideReplyFork = false,
+    this.hideReplyRegenerate = false,
+    this.mobileWebEnterSends = false,
+    this.queueDuringTurn = false,
+    this.startNewChat = false,
+    this.holdEmptyFieldToTalk = true,
+    this.sendVoiceOnRelease = false,
     this.chatTextScale = 1.0,
     this.foldCompletedTurns = true,
+    this.keepFoldedReplies = false,
+    this.hideInlineThinking = false,
+    this.jumpToReplyStart = false,
+    this.liveProcessCount = defaultLiveProcessCount,
+    this.foldAfterLines = 0,
+    this.expandProcessDetails = false,
+    this.translateOnExpand = false,
+    this.chatFollowWindow = false,
+    this.assistantAvatarSize = AssistantAvatarSize.standard,
+    this.assistantStyle = ThemeAssistantStyle.plain,
     this.visualReplies = true,
     this.hiveAcross = true,
     this.hiveSeen = false,
@@ -40,6 +61,12 @@ class AppSettings {
   /// A stored user choice. Policy defaults never create this preference.
   final bool autoStartLocalExplicit;
 
+  /// The implicit setting follows the startup host. An explicit choice applies to every launch.
+  bool startsLocalOnLaunch({required bool remote}) => autoStartLocal && (!remote || autoStartLocalExplicit);
+
+  /// Android only. Leaving the app visible in Recents keeps its local engine.
+  final bool stopOnTaskRemoval;
+
   /// New local sessions use DSH's `danger-full-access` preset (commands run without asking).
   /// Off by default: there is no sandbox on Android, so each command escalation asks first.
   final bool autoApproveCommands;
@@ -50,17 +77,52 @@ class AppSettings {
   /// Mount the phone's shared storage at /sdcard in the Linux environment.
   final bool phoneStorage;
 
-
+  /// Ask which native chat draft receives a regular share or opened file.
+  final bool chooseShareChat;
+  final bool showMessageTimes;
 
   /// Hardware Enter sends; Shift+Enter and the software keyboard still insert newlines.
   final bool hardwareEnterSends;
+  final bool hideReplyFork;
+  final bool hideReplyRegenerate;
+  final bool mobileWebEnterSends;
+  final bool holdEmptyFieldToTalk;
+  final bool sendVoiceOnRelease;
+
+  /// Ordinary composer sends in a running DSH chat wait for the next turn.
+  final bool queueDuringTurn;
+  final bool startNewChat;
 
   /// Applied after system scaling to chat content only, not the header or composer.
   final double chatTextScale;
 
-  /// A normally finished turn folds its thinking, tool calls and interim
-  /// messages into one summary line above the answer (DSH Web's default).
+  /// A normally finished turn folds its process into a summary above the answer.
   final bool foldCompletedTurns;
+  final bool keepFoldedReplies;
+  final bool hideInlineThinking;
+  final bool jumpToReplyStart;
+
+  /// Completed steps left outside a running turn's summary.
+  static const defaultLiveProcessCount = 7;
+  final int liveProcessCount;
+
+  /// Preview height of long prompts and completed answers. Zero keeps the full body.
+  final int foldAfterLines;
+
+  /// In the native conversation only, while completed turns stay unfolded.
+  final bool expandProcessDetails;
+
+  /// Explicit taps on a native chat’s reasoning may use the Host translation service.
+  final bool translateOnExpand;
+
+  /// Desktop native chats use the whole pane instead of the fixed reading column.
+  final bool chatFollowWindow;
+
+  /// A local display preference, independent of the theme pack on disk.
+  final double assistantAvatarSize;
+
+  /// Only the default theme uses this override. Packs supply their own reply style.
+  final ThemeAssistantStyle assistantStyle;
 
   /// Tell the local DSH it may answer with ```dsh-ui views (charts, cards,
   /// options): a section of the managed AGENTS.md, written at engine start.
@@ -90,12 +152,32 @@ class AppSettings {
     ThemeMode? themeMode,
     bool? autoStartLocal,
     bool? autoStartLocalExplicit,
+    bool? stopOnTaskRemoval,
     bool? autoApproveCommands,
     bool? automaticDiagnostics,
     bool? phoneStorage,
+    bool? chooseShareChat,
+    bool? showMessageTimes,
     bool? hardwareEnterSends,
+    bool? hideReplyFork,
+    bool? hideReplyRegenerate,
+    bool? mobileWebEnterSends,
+    bool? queueDuringTurn,
+    bool? startNewChat,
+    bool? holdEmptyFieldToTalk,
+    bool? sendVoiceOnRelease,
     double? chatTextScale,
     bool? foldCompletedTurns,
+    bool? keepFoldedReplies,
+    bool? hideInlineThinking,
+    bool? jumpToReplyStart,
+    int? liveProcessCount,
+    int? foldAfterLines,
+    bool? expandProcessDetails,
+    bool? translateOnExpand,
+    bool? chatFollowWindow,
+    double? assistantAvatarSize,
+    ThemeAssistantStyle? assistantStyle,
     bool? visualReplies,
     bool? hiveAcross,
     bool? hiveSeen,
@@ -106,18 +188,44 @@ class AppSettings {
     themeMode: themeMode ?? this.themeMode,
     autoStartLocal: autoStartLocal ?? this.autoStartLocal,
     autoStartLocalExplicit: autoStartLocalExplicit ?? this.autoStartLocalExplicit,
+    stopOnTaskRemoval: stopOnTaskRemoval ?? this.stopOnTaskRemoval,
     autoApproveCommands: autoApproveCommands ?? this.autoApproveCommands,
     automaticDiagnostics: automaticDiagnostics ?? this.automaticDiagnostics,
     phoneStorage: phoneStorage ?? this.phoneStorage,
+    chooseShareChat: chooseShareChat ?? this.chooseShareChat,
+    showMessageTimes: showMessageTimes ?? this.showMessageTimes,
     hardwareEnterSends: hardwareEnterSends ?? this.hardwareEnterSends,
+    hideReplyFork: hideReplyFork ?? this.hideReplyFork,
+    hideReplyRegenerate: hideReplyRegenerate ?? this.hideReplyRegenerate,
+    mobileWebEnterSends: mobileWebEnterSends ?? this.mobileWebEnterSends,
+    queueDuringTurn: queueDuringTurn ?? this.queueDuringTurn,
+    startNewChat: startNewChat ?? this.startNewChat,
+    holdEmptyFieldToTalk: holdEmptyFieldToTalk ?? this.holdEmptyFieldToTalk,
+    sendVoiceOnRelease: sendVoiceOnRelease ?? this.sendVoiceOnRelease,
     chatTextScale: chatTextScale ?? this.chatTextScale,
     foldCompletedTurns: foldCompletedTurns ?? this.foldCompletedTurns,
+    keepFoldedReplies: keepFoldedReplies ?? this.keepFoldedReplies,
+    hideInlineThinking: hideInlineThinking ?? this.hideInlineThinking,
+    jumpToReplyStart: jumpToReplyStart ?? this.jumpToReplyStart,
+    liveProcessCount: liveProcessCount ?? this.liveProcessCount,
+    foldAfterLines: foldAfterLines ?? this.foldAfterLines,
+    expandProcessDetails: expandProcessDetails ?? this.expandProcessDetails,
+    translateOnExpand: translateOnExpand ?? this.translateOnExpand,
+    chatFollowWindow: chatFollowWindow ?? this.chatFollowWindow,
+    assistantAvatarSize: assistantAvatarSize ?? this.assistantAvatarSize,
+    assistantStyle: assistantStyle ?? this.assistantStyle,
     visualReplies: visualReplies ?? this.visualReplies,
     hiveAcross: hiveAcross ?? this.hiveAcross,
     hiveSeen: hiveSeen ?? this.hiveSeen,
     customProviderIds: customProviderIds ?? this.customProviderIds,
     loaded: loaded ?? this.loaded,
   );
+}
+
+abstract final class AssistantAvatarSize {
+  static const standard = 24.0;
+  static const min = 16.0;
+  static const max = 64.0;
 }
 
 /// Settings show the logical bodyLarge size; preferences keep the original ratio.
@@ -135,18 +243,42 @@ class SettingsController extends Notifier<AppSettings> {
   static const _apiKeyKey = 'deepseek_api_key';
   static const _themeKey = 'theme_mode';
   static const _autoStartKey = 'auto_start_local';
+  static const _stopOnRemovalKey = 'stop_on_task_removal';
   static const _autoApproveKey = 'auto_approve_commands';
   static const _automaticDiagnosticsKey = 'automatic_diagnostics';
   static const _phoneStorageKey = 'phone_storage';
+  static const _chooseShareChatKey = 'choose_share_chat';
+  static const _showMessageTimesKey = 'show_message_times';
+  static const _holdEmptyFieldKey = 'hold_empty_field_to_talk';
+  static const _sendVoiceOnReleaseKey = 'send_voice_on_release';
+  static const _queueDuringTurnKey = 'queue_during_turn';
+  static const startNewChatKey = 'start_new_chat_on_launch';
   static const _hardwareEnterKey = 'hardware_enter_sends';
+  static const _hideReplyForkKey = 'hide_reply_fork';
+  static const _hideReplyRegenerateKey = 'hide_reply_regenerate';
+  static const _mobileWebEnterKey = 'mobile_web_enter_sends';
   static const _chatTextScaleKey = 'chat_text_scale';
   static const _foldTurnsKey = 'fold_completed_turns';
+  static const _keepFoldedRepliesKey = 'keep_folded_replies';
+  static const _hideInlineThinkingKey = 'hide_inline_thinking';
+  static const _jumpToReplyStartKey = 'jump_to_reply_start';
+  static const _liveProcessCountKey = 'live_process_count';
+  static const _foldAfterLinesKey = 'chat_fold_after_lines';
+  static const foldLineOptions = [0, 4, 8, 12];
+  static const _expandDetailsKey = 'expand_process_details';
+  static const _translateOnExpandKey = 'translate_on_expand';
+  static const _chatFollowWindowKey = 'chat_follow_window';
+  static const _assistantAvatarSizeKey = 'assistant_avatar_size';
+  static const _assistantStyleKey = 'assistant_reply_style';
+  static const assistantStyles = [ThemeAssistantStyle.plain, ThemeAssistantStyle.card, ThemeAssistantStyle.leftRule];
   static const _visualRepliesKey = 'visual_replies';
   static const _hiveAcrossKey = 'hive_across';
   static const _hiveSeenKey = 'hive_seen';
   // In the secure storage whole: they carry a key or a service's own headers.
   static const _secure = AppSecureStorage();
   late Future<void> _loaded;
+
+  Future<void> get ready => _loaded;
 
   @override
   AppSettings build() {
@@ -204,6 +336,9 @@ class SettingsController extends Notifier<AppSettings> {
     final prefs = results[1] as SharedPreferences?;
     final explicitAutoStart = prefs?.containsKey(_autoStartKey) ?? false;
     final scale = prefs?.get(_chatTextScaleKey);
+    final lines = prefs?.get(_foldAfterLinesKey);
+    final count = prefs?.get(_liveProcessCountKey);
+    final avatarSize = prefs?.get(_assistantAvatarSizeKey);
     state = AppSettings(
       apiKey: creds.apiKey,
       themeMode: ThemeMode.values.firstWhere(
@@ -212,13 +347,36 @@ class SettingsController extends Notifier<AppSettings> {
       ),
       autoStartLocal: prefs?.getBool(_autoStartKey) ?? ref.read(performanceDefaultsProvider).autoStartLocal,
       autoStartLocalExplicit: explicitAutoStart,
+      stopOnTaskRemoval: prefs?.getBool(_stopOnRemovalKey) ?? false,
       autoApproveCommands: prefs?.getBool(_autoApproveKey) ?? true,
       automaticDiagnostics: prefs?.getBool(_automaticDiagnosticsKey) ?? false,
       phoneStorage: prefs?.getBool(_phoneStorageKey) ?? false,
+      chooseShareChat: prefs?.getBool(_chooseShareChatKey) ?? false,
+      showMessageTimes: prefs?.getBool(_showMessageTimesKey) ?? false,
+      startNewChat: prefs?.getBool(startNewChatKey) ?? false,
+      queueDuringTurn: prefs?.getBool(_queueDuringTurnKey) ?? false,
       // A computer's keyboard: Enter sends, Shift+Enter breaks the line.
       hardwareEnterSends: prefs?.getBool(_hardwareEnterKey) ?? isDesktop,
+      hideReplyFork: prefs?.getBool(_hideReplyForkKey) ?? false,
+      hideReplyRegenerate: prefs?.getBool(_hideReplyRegenerateKey) ?? false,
+      mobileWebEnterSends: prefs?.getBool(_mobileWebEnterKey) ?? false,
+      holdEmptyFieldToTalk: prefs?.getBool(_holdEmptyFieldKey) ?? true,
+      sendVoiceOnRelease: prefs?.getBool(_sendVoiceOnReleaseKey) ?? false,
       chatTextScale: scale is double && ChatTextSize.isValidScale(scale) ? scale : 1.0,
       foldCompletedTurns: prefs?.getBool(_foldTurnsKey) ?? true,
+      keepFoldedReplies: prefs?.getBool(_keepFoldedRepliesKey) ?? false,
+      hideInlineThinking: prefs?.getBool(_hideInlineThinkingKey) ?? false,
+      jumpToReplyStart: prefs?.getBool(_jumpToReplyStartKey) ?? false,
+      liveProcessCount: count is int && count >= 0 ? count : AppSettings.defaultLiveProcessCount,
+      foldAfterLines: lines is int && foldLineOptions.contains(lines) ? lines : 0,
+      expandProcessDetails: prefs?.getBool(_expandDetailsKey) ?? false,
+      translateOnExpand: prefs?.getBool(_translateOnExpandKey) ?? false,
+      chatFollowWindow: prefs?.getBool(_chatFollowWindowKey) ?? false,
+      assistantStyle: assistantStyles.asNameMap()[prefs?.get(_assistantStyleKey)] ?? ThemeAssistantStyle.plain,
+      assistantAvatarSize:
+          avatarSize is double && avatarSize >= AssistantAvatarSize.min && avatarSize <= AssistantAvatarSize.max
+          ? avatarSize
+          : AssistantAvatarSize.standard,
       visualReplies: prefs?.getBool(_visualRepliesKey) ?? true,
       hiveAcross: prefs?.getBool(_hiveAcrossKey) ?? true,
       hiveSeen: prefs?.getBool(_hiveSeenKey) ?? false,
@@ -270,10 +428,11 @@ class SettingsController extends Notifier<AppSettings> {
     state = state.copyWith(apiKey: trimmed);
   }
 
-  Future<void> setThemeMode(ThemeMode mode) async {
+  Future<bool> setThemeMode(ThemeMode mode) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_themeKey, mode.name);
+    final saved = await prefs.setString(_themeKey, mode.name);
     state = state.copyWith(themeMode: mode);
+    return saved;
   }
 
   Future<void> setAutoApproveCommands(bool value) async {
@@ -306,18 +465,101 @@ class SettingsController extends Notifier<AppSettings> {
     state = state.copyWith(phoneStorage: value);
   }
 
-  Future<void> setChatTextScale(double value) async {
-    if (!ChatTextSize.isValidScale(value)) return;
+  Future<bool> setChatTextScale(double value) async {
+    if (!ChatTextSize.isValidScale(value)) return false;
     if (!state.loaded) await _loaded;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble(_chatTextScaleKey, value);
+    final saved = await prefs.setDouble(_chatTextScaleKey, value);
     if (ref.mounted) state = state.copyWith(chatTextScale: value);
+    return saved;
   }
 
-  Future<void> setFoldCompletedTurns(bool value) async {
+  Future<bool> setAssistantStyle(ThemeAssistantStyle style) async {
+    if (!state.loaded) await _loaded;
+    if (!ref.mounted) return false;
+    state = state.copyWith(assistantStyle: style);
+    return (await SharedPreferences.getInstance()).setString(_assistantStyleKey, style.name);
+  }
+
+  Future<bool> setAssistantAvatarSize(double size) async {
+    if (!state.loaded) await _loaded;
+    if (!ref.mounted) return false;
+    // A previous write may have failed after the slider changed on screen.
+    if (state.assistantAvatarSize != size) state = state.copyWith(assistantAvatarSize: size);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_foldTurnsKey, value);
+    return prefs.setDouble(_assistantAvatarSizeKey, size);
+  }
+
+  Future<bool> setFoldAfterLines(int value) async {
+    if (!state.loaded) await _loaded;
+    final prefs = await SharedPreferences.getInstance();
+    final saved = await prefs.setInt(_foldAfterLinesKey, value);
+    if (ref.mounted) state = state.copyWith(foldAfterLines: value);
+    return saved;
+  }
+
+  Future<bool> setLiveProcessCount(int value) async {
+    if (value < 0) return false;
+    if (!state.loaded) await _loaded;
+    final prefs = await SharedPreferences.getInstance();
+    final saved = await prefs.setInt(_liveProcessCountKey, value);
+    if (ref.mounted) state = state.copyWith(liveProcessCount: value);
+    return saved;
+  }
+
+  Future<bool> setKeepFoldedReplies(bool value) async {
+    if (!state.loaded) await _loaded;
+    final prefs = await SharedPreferences.getInstance();
+    final saved = await prefs.setBool(_keepFoldedRepliesKey, value);
+    if (ref.mounted) state = state.copyWith(keepFoldedReplies: value);
+    return saved;
+  }
+
+  Future<bool> setHideInlineThinking(bool value) async {
+    if (!state.loaded) await _loaded;
+    final prefs = await SharedPreferences.getInstance();
+    final saved = await prefs.setBool(_hideInlineThinkingKey, value);
+    if (ref.mounted) state = state.copyWith(hideInlineThinking: value);
+    return saved;
+  }
+
+  Future<bool> setJumpToReplyStart(bool value) async {
+    if (!state.loaded) await _loaded;
+    final prefs = await SharedPreferences.getInstance();
+    final saved = await prefs.setBool(_jumpToReplyStartKey, value);
+    if (ref.mounted) state = state.copyWith(jumpToReplyStart: value);
+    return saved;
+  }
+
+  Future<bool> setExpandProcessDetails(bool value) async {
+    if (!state.loaded) await _loaded;
+    final prefs = await SharedPreferences.getInstance();
+    final saved = await prefs.setBool(_expandDetailsKey, value);
+    if (ref.mounted) state = state.copyWith(expandProcessDetails: value);
+    return saved;
+  }
+
+  Future<bool> setTranslateOnExpand(bool value) async {
+    if (!state.loaded) await _loaded;
+    final prefs = await SharedPreferences.getInstance();
+    final saved = await prefs.setBool(_translateOnExpandKey, value);
+    if (ref.mounted) state = state.copyWith(translateOnExpand: value);
+    return saved;
+  }
+
+  Future<bool> setChatFollowWindow(bool value) async {
+    if (!state.loaded) await _loaded;
+    final prefs = await SharedPreferences.getInstance();
+    final saved = await prefs.setBool(_chatFollowWindowKey, value);
+    if (ref.mounted) state = state.copyWith(chatFollowWindow: value);
+    return saved;
+  }
+
+  Future<bool> setFoldCompletedTurns(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = await prefs.setBool(_foldTurnsKey, value);
     state = state.copyWith(foldCompletedTurns: value);
+    return saved;
   }
 
   /// Takes effect at the next engine start (the instructions live in the
@@ -341,14 +583,77 @@ class SettingsController extends Notifier<AppSettings> {
   }
 
 
-  Future<void> setHardwareEnterSends(bool value) async {
+  Future<bool> setChooseShareChat(bool value) async {
     await _loaded;
-    if (!ref.mounted) return;
-    state = state.copyWith(hardwareEnterSends: value);
+    if (!ref.mounted) return false;
+    state = state.copyWith(chooseShareChat: value);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_hardwareEnterKey, value);
+    return prefs.setBool(_chooseShareChatKey, value);
   }
 
+  Future<bool> setStartNewChat(bool value) async {
+    await _loaded;
+    if (!ref.mounted) return false;
+    state = state.copyWith(startNewChat: value);
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.setBool(startNewChatKey, value);
+  }
+
+  Future<bool> setQueueDuringTurn(bool value) async {
+    await _loaded;
+    if (!ref.mounted) return false;
+    state = state.copyWith(queueDuringTurn: value);
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.setBool(_queueDuringTurnKey, value);
+  }
+
+  Future<bool> setHardwareEnterSends(bool value) async {
+    await _loaded;
+    if (!ref.mounted) return false;
+    state = state.copyWith(hardwareEnterSends: value);
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.setBool(_hardwareEnterKey, value);
+  }
+
+  Future<bool> setHideReplyFork(bool value) async {
+    await _loaded;
+    if (!ref.mounted) return false;
+    state = state.copyWith(hideReplyFork: value);
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.setBool(_hideReplyForkKey, value);
+  }
+
+  Future<bool> setHideReplyRegenerate(bool value) async {
+    await _loaded;
+    if (!ref.mounted) return false;
+    state = state.copyWith(hideReplyRegenerate: value);
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.setBool(_hideReplyRegenerateKey, value);
+  }
+
+  Future<bool> setHoldEmptyFieldToTalk(bool value) async {
+    await _loaded;
+    if (!ref.mounted) return false;
+    state = state.copyWith(holdEmptyFieldToTalk: value);
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.setBool(_holdEmptyFieldKey, value);
+  }
+
+  Future<bool> setSendVoiceOnRelease(bool value) async {
+    await _loaded;
+    if (!ref.mounted) return false;
+    state = state.copyWith(sendVoiceOnRelease: value);
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.setBool(_sendVoiceOnReleaseKey, value);
+  }
+
+  Future<bool> setShowMessageTimes(bool value) async {
+    await _loaded;
+    if (!ref.mounted) return false;
+    state = state.copyWith(showMessageTimes: value);
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.setBool(_showMessageTimesKey, value);
+  }
 
   Future<void> setAutoStartLocal(bool value) async {
     await _loaded;
@@ -356,6 +661,14 @@ class SettingsController extends Notifier<AppSettings> {
     state = state.copyWith(autoStartLocal: value, autoStartLocalExplicit: true);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_autoStartKey, value);
+  }
+
+  Future<void> setStopOnTaskRemoval(bool value) async {
+    await _loaded;
+    if (!ref.mounted) return;
+    state = state.copyWith(stopOnTaskRemoval: value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_stopOnRemovalKey, value);
   }
 }
 

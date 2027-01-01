@@ -20,6 +20,7 @@ import 'connection_state.dart';
 import 'plugins_state.dart';
 import 'session_control_stream.dart';
 import 'sessions_state.dart';
+import 'usage_state.dart';
 
 export 'sessions_state.dart' show hostSessionsProvider;
 
@@ -55,6 +56,8 @@ class SubagentNode {
     required this.state,
     this.title,
     this.timing,
+    this.lastUsedModel,
+    this.totalTokens,
     this.createdAt,
     this.updatedAt,
     this.live,
@@ -75,6 +78,9 @@ class SubagentNode {
 
   /// When the parent's catalog recorded the dispatch; null for a child the
   /// catalog does not name.
+  /// Both come from this child's list hints. A pending model may never run.
+  final ModelSelection? lastUsedModel;
+  final int? totalTokens;
   final DateTime? createdAt;
 
   /// The Host's `updatedAt` for the child: the later of its creation and its
@@ -340,6 +346,10 @@ List<SubagentNode> _buildLineage(
     final label = entry.label ?? identity?.label ?? title;
     final mode = entry.mode == SubagentMode.unknown && identity != null ? identity.mode : entry.mode;
     final live = activity[entry.id];
+    final hints = mode == SubagentMode.external ? null : summary?.projections;
+    final usage = hints != null && hints.has('tokenUsage')
+        ? SessionUsage.fromProjections(hints.values)
+        : SessionUsage.empty;
     nodes.add(
       SubagentNode(
         id: entry.id,
@@ -349,6 +359,8 @@ List<SubagentNode> _buildLineage(
         state: mode == SubagentMode.external ? AgentRunState.idle : _stateOf(summary, live),
         title: title == null || title.isEmpty || title == label ? null : title,
         timing: summary?.projections.subagentTiming,
+        lastUsedModel: hints?.lastUsedModel,
+        totalTokens: usage.hasTokens ? usage.input + usage.output : null,
         createdAt: entry.createdAt,
         updatedAt: summary?.updatedAt,
         live: live,

@@ -174,12 +174,21 @@ for name in m["dshPatches"]:
         if rel in terminal:
             assert terminal[rel] == pin["before"], (name, rel, 'broken ordered hash chain')
         terminal[rel] = pin["after"]
+# Patching precedes packaging. Only a build that pruned development metadata
+# may omit those targets. Still verify every file it shipped.
+report = os.path.join(os.path.dirname(manifest), "../../build-report.json")
+build = json.load(open(report)) if os.path.isfile(report) else {}
+pruned = (build.get("dropped", {}).get("dev-metadata", 0) > 0
+          and build["archiveSha256"] == m["rootfsSha256"])
+omitted = 0
 for rel, expected in terminal.items():
     path = os.path.join(root, "opt/dsh", rel)
-    if not os.path.exists(path) and rel.endswith((".d.ts", ".map")):
+    if pruned and not os.path.lexists(path) and rtbuild.dsh_drop_reason(rel, m["abi"], True) == "dev-metadata":
+        omitted += 1
         continue
     got = hashlib.sha256(open(path, "rb").read()).hexdigest()
     assert got == expected, (rel, got)
+print(f"verified {len(terminal) - omitted} patched files, {omitted} pruned metadata files")
 assert os.path.isfile(os.path.join(root, "opt/dsh-go/dsh-go-bridge/lib/client.js"))
 assert "/opt/dsh-go/dsh-go-bridge/lib/index.js" in open(os.path.join(root, "etc/dsh-app/dsh-web.patch.yml")).read()
 PY
@@ -276,8 +285,7 @@ if [[ -n "${DIRECT_PROOT:-}" ]]; then
   # extraction of the same pinned archives for the direct/proot comparison.
   # The true non-root session gate must be able to traverse every ancestor.
   # Only this new disposable directory has its mode/ownership changed.
-  # DSH permits writes under /tmp. Keep the direct workspace boundary observable.
-  DIRECT_ROOT="$(mktemp -d /var/tmp/dsh-direct-host.XXXXXX)"
+  DIRECT_ROOT="$(mktemp -d /tmp/dsh-direct-host.XXXXXX)"
   chmod 0755 "$DIRECT_ROOT"
   for archive in "${archives[@]}"; do
     tar -xf "$(dirname "$MANIFEST")/$archive" -C "$DIRECT_ROOT"

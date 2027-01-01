@@ -4,10 +4,12 @@
 // eyeballed; goldens in light and dark. Regenerate with
 // `flutter test --update-goldens test/chat/empty_actions_test.dart`.
 
+import 'package:dsh_app/desktop/platform.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/state/workspaces_state.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
+import 'package:dsh_app/ui/chat/composer.dart';
 import 'package:dsh_app/ui/chat/empty_actions.dart';
 import 'package:dsh_app/ui/chat/empty_state.dart';
 import 'package:dsh_app/ui/chat/widgets/whale_tail.dart';
@@ -68,6 +70,29 @@ void main() {
     await WhaleSprites.load();
     chatClock = () => DateTime(2026, 10, 23, 15, 20);
   });
+
+  for (final ios in [true, false]) {
+    testWidgets('a tap in the blank chat dismisses the iPhone keyboard only (iOS: $ios)', (tester) async {
+      await _pumpChat(tester);
+      final field = find.descendant(of: find.byType(Composer), matching: find.byType(TextField));
+      await tester.enterText(field, '还没发的草稿');
+      await tester.pump();
+      tester.view.viewInsets = FakeViewPadding(bottom: 270 * tester.view.devicePixelRatio);
+      addTearDown(tester.view.resetViewInsets);
+      await pumpFrames(tester, 8);
+      final focus = tester.widget<TextField>(field).focusNode!;
+      expect(focus.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.tapAt(const Offset(5, 130));
+      await pumpFrames(tester, 4);
+      expect(focus.hasFocus, !ios);
+      expect(tester.testTextInput.isVisible, !ios);
+      expect(tester.widget<TextField>(field).controller!.text, '还没发的草稿');
+      await tester.tap(field);
+      await tester.pump();
+      expect(focus.hasFocus, isTrue);
+    }, variant: TargetPlatformVariant.only(ios ? TargetPlatform.iOS : TargetPlatform.android));
+  }
 
   group('geometry', () {
     testWidgets('workspace chip: same height, centred, both sides read equal', (tester) async {
